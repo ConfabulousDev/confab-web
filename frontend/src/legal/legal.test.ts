@@ -10,14 +10,15 @@ import { LEGAL_MARKDOWN } from './content';
 const FORMER_HOST = new RegExp('ter' + 'mly', 'i');
 
 // The managed service lives at code.confabulous.dev; the bare domain is the
-// company site. Subdomains (code., code-demo., code-docs., share.) and contact@
+// company site. Subdomains (code., code-docs., share.) and contact@
 // addresses are fine; a bare `confabulous.dev` reference is not.
 const BARE_HOST = /(?<![\w@.-])confabulous\.dev/;
 
-// The retired docs and demo hosts (hard cutover to code-docs. / code-demo.,
-// no redirects). The lookbehind keeps code-docs. and code-demo. from matching;
-// the demo@confabulous.dev address never matches (no dot after `demo`).
-const OLD_SUBHOST = /(?<![\w.-])(?:docs|demo)\.confabulous\.dev/;
+// The retired docs and demo hosts: docs. and demo. (hard cutover to code-docs.,
+// no redirects) and code-demo. (the public demo, shut down 2026-11-29). The
+// lookbehind keeps code-docs. from matching; the demo@confabulous.dev address
+// never matches (no dot after `demo`).
+const OLD_SUBHOST = /(?<![\w.-])(?:docs|demo|code-demo)\.confabulous\.dev/;
 
 // The retired San Jose mailing address. Every address must match the D-U-N-S
 // record (2108 N St, Ste N, Sacramento, CA 95816).
@@ -28,6 +29,13 @@ function linesMatching(markdown: string, re: RegExp): string[] {
 }
 
 describe('legal documents', () => {
+  it('the retired-host guard catches code-demo. but not code-docs. or demo@', () => {
+    expect(OLD_SUBHOST.test('https://code-demo.confabulous.dev')).toBe(true);
+    expect(OLD_SUBHOST.test('https://docs.confabulous.dev')).toBe(true);
+    expect(OLD_SUBHOST.test('https://code-docs.confabulous.dev')).toBe(false);
+    expect(OLD_SUBHOST.test('demo@confabulous.dev')).toBe(false);
+  });
+
   it('registers the five policies under stable slugs', () => {
     expect(LEGAL_DOCS.map((d) => d.slug)).toEqual([
       'terms',

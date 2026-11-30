@@ -5,8 +5,6 @@ description: Per-user aggregated analytics across every session in your organiza
 
 The **Organization Analytics** view rolls up usage and cost across every user in your Confabulous Code instance. It's designed for trusted-team deployments where the team wants full visibility into how AI coding is being used — who's running sessions, which repos and providers they're hitting, and how much it's costing.
 
-See it live on the demo instance: [code-demo.confabulous.dev/organization](https://code-demo.confabulous.dev/organization).
-
 ## What it shows
 
 A single page with one row per user and filters across the top:

@@ -3,7 +3,7 @@ title: Demo mode
 description: Configure a read-only demo identity for showcasing your Confabulous Code instance.
 ---
 
-Confabulous Code supports a **demo identity** — a read-only, shared-cookie user account that anyone can log in as without credentials. Useful for showcasing the product (this is what powers [code-demo.confabulous.dev](https://code-demo.confabulous.dev)).
+Confabulous Code supports a **demo identity** — a read-only, shared-cookie user account that anyone can log in as without credentials. Useful for showcasing the product.
 
 ## Enabling
 
@@ -32,14 +32,14 @@ When unset, every demo-mode predicate short-circuits to today's behavior — the
 
 The demo cookie is HMAC-derived and shared across all visitors of the demo identity. The implementation enforces read-only at the middleware layer, not just the UI — see `backend/internal/auth/demo.go` for the canonical reference.
 
-## Reference deployment
+## Example: a public showcase instance
 
-[`ConfabulousDev/confab-demo-site`](https://github.com/ConfabulousDev/confab-demo-site) is the live stack behind [code-demo.confabulous.dev](https://code-demo.confabulous.dev). The combination that makes the site anonymous-readable and sign-ups-closed, from [`stack/docker-compose.yml`](https://github.com/ConfabulousDev/confab-demo-site/blob/main/stack/docker-compose.yml):
+This combination makes an instance readable by anonymous visitors, with sign-ups closed. Add it to the `environment:` block of the [Deployment walkthrough](/self-hosting/deploy/) stack:
 
 ```yaml
-DEMO_IDENTITY_EMAIL: demo@confabulous.dev
+DEMO_IDENTITY_EMAIL: demo@example.com
 MAX_USERS: "0"
-ALLOWED_EMAIL_DOMAINS: confabulous.dev
+ALLOWED_EMAIL_DOMAINS: example.com
 SHARE_ALL_SESSIONS_TO_AUTHENTICATED: "true"
 ENABLE_SHARE_CREATION: "false"
 AUTH_PASSWORD_ENABLED: "true"  # operator signs in to upload; OAuth not configured

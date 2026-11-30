@@ -15,8 +15,6 @@ const ALL_TITLES = [
   'How it works',
 ] as const;
 
-const NO_DEMO_TITLES = ['Retro', 'Share', 'Self-Hosted', 'How it works'] as const;
-
 function linkPosition(ariaLabel: string): number {
   const all = screen.getAllByRole('link');
   const i = all.findIndex((el) => el.getAttribute('aria-label') === ariaLabel);
@@ -52,33 +50,18 @@ describe('HeroCards', () => {
     }
   });
 
-  it('cards without a demo target render no Demo link', () => {
+  it('renders no Demo links (the public demo site is retired)', () => {
     render(<HeroCards />);
-    for (const title of NO_DEMO_TITLES) {
-      expect(screen.queryByRole('link', { name: `${title}: Demo` })).not.toBeInTheDocument();
-    }
+    expect(screen.queryAllByRole('link', { name: /: Demo$/ })).toHaveLength(0);
+    expect(screen.queryAllByText(/^Demo/)).toHaveLength(0);
   });
 
-  it('cards with a demo target render the Demo link before the Docs link', () => {
+  it('Multi-provider card renders Claude Code, Codex, OpenCode, Cursor docs in that order', () => {
     render(<HeroCards />);
-    const noDemoSet: ReadonlySet<string> = new Set(NO_DEMO_TITLES);
-    const titlesWithDemo = ALL_TITLES.filter(
-      (t) => !noDemoSet.has(t) && t !== 'Multi-provider support'
-    );
-    for (const title of titlesWithDemo) {
-      expect(screen.getByRole('link', { name: `${title}: Demo` })).toBeInTheDocument();
-      expect(linkPosition(`${title}: Demo`)).toBeLessThan(linkPosition(`${title}: Docs`));
-    }
-  });
-
-  it('Multi-provider card renders Demo, Claude Code, Codex, OpenCode, Cursor docs in that order', () => {
-    render(<HeroCards />);
-    const demo = linkPosition('Multi-provider support: Demo');
     const claudeCode = linkPosition('Multi-provider support: Claude Code docs');
     const codex = linkPosition('Multi-provider support: Codex docs');
     const openCode = linkPosition('Multi-provider support: OpenCode docs');
     const cursor = linkPosition('Multi-provider support: Cursor docs');
-    expect(demo).toBeLessThan(claudeCode);
     expect(claudeCode).toBeLessThan(codex);
     expect(codex).toBeLessThan(openCode);
     expect(openCode).toBeLessThan(cursor);

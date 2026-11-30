@@ -29,9 +29,6 @@ Self-hosted analytics for your Claude Code and Codex sessions.
 > Code sessions contain proprietary code, architecture decisions, and internal workflows. The self hosted Confabulous Code stack keeps all of it on your network — no third-party access, no vendor lock-in.
 
 > [!TIP]
-> **No login required** — see Confabulous Code in action at **[code-demo.confabulous.dev](https://code-demo.confabulous.dev)**.
-
-> [!TIP]
 > **Don't want to self-host?** Use the **free, fully featured** managed instance at **[code.confabulous.dev](https://code.confabulous.dev)** — no install required.
 
 ## Quickstart
@@ -75,10 +72,8 @@ Configuration is simple — everything is controlled through environment variabl
 
 ## Deploying to a Cloud Host
 
-Two production reference deployments:
-
-- **Linode + Docker Compose + Caddy** — [`confab-demo-site`](https://github.com/ConfabulousDev/confab-demo-site) (OpenTofu, compose, Caddyfile, deploy script) powers [code-demo.confabulous.dev](https://code-demo.confabulous.dev) for $7/mo.
-- **Fly.io + Neon** — [`deploy-to-fly.sh`](deploy-to-fly.sh) and [`fly.toml`](fly.toml) power [code.confabulous.dev](https://code.confabulous.dev).
+- **VPS + Docker Compose + Caddy** — follow the [Self-Hosting Guide](SELF-HOSTING.md).
+- **Fly.io + Neon** — [`deploy-to-fly.sh`](deploy-to-fly.sh) and [`fly.toml`](fly.toml) power [code.confabulous.dev](https://code.confabulous.dev), the production reference deployment.
 
 ## Developer Docs
 
