@@ -3,21 +3,12 @@ import { render, screen } from '@testing-library/react';
 import CTALinks from './CTALinks';
 
 describe('CTALinks', () => {
-  it('renders Demo, Docs, and GitHub links in that order', () => {
+  it('renders Docs and GitHub links in that order', () => {
     render(<CTALinks />);
     const links = screen.getAllByRole('link');
-    expect(links).toHaveLength(3);
-    expect(links[0]).toHaveTextContent(/^Demo/);
-    expect(links[1]).toHaveTextContent(/^Docs/);
-    expect(links[2]).toHaveTextContent(/^GitHub/);
-  });
-
-  it('points Demo at code-demo.confabulous.dev', () => {
-    render(<CTALinks />);
-    expect(screen.getByRole('link', { name: /^Demo/ })).toHaveAttribute(
-      'href',
-      'https://code-demo.confabulous.dev',
-    );
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveTextContent(/^Docs/);
+    expect(links[1]).toHaveTextContent(/^GitHub/);
   });
 
   it('points Docs at the Introduction page on code-docs.confabulous.dev', () => {

@@ -9,20 +9,16 @@ interface HeroCard {
   icon: string;
   title: string;
   description: string;
-  demoUrl?: string;
   docsLinks: DocsLink[];
 }
 
-const DEMO = 'https://code-demo.confabulous.dev';
 const DOCS = 'https://code-docs.confabulous.dev';
-const DEMO_SESSION = `${DEMO}/sessions/e8b54496-44f2-40f5-94c1-d786b5443901`;
 
 const cards: HeroCard[] = [
   {
     icon: '📊',
     title: 'Analytics',
     description: 'Track token usage, costs, and productivity metrics across all your sessions.',
-    demoUrl: DEMO_SESSION,
     docsLinks: [{ label: 'Docs', href: `${DOCS}/features/analytics/` }],
   },
   {
@@ -30,14 +26,12 @@ const cards: HeroCard[] = [
     title: 'Org cost metrics',
     description:
       'See per-user spend, session counts, and time breakdowns across your whole team. Sort any column to find the heaviest users or longest sessions.',
-    demoUrl: `${DEMO}/org`,
     docsLinks: [{ label: 'Docs', href: `${DOCS}/features/organization-analytics/` }],
   },
   {
     icon: '✨',
     title: 'Smart Recap',
     description: 'AI-powered session insights with actionable feedback and suggestions.',
-    demoUrl: DEMO_SESSION,
     docsLinks: [{ label: 'Docs', href: `${DOCS}/features/smart-recap/` }],
   },
   {
@@ -45,7 +39,6 @@ const cards: HeroCard[] = [
     title: 'Review',
     description:
       'Browse your Claude Code, Codex, OpenCode, and Cursor sessions with full conversation history and context.',
-    demoUrl: `${DEMO_SESSION}?tab=transcript`,
     docsLinks: [{ label: 'Docs', href: `${DOCS}/features/sessions/` }],
   },
   {
@@ -53,7 +46,6 @@ const cards: HeroCard[] = [
     title: 'Multi-provider support',
     description:
       'Claude Code, Codex, OpenCode, and Cursor — one dashboard for every AI coding session.',
-    demoUrl: `${DEMO}/sessions?provider=codex`,
     docsLinks: [
       { label: 'Claude Code', href: `${DOCS}/providers/claude-code/` },
       { label: 'Codex', href: `${DOCS}/providers/codex/` },
@@ -72,7 +64,6 @@ const cards: HeroCard[] = [
     icon: '🔀',
     title: 'PR Linking',
     description: 'Connect sessions to pull requests for full context on code changes.',
-    demoUrl: DEMO_SESSION,
     docsLinks: [{ label: 'Docs', href: `${DOCS}/features/pr-linking/` }],
   },
   {
@@ -98,7 +89,7 @@ const cards: HeroCard[] = [
 ];
 
 function ariaLabelFor(title: string, label: string): string {
-  if (label === 'Demo' || label === 'Docs') {
+  if (label === 'Docs') {
     return `${title}: ${label}`;
   }
   return `${title}: ${label} docs`;
@@ -116,17 +107,6 @@ function HeroCards() {
             </div>
             <p className={styles.description}>{card.description}</p>
             <div className={styles.links}>
-              {card.demoUrl && (
-                <a
-                  href={card.demoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={ariaLabelFor(card.title, 'Demo')}
-                  className={styles.link}
-                >
-                  Demo →
-                </a>
-              )}
               {card.docsLinks.map(({ label, href }) => (
                 <a
                   key={label}

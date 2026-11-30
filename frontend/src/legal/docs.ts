@@ -28,7 +28,7 @@ export const LEGAL_DOCS = [
     slug: 'cookies',
     title: 'Cookie Policy',
     description: 'How we use cookies and similar technologies',
-    lastUpdated: '2026-11-10',
+    lastUpdated: '2026-11-29',
   },
   {
     slug: 'disclaimer',

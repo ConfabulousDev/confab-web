@@ -23,10 +23,6 @@
   outline-offset: 2px;
 }
 
-.demo {
-  color: var(--color-accent);
-}
-
 .docs {
   color: var(--color-selected);
 }
