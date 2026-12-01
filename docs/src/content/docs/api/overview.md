@@ -34,7 +34,7 @@ The bulk of the upload pipeline. Used by the `confab` CLI to register sessions a
 
 ### External API endpoints (API key auth)
 
-For programmatic integrations: a condensed, AI-readable transcript, the list of a session's transcript files, and raw file downloads.
+For programmatic integrations: a listing of your own sessions (used by `confab list`), a condensed, AI-readable transcript, the list of a session's transcript files, and raw file downloads.
 
 [Full external API reference →](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#external-api-endpoints-api-key-auth)
 

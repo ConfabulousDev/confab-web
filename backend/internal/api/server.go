@@ -499,6 +499,9 @@ func (s *Server) SetupRoutes() http.Handler {
 			r.Use(auth.RequireAPIKey(s.db, s.oauthConfig.AllowedEmailDomains))
 			r.Use(ratelimit.MiddlewareWithKey(s.externalReadLimiter, ratelimit.UserKeyFunc(auth.GetUserIDContextKey())))
 
+			// e6e0: the caller's own sessions for `confab list` (static
+			// segment, so chi matches it ahead of /sessions/{id}).
+			r.Get("/sessions/owned", withMaxBody(MaxBodyXS, HandleListOwnedSessions(s.db)))
 			r.Get("/sessions/{id}/condensed-transcript", withMaxBody(MaxBodyXS, s.handleCondensedTranscript))
 			r.Get("/sessions/{id}/files", withMaxBody(MaxBodyXS, s.handleListSessionFiles))
 			r.Get("/sessions/{id}/files/download", withMaxBody(MaxBodyXS, s.handleDownloadSessionFile))

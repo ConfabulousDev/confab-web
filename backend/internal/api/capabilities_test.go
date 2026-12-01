@@ -56,6 +56,15 @@ func TestHandleCapabilities(t *testing.T) {
 		}
 	})
 
+	t.Run("advertises session_list as true (e6e0)", func(t *testing.T) {
+		s := &Server{}
+		rr, _ := getCapabilities(t, s)
+
+		if !strings.Contains(rr.Body.String(), `"session_list":true`) {
+			t.Errorf("session_list must be true on a build that serves GET /api/v1/sessions/owned; got: %s", rr.Body.String())
+		}
+	})
+
 	t.Run("response is application/json", func(t *testing.T) {
 		s := &Server{}
 		rr, _ := getCapabilities(t, s)

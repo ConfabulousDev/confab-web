@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
@@ -136,6 +139,67 @@ func HandleListSessions(database *db.DB) http.HandlerFunc {
 		result, err := sessionStore.ListUserSessionsPaginated(ctx, userID, params)
 		if err != nil {
 			log.Error("Failed to list sessions", "error", err)
+			respondError(w, http.StatusInternalServerError, "Failed to list sessions")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, result)
+	}
+}
+
+// HandleListOwnedSessions lists the API-key caller's own sessions (e6e0) for
+// the confab CLI: no shares, no filter options. Query params: provider (comma
+// list), since (RFC3339, inclusive on last_activity_at), cursor, and limit
+// (1..db.OwnedSessionsMaxLimit, default db.OwnedSessionsDefaultLimit).
+func HandleListOwnedSessions(database *db.DB) http.HandlerFunc {
+	sessionStore := &dbsession.Store{DB: database}
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := requireUserID(w, r)
+		if !ok {
+			return
+		}
+
+		q := r.URL.Query()
+		providers, err := parseProviders(q.Get("provider"))
+		if err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := validation.ValidateFilterValues("provider", providers); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		params := db.OwnedSessionListParams{Providers: providers, Cursor: q.Get("cursor")}
+
+		if v := q.Get("since"); v != "" {
+			since, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				respondError(w, http.StatusBadRequest, "since must be an RFC3339 timestamp")
+				return
+			}
+			params.Since = &since
+		}
+
+		if v := q.Get("limit"); v != "" {
+			limit, err := strconv.Atoi(v)
+			if err != nil || limit < 1 || limit > db.OwnedSessionsMaxLimit {
+				respondError(w, http.StatusBadRequest, fmt.Sprintf("limit must be an integer between 1 and %d", db.OwnedSessionsMaxLimit))
+				return
+			}
+			params.Limit = limit
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+		defer cancel()
+
+		result, err := sessionStore.ListOwnedSessions(ctx, userID, params)
+		if errors.Is(err, dbsession.ErrInvalidCursor) {
+			respondError(w, http.StatusBadRequest, "Invalid cursor")
+			return
+		}
+		if err != nil {
+			logger.Ctx(r.Context()).Error("Failed to list owned sessions", "error", err)
 			respondError(w, http.StatusInternalServerError, "Failed to list sessions")
 			return
 		}
