@@ -8,6 +8,7 @@ Session CRUD, paginated listing with filtering, and incremental sync state manag
 |------|------|
 | `store.go` | `Store` struct definition |
 | `session.go` | Session listing (`ListUserSessions`, `ListUserSessionsPaginated`), detail retrieval, delete, ownership verification, title/summary updates, ID lookups. Cursor-based pagination, search (FTS via `BuildPrefixTsquery`, commit-SHA prefix, plus session-ID prefix matching — confab UUID `s.id` and `external_id`, gated to queries ≥ `idSearchMinLen` chars; CF-573), and filter option materialization. Visibility routes through `db.VisibleSessionsCTE` so the predicate is shared with analytics (CF-495), resolved to one row per session at priority owner > private_share > system_share: `dedupedVisibleCTE` (a `DISTINCT ON (id)` pass) by default, and `visibleSessionsLateral` (a per-session probe from `sessions`) for the paginated list under `ShareAllSessions`, where deduplicating every session before `LIMIT` does not scale. Per-session file stats and GitHub refs are `LATERAL` joins (`sessionStatsJoins`), never whole-table aggregates. `VerifySessionOwnership` and `GetSessionOwnerExternalIDAndProvider` both return the canonical provider value alongside the external_id so callers can pass it straight into chunk-storage methods. |
+| `owned.go` | `ListOwnedSessions` (e6e0): the lean owner-only listing behind `GET /api/v1/sessions/owned`. Plain `sessions WHERE user_id = $1` scan (uses `idx_sessions_user`), no visibility CTE, no listability gate, no filter options. Reuses `encodeCursor`/`decodeCursor` and `paramBuilder`; returns `ErrInvalidCursor` for a cursor it did not issue. |
 | `sync.go` | Incremental sync operations: `FindOrCreateSyncSession`, `UpdateSyncFileState`, `GetSyncFileState`, `UpdateSyncFileChunkCount`, `buildSessionLookupQuery`. Manages the `sync_files` table and session metadata updates during sync. The provider-aware lookup matches both canonical and legacy `session_type` values for `claude-code`. |
 
 Provider value constants and the `Claude Code` → `claude-code` legacy mapping live in the root `db` package (`db.ProviderClaudeCode`, `db.NormalizeProvider`) so every Scan site — including the canonical-access reader in `db/access` — can call the same helper.
@@ -15,6 +16,7 @@ Provider value constants and the `Claude Code` → `claude-code` legacy mapping 
 ## Key API
 
 - **`ListUserSessionsPaginated(ctx, userID, params)`** -- Returns filtered, cursor-paginated sessions with pre-materialized filter dropdown values (repos, branches, owners, providers). Supports `ShareAllSessions` mode.
+- **`ListOwnedSessions(ctx, userID, params)`** -- The caller's own sessions only (never shared), ordered `COALESCE(last_message_at, first_seen) DESC, id DESC` with a keyset cursor on that pair. Filters: providers (alias-expanded), `Since` (inclusive). `Limit` <= 0 means `db.OwnedSessionsDefaultLimit`; the handler bounds it to `db.OwnedSessionsMaxLimit`. Title is `COALESCE(custom_title, suggested_session_title, summary, first_user_message)`.
 - **`ListUserSessions(ctx, userID)`** -- Returns all visible sessions (owned + shared) without pagination. Used for non-paginated views.
 - **`GetSessionDetail(ctx, sessionID, userID)`** -- Returns full session detail for an owner. Returns `ErrSessionNotFound` for non-owners.
 - **`FindOrCreateSyncSession(ctx, userID, params)`** -- Idempotent session creation for the sync API, keyed by `(user_id, provider, external_id)`. Returns existing sync file state so the client can resume from the last checkpoint. Handles unique-violation races. The lookup uses `session_type = ANY($3)` with `models.ExpandWithAliases` so a `claude-code` request also matches pre-CF-347 rows still holding the legacy `'Claude Code'` display form (the permanent aliasing layer — see `internal/models/provider.go`).
@@ -31,6 +33,8 @@ Provider value constants and the `Claude Code` → `claude-code` legacy mapping 
 
 ## Invariants
 
+- `ListOwnedSessions` deliberately skips the listability gate: the CLI joins its rows against local sessions, so a synced session with no lines or title must still appear.
+- `sessions.first_seen` / `last_message_at` are `TIMESTAMP` (no zone) holding UTC. Convert bound `time.Time` params to UTC before passing them, since Postgres drops the offset when coercing a zoned literal to `TIMESTAMP`.
 - Sessions are only visible ("listable") if `total_lines > 0` AND (`summary IS NOT NULL` OR `first_user_message IS NOT NULL`). This gate is the shared `db.ListableSessionPredicate` fragment (0407), applied by both the paginated list query (`buildPushdownFilters`) and the filter-option queries (`queryFilterOptions`) so the list and its dropdowns can never drift.
 - Cursor pagination uses `(COALESCE(last_message_at, first_seen), id)` as the keyset. Cursors are base64-encoded `RFC3339Nano|UUID` strings.
 - Access type priority during deduplication: `owner` (1) > `private_share` (2) > `system_share` (3).
@@ -50,7 +54,7 @@ Provider value constants and the `Claude Code` → `claude-code` legacy mapping 
 ## Testing
 
 - Unit tests: `build_prefix_tsquery_test.go` (tsquery construction)
-- Integration tests: `session_test.go` (CRUD, pagination, filters), `sync_test.go` (sync operations, chunk count)
+- Integration tests: `session_test.go` (CRUD, pagination, filters), `sync_test.go` (sync operations, chunk count). `ListOwnedSessions` is covered over HTTP by `api/sessions/owned_sessions_http_integration_test.go`.
 - Use `testutil.CreateTestSessionFull()` for sessions visible in paginated list queries (sets `total_lines > 0` and a non-null summary/first user message).
 
 ## Dependencies

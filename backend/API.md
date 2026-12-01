@@ -491,6 +491,56 @@ Uses canonical access model (CF-132). Validates the file exists in the session's
 - `401` — Missing or invalid API key
 - `404` — Session not found, no access, or file not found
 
+### List Owned Sessions
+
+Lists the caller's **own** sessions, newest activity first. Used by the confab CLI's `confab list` to join backend sessions with local ones. Unlike the web list (`GET /api/v1/sessions`), it never returns shared sessions, has no `scope=all`, computes no `filter_options`, and applies no listability gate (a synced session with no lines or title still appears). The CLI gates on the [`session_list` capability](#capabilities).
+
+```
+GET /api/v1/sessions/owned?provider=codex&since=2026-11-01T00:00:00Z&limit=200
+Authorization: Bearer <api_key>
+```
+
+**Query Parameters:**
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `provider` | string | No | Comma-separated canonical providers (case-insensitive, e.g. `claude-code,codex`). Legacy `Claude Code` rows match `claude-code`. |
+| `since` | string | No | RFC3339 timestamp. Keeps rows with `last_activity_at >= since` (inclusive). Any zone offset is accepted. |
+| `cursor` | string | No | Opaque `next_cursor` from the previous page. |
+| `limit` | int | No | Page size, 1–500. Default 200. |
+
+**Response:**
+```json
+{
+  "sessions": [
+    {
+      "id": "uuid",
+      "external_id": "cli-session-id",
+      "provider": "claude-code",
+      "title": "Fix the flaky sync test",
+      "last_activity_at": "2026-11-20T12:00:00Z"
+    }
+  ],
+  "has_more": true,
+  "next_cursor": "opaque"
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sessions[].id` | string | Session UUID |
+| `sessions[].external_id` | string | The agent's session ID |
+| `sessions[].provider` | string | Canonical provider (`claude-code`, `codex`, …) |
+| `sessions[].title` | string \| null | `custom_title` > `suggested_session_title` > `summary` > `first_user_message`; `null` when none is set |
+| `sessions[].last_activity_at` | string | `COALESCE(last_message_at, first_seen)`, RFC3339 UTC |
+| `has_more` | bool | More rows follow this page |
+| `next_cursor` | string | Present only when `has_more` is true |
+
+Ordered by `last_activity_at DESC, id DESC` with a keyset cursor on that pair, so ties on `last_activity_at` paginate without duplicates or gaps.
+
+**Error responses:**
+- `400` — Invalid `provider`, `since` (not RFC3339), `cursor`, or `limit` (not an integer in 1–500)
+- `401` — Missing or invalid API key (a web session cookie alone is rejected)
+
 ---
 
 ## Web Endpoints (Session Auth)
@@ -1851,7 +1901,8 @@ response body **is** the capabilities map (no outer wrapper).
 {
   "workflow_files": true,
   "workflow_journal": true,
-  "opencode_subagents": true
+  "opencode_subagents": true,
+  "session_list": true
 }
 ```
 
@@ -1860,11 +1911,12 @@ response body **is** the capabilities map (no outer wrapper).
 | `workflow_files` | bool | Backend resolves path-encoded workflow subagent file names (`subagents/workflows/<runId>/agent-<id>.jsonl`) and attributes their tokens. |
 | `workflow_journal` | bool | Backend accepts, stores, and serves the `workflow_journal` file_type (the run journal), excluding it from analytics. See [Workflow files](#workflow-files). |
 | `opencode_subagents` | bool | Backend ingests OpenCode subagent JSONL files uploaded as `file_type='agent'` under the root session and aggregates their tokens / tools / code-activity / agents into the parent session's analytics (Codex-style merge; Conversation card stays main-only). CF-539. |
+| `session_list` | bool | Backend serves [`GET /api/v1/sessions/owned`](#list-owned-sessions), the API-key listing of the caller's own sessions (e6e0). The CLI's `confab list` joins backend sessions in only when this is `true`. |
 
 All fields are always `true` on a build that ships this endpoint — its very
 presence is the signal. **Older backends omit this endpoint entirely** (404);
 the CLI reads that as "all advertised capabilities unsupported" and skips those
-uploads, keeping the rollout order safe (backend first, then CLI). New
+uploads (or, for `session_list`, lists local sessions only), keeping the rollout order safe (backend first, then CLI). New
 capability fields may be added over time; clients must treat any absent field
 as `false`.
 

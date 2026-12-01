@@ -70,6 +70,44 @@ type SessionListResult struct {
 	FilterOptions SessionFilterOptions `json:"filter_options"`
 }
 
+// Owned session listing (e6e0): the lean API-key listing behind
+// GET /api/v1/sessions/owned, consumed by the confab CLI's `confab list`.
+const (
+	OwnedSessionsDefaultLimit = 200
+	OwnedSessionsMaxLimit     = 500
+)
+
+// OwnedSessionListParams filters and paginates the caller's own sessions.
+// Shared sessions are never included.
+type OwnedSessionListParams struct {
+	Providers []string   // canonical agent identifiers; empty = all
+	Since     *time.Time // keep rows with last_activity_at >= Since; nil = no bound
+	Cursor    string     // opaque keyset cursor (empty = first page)
+	Limit     int        // 1..OwnedSessionsMaxLimit; <= 0 = OwnedSessionsDefaultLimit
+}
+
+// OwnedSessionListItem is one row of the owned session listing.
+type OwnedSessionListItem struct {
+	ID         string `json:"id"`
+	ExternalID string `json:"external_id"`
+	// Provider is canonical ("claude-code", "codex", ...): legacy
+	// 'Claude Code' rows are normalized via models.NormalizeProvider.
+	Provider string `json:"provider"`
+	// Title is custom_title > suggested_session_title > summary >
+	// first_user_message (the web UI's order); null when all are NULL.
+	Title *string `json:"title"`
+	// LastActivityAt is COALESCE(last_message_at, first_seen) in UTC — the
+	// same key the web list orders by.
+	LastActivityAt time.Time `json:"last_activity_at"`
+}
+
+// OwnedSessionListResult is the paginated owned session listing.
+type OwnedSessionListResult struct {
+	Sessions   []OwnedSessionListItem `json:"sessions"`
+	HasMore    bool                   `json:"has_more"`
+	NextCursor string                 `json:"next_cursor,omitempty"`
+}
+
 // SessionFilterOptions contains pre-materialized filter dropdown values
 type SessionFilterOptions struct {
 	Repos     []string `json:"repos"`
