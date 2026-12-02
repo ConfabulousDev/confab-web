@@ -38,7 +38,7 @@ targets) — see **[Local Development](../README.md#local-development)** in the 
 Backend-specific notes:
 
 - Run the server with `go run ./cmd/server`, not `go run cmd/server/main.go` — the
-  `cmd/server` package is multi-file (`main.go` + `worker.go`) and won't compile that way.
+  `cmd/server` package is multi-file (`main.go`, `worker.go`, `security_guard.go`) and won't compile that way.
 - The backend reads all config from the environment. `make dev` / `make backend` load
   `backend/.env` for you; if you invoke `go run` directly, source it first
   (`set -a && . ./.env && set +a`).

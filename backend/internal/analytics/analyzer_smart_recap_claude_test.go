@@ -5,6 +5,19 @@ import (
 	"testing"
 )
 
+// PrepareTranscript renders every file of fc (main first, then agents) through
+// TranscriptBuilder with the default smart-recap truncation — the same per-file
+// streaming claudeProvider.PrepareTranscript does — and returns the XML plus the
+// sequential-id → message-UUID map. Exported (test-only) so the external
+// smart-recap generator tests can build a GenerateInput from a FileCollection.
+func PrepareTranscript(fc *FileCollection) (string, map[int]string) {
+	tb := NewTranscriptBuilder(defaultFormatConfig())
+	for _, f := range fc.AllFiles() {
+		tb.ProcessFile(f)
+	}
+	return tb.Finish()
+}
+
 // =============================================================================
 // PrepareTranscript integer ID tests
 // =============================================================================

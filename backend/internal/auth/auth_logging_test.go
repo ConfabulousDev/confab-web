@@ -42,7 +42,7 @@ func decodeLogLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 // silent 401 at RequireSession's final reject now emits exactly one WARN line
 // carrying the decision (reason) plus request context (client_ip, method, path).
 // Reachable with a nil DB: no session cookie and an empty demo config means
-// TrySessionAuth and AutoImpersonateIfDemo both return nil before any DB access.
+// trySessionAuth and AutoImpersonateIfDemo both return nil before any DB access.
 func TestRequireSessionRejectionLogsStructuredLine(t *testing.T) {
 	handler := RequireSession(nil, &OAuthConfig{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("next handler must not run on a rejected request")

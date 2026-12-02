@@ -6,8 +6,22 @@ import (
 	"unicode/utf8"
 )
 
+// extractUserMessagesText runs every file of fc (main first, then agents)
+// through userMessagesBuilder — the same per-file streaming that
+// claudeProvider.SearchText does — and returns the Weight C text.
+func extractUserMessagesText(fc *FileCollection) string {
+	if fc == nil {
+		return ""
+	}
+	var umb userMessagesBuilder
+	for _, tf := range fc.AllFiles() {
+		umb.ProcessFile(tf)
+	}
+	return umb.Finish()
+}
+
 func TestExtractUserMessagesText_NilFileCollection(t *testing.T) {
-	result := ExtractUserMessagesText(nil)
+	result := extractUserMessagesText(nil)
 	if result != "" {
 		t.Errorf("expected empty string for nil FileCollection, got %q", result)
 	}
@@ -17,7 +31,7 @@ func TestExtractUserMessagesText_EmptyFileCollection(t *testing.T) {
 	fc := &FileCollection{
 		Main: &TranscriptFile{Lines: []*TranscriptLine{}},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if result != "" {
 		t.Errorf("expected empty string for empty FileCollection, got %q", result)
 	}
@@ -33,7 +47,7 @@ func TestExtractUserMessagesText_IncludesHumanMessages(t *testing.T) {
 			},
 		},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if !strings.Contains(result, "Hello world") {
 		t.Error("expected result to contain 'Hello world'")
 	}
@@ -55,7 +69,7 @@ func TestExtractUserMessagesText_ExcludesToolResults(t *testing.T) {
 			},
 		},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if result != "Hello" {
 		t.Errorf("expected 'Hello', got %q", result)
 	}
@@ -70,7 +84,7 @@ func TestExtractUserMessagesText_ExcludesSkillExpansion(t *testing.T) {
 			},
 		},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if result != "Normal message" {
 		t.Errorf("expected 'Normal message', got %q", result)
 	}
@@ -85,7 +99,7 @@ func TestExtractUserMessagesText_ExcludesCommandExpansion(t *testing.T) {
 			},
 		},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if result != "Normal message" {
 		t.Errorf("expected 'Normal message', got %q", result)
 	}
@@ -105,7 +119,7 @@ func TestExtractUserMessagesText_TruncatesAt500KB(t *testing.T) {
 	fc := &FileCollection{
 		Main: &TranscriptFile{Lines: lines},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if len(result) > maxUserMessagesBytes+1 {
 		t.Errorf("expected result to be <= %d bytes, got %d", maxUserMessagesBytes, len(result))
 	}
@@ -126,7 +140,7 @@ func TestExtractUserMessagesText_TruncationPreservesUTF8(t *testing.T) {
 	fc := &FileCollection{
 		Main: &TranscriptFile{Lines: lines},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if !utf8.ValidString(result) {
 		t.Error("truncated result contains invalid UTF-8")
 	}
@@ -148,7 +162,7 @@ func TestExtractUserMessagesText_IncludesAgentFiles(t *testing.T) {
 			},
 		},
 	}
-	result := ExtractUserMessagesText(fc)
+	result := extractUserMessagesText(fc)
 	if !strings.Contains(result, "Main message") {
 		t.Error("expected result to contain 'Main message'")
 	}

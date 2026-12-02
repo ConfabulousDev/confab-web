@@ -3,7 +3,6 @@ package analytics_test
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
@@ -43,8 +42,6 @@ func TestGetSessionAnalytics_WorkflowSubagent_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 

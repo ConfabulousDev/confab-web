@@ -29,9 +29,9 @@ type UnpricedModelsResponse struct {
 // present in stored session data but missing from the active pricing table, so a
 // newly-released unpriced model is visible on the admin page within minutes
 // instead of only as a backend WARN someone has to grep for. Read-only; gated by
-// the super-admin middleware on the /admin route group.
+// the admin Middleware on the /admin route group.
 func (h *Handlers) HandleUnpricedModels(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	rows, err := h.analyticsStore.UnpricedModels(ctx)

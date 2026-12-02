@@ -77,7 +77,7 @@ type Server struct {
 	validationLimiter   ratelimit.RateLimiter     // Moderate limiter for API key validation
 	clientErrorLimiter  ratelimit.RateLimiter     // Limiter for client error reporting
 	externalReadLimiter ratelimit.RateLimiter     // Limiter for external API read endpoints
-	updateChecker       UpdateChecker             // Reports whether a newer backend release is available (nil → treated as disabled)
+	updateChecker       updateStatusChecker       // Reports whether a newer backend release is available (nil → treated as disabled)
 	pricingSource       *pricingsource.Source     // Serves the effective model price table on /api/v1/pricing
 	buildInfo           BuildInfo                 // Compile-time build identity served on /api/v1/version
 }
@@ -166,13 +166,7 @@ func parseAllowedOrigins() ([]string, []string) {
 // known proxy (e.g. Fly.io) should set this to that proxy's header so spoofed
 // headers from other sources are ignored.
 func parseTrustedProxyHeaders() []string {
-	var headers []string
-	for h := range strings.SplitSeq(os.Getenv("TRUSTED_PROXY_HEADERS"), ",") {
-		if trimmed := strings.TrimSpace(h); trimmed != "" {
-			headers = append(headers, trimmed)
-		}
-	}
-	return headers
+	return parseCommaSeparated(os.Getenv("TRUSTED_PROXY_HEADERS"))
 }
 
 // SetupRoutes configures HTTP routes
@@ -190,7 +184,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	// 3. Rate limiter: reject abusive requests early, before expensive work
 	//    Intentionally before RequestID - rejected requests don't need IDs allocated
 	r.Use(ratelimit.Middleware(s.globalLimiter))
-	// 4. RequestID: assign unique ID for request tracing (used by FlyLogger)
+	// 4. RequestID: assign unique ID for request tracing (used by flyLogger)
 	r.Use(middleware.RequestID)
 	// 5. Request-scoped logger: adds req_id to all logs within the request
 	r.Use(logger.Middleware)
@@ -208,8 +202,8 @@ func (s *Server) SetupRoutes() http.Handler {
 	})
 	r.Use(compressor.Handler)
 
-	// 8. FlyLogger: AFTER compressor so it captures uncompressed response bodies
-	r.Use(FlyLogger)
+	// 8. flyLogger: AFTER compressor so it captures uncompressed response bodies
+	r.Use(flyLogger)
 
 	// CORS configuration - CRITICAL SECURITY FIX
 	// Note: ALLOWED_ORIGINS is validated at startup in main.go
@@ -401,8 +395,7 @@ func (s *Server) SetupRoutes() http.Handler {
 
 			// Session sharing
 			// Note: FRONTEND_URL is validated at startup in main.go
-			frontendURL := os.Getenv("FRONTEND_URL")
-			r.Post("/sessions/{id}/share", withMaxBody(MaxBodyM, HandleCreateShare(s.db, frontendURL, s.emailService, s.sharesEnabled, s.shareDailyQuota)))
+			r.Post("/sessions/{id}/share", withMaxBody(MaxBodyM, HandleCreateShare(s.db, s.frontendURL, s.emailService, s.sharesEnabled, s.shareDailyQuota)))
 			r.Get("/sessions/{id}/shares", withMaxBody(MaxBodyXS, HandleListShares(s.db)))
 			r.Get("/shares", withMaxBody(MaxBodyXS, HandleListAllUserShares(s.db)))
 			r.Delete("/shares/{shareID}", withMaxBody(MaxBodyXS, HandleRevokeShare(s.db)))
@@ -812,6 +805,22 @@ func respondStorageError(w http.ResponseWriter, err error, defaultMsg string) {
 	}
 	// Generic error
 	respondError(w, http.StatusInternalServerError, defaultMsg)
+}
+
+// respondOwnershipError writes the response for the two sentinels an owner-only
+// session lookup returns (db.ErrSessionNotFound → 404, db.ErrForbidden → 403)
+// and reports whether it wrote one. Any other error is left to the caller,
+// which logs it and picks its own 500 message.
+func respondOwnershipError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, db.ErrSessionNotFound):
+		respondError(w, http.StatusNotFound, "Session not found")
+	case errors.Is(err, db.ErrForbidden):
+		respondError(w, http.StatusForbidden, "Access denied")
+	default:
+		return false
+	}
+	return true
 }
 
 // requireUserID extracts the authenticated user ID from the request context.

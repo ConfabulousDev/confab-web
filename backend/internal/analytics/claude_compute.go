@@ -13,34 +13,6 @@ import (
 // may be discarded after all FileProcessors have seen it.
 type AgentProvider func(ctx context.Context) (*TranscriptFile, error)
 
-// ComputeFromJSONL computes analytics from JSONL content.
-// It uses the analyzer pattern where each analyzer processes the full file collection.
-func ComputeFromJSONL(ctx context.Context, content []byte) (*ComputeResult, error) {
-	// Build file collection (with empty agents for now)
-	fc, err := NewFileCollection(content)
-	if err != nil {
-		return nil, err
-	}
-
-	return ComputeFromFileCollection(ctx, fc)
-}
-
-// ComputeFromFileCollection computes analytics from a FileCollection.
-// Delegates to ComputeStreaming with an adapter that yields agents from the in-memory collection.
-func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) (*ComputeResult, error) {
-	idx := 0
-	agentProvider := func(_ context.Context) (*TranscriptFile, error) {
-		if idx >= len(fc.Agents) {
-			return nil, io.EOF
-		}
-		agent := fc.Agents[idx]
-		idx++
-		return agent, nil
-	}
-
-	return ComputeStreaming(ctx, fc.Main, agentProvider, nil)
-}
-
 // WorkflowInputs carries the side data the WorkflowsAnalyzer needs that the
 // generic streaming loop doesn't model: the runId for each agent file (resolved
 // from file names by the caller, keyed by agent id) and each run's journal
@@ -156,8 +128,6 @@ func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 		CacheCreationTokens: tokens.CacheCreationTokens,
 		CacheReadTokens:     tokens.CacheReadTokens,
 		EstimatedCostUSD:    tokens.EstimatedCostUSD,
-		FastTurns:           tokens.FastTurns,
-		FastCostUSD:         tokens.FastCostUSD,
 		TokensV2:            tokens.TokensV2,
 
 		// Session

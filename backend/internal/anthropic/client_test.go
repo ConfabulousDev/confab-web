@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -154,6 +155,53 @@ func TestCreateMessage(t *testing.T) {
 		}
 		if apiErr.StatusCode != http.StatusTooManyRequests {
 			t.Errorf("expected status code 429, got %d", apiErr.StatusCode)
+		}
+	})
+
+	t.Run("non-JSON error body returns plain error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("<html>bad gateway</html>"))
+		}))
+		defer server.Close()
+
+		client := NewClient("test-key", WithBaseURL(server.URL))
+
+		_, err := client.CreateMessage(context.Background(), &MessagesRequest{
+			Model:     "claude-haiku-4-5-20251101",
+			MaxTokens: 100,
+			Messages:  []Message{{Role: "user", Content: "test"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		if _, ok := err.(*APIError); ok {
+			t.Fatalf("non-JSON body must not produce *APIError, got %v", err)
+		}
+		want := "API error (status 502): <html>bad gateway</html>"
+		if err.Error() != want {
+			t.Errorf("error = %q, want %q", err.Error(), want)
+		}
+	})
+
+	t.Run("malformed success body", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("not json"))
+		}))
+		defer server.Close()
+
+		client := NewClient("test-key", WithBaseURL(server.URL))
+
+		resp, err := client.CreateMessage(context.Background(), &MessagesRequest{
+			Model:     "claude-haiku-4-5-20251101",
+			MaxTokens: 100,
+			Messages:  []Message{{Role: "user", Content: "test"}},
+		})
+		if err == nil {
+			t.Fatalf("expected unmarshal error, got response %+v", resp)
+		}
+		if !strings.HasPrefix(err.Error(), "failed to unmarshal response: ") {
+			t.Errorf("error = %q, want failed to unmarshal response prefix", err.Error())
 		}
 	})
 

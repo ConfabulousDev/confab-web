@@ -8,9 +8,9 @@ import (
 )
 
 // PrepareCodexTranscript builds an XML transcript for the smart recap LLM,
-// reusing the same envelope as Claude's PrepareTranscript so the prompt
-// accepts it without changes. Truncation honors DefaultFormatConfig() for
-// parity with Claude.
+// reusing the same <transcript> envelope as Claude's TranscriptBuilder so the
+// prompt accepts it without changes. Truncation honors defaultFormatConfig()
+// for parity with Claude.
 //
 // Message-ID anchoring (intentional limitation, CF-447):
 // Codex rollout JSONL has no stable per-message identifier the frontend can
@@ -26,7 +26,7 @@ import (
 // not a bug — Claude transcripts get clickable deep links because Claude
 // has real per-message UUIDs; Codex transcripts do not.
 func PrepareCodexTranscript(rollouts []*codex.ParsedRollout) (string, map[int]string) {
-	cfg := DefaultFormatConfig()
+	cfg := defaultFormatConfig()
 	var b strings.Builder
 	idMap := make(map[int]string)
 	counter := 0

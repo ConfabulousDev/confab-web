@@ -108,13 +108,9 @@ func HandleGetTrends(database *db.DB) http.HandlerFunc {
 		}
 
 		// Parse repos filter (use empty slice, not nil, for correct JSON serialization)
-		repos := []string{}
-		if reposStr := r.URL.Query().Get("repos"); reposStr != "" {
-			for repo := range strings.SplitSeq(reposStr, ",") {
-				if trimmed := strings.TrimSpace(repo); trimmed != "" {
-					repos = append(repos, trimmed)
-				}
-			}
+		repos := parseCommaSeparated(r.URL.Query().Get("repos"))
+		if repos == nil {
+			repos = []string{}
 		}
 
 		// Parse include_no_repo (default: true)

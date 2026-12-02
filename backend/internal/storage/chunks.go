@@ -17,14 +17,14 @@ type ChunkInfo struct {
 	Data      []byte
 }
 
-// MaxMergeLines is the maximum number of lines allowed in a merge operation.
+// maxMergeLines is the maximum number of lines allowed in a merge operation.
 // This prevents memory exhaustion from corrupted chunk filenames.
 // Normal operation limit: 30,000 chunks × 100 lines = 3M lines.
 // We set 10M as a generous safety margin.
-const MaxMergeLines = 10_000_000
+const maxMergeLines = 10_000_000
 
-// LargeMergeWarningThreshold is the line count at which we log a warning.
-const LargeMergeWarningThreshold = 1_000_000
+// largeMergeWarningThreshold is the line count at which we log a warning.
+const largeMergeWarningThreshold = 1_000_000
 
 // maxParallelDownloads limits concurrent chunk downloads to avoid overwhelming S3.
 const maxParallelDownloads = 10
@@ -61,7 +61,7 @@ func ParseChunkKey(key string) (int, int, bool) {
 }
 
 // DownloadAndMergeChunks downloads all chunks for a file and merges them into a single byte slice.
-// This is a convenience method that combines ListChunks, DownloadChunks, and MergeChunks.
+// This is a convenience method that combines ListChunks, DownloadChunks, and mergeChunks.
 // Returns nil if no chunks exist (not an error).
 func (s *S3Storage) DownloadAndMergeChunks(ctx context.Context, userID int64, provider string, externalID, fileName string) ([]byte, error) {
 	chunkKeys, err := s.ListChunks(ctx, userID, provider, externalID, fileName)
@@ -80,7 +80,7 @@ func (s *S3Storage) DownloadAndMergeChunks(ctx context.Context, userID int64, pr
 		return nil, nil
 	}
 
-	return MergeChunks(chunks)
+	return mergeChunks(chunks)
 }
 
 // DownloadChunks downloads all chunks for the given keys in parallel and returns them as ChunkInfo slices.
@@ -161,13 +161,13 @@ func (s *S3Storage) DownloadChunks(ctx context.Context, chunkKeys []string) ([]C
 	return chunks, nil
 }
 
-// MergeChunks takes downloaded chunks and merges them into one byte slice,
+// mergeChunks takes downloaded chunks and merges them into one byte slice,
 // handling overlaps (last write wins, see buildLineIndex). A single chunk is
 // returned as-is; no chunks or no lines return nil. Use WriteMergedLines
 // instead when the result is only written out, to avoid the merged copy.
 //
-// Returns an error if maxLine exceeds MaxMergeLines to prevent memory exhaustion.
-func MergeChunks(chunks []ChunkInfo) ([]byte, error) {
+// Returns an error if maxLine exceeds maxMergeLines to prevent memory exhaustion.
+func mergeChunks(chunks []ChunkInfo) ([]byte, error) {
 	if len(chunks) == 0 {
 		return nil, nil
 	}
@@ -202,7 +202,7 @@ func MergeChunks(chunks []ChunkInfo) ([]byte, error) {
 // every line whose 1-based line number is greater than afterLine, in line
 // order, each followed by '\n'. Lines are written straight from chunk Data.
 // For a single chunk with afterLine <= 0, its Data is written verbatim (the
-// same bytes MergeChunks returns). Returns the bytes written and the first
+// same bytes mergeChunks returns). Returns the bytes written and the first
 // write error.
 //
 // It returns ValidateMerge's error before writing anything, so a caller can
@@ -222,7 +222,7 @@ func WriteMergedLines(w io.Writer, chunks []ChunkInfo, afterLine int) (int64, er
 	return writeLines(w, lines, afterLine)
 }
 
-// ValidateMerge reports whether chunks exceed the MaxMergeLines safety limit,
+// ValidateMerge reports whether chunks exceed the maxMergeLines safety limit,
 // without reading their data.
 func ValidateMerge(chunks []ChunkInfo) error {
 	_, err := mergeMaxLine(chunks)
@@ -230,15 +230,15 @@ func ValidateMerge(chunks []ChunkInfo) error {
 }
 
 // mergeMaxLine returns the highest line number across chunks, or an error if
-// it exceeds MaxMergeLines (corrupted chunk keys would otherwise size the line
+// it exceeds maxMergeLines (corrupted chunk keys would otherwise size the line
 // index arbitrarily large).
 func mergeMaxLine(chunks []ChunkInfo) (int, error) {
 	maxLine := 0
 	for _, c := range chunks {
 		maxLine = max(maxLine, c.LastLine)
 	}
-	if maxLine > MaxMergeLines {
-		return 0, fmt.Errorf("maxLine %d exceeds safety limit %d", maxLine, MaxMergeLines)
+	if maxLine > maxMergeLines {
+		return 0, fmt.Errorf("maxLine %d exceeds safety limit %d", maxLine, maxMergeLines)
 	}
 	return maxLine, nil
 }
@@ -252,11 +252,11 @@ func buildLineIndex(chunks []ChunkInfo) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if maxLine > LargeMergeWarningThreshold {
+	if maxLine > largeMergeWarningThreshold {
 		slog.Warn("Large chunk merge operation",
 			"max_line", maxLine,
 			"chunk_count", len(chunks),
-			"threshold", LargeMergeWarningThreshold)
+			"threshold", largeMergeWarningThreshold)
 	}
 
 	lines := make([][]byte, maxLine)

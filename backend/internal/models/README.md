@@ -1,12 +1,14 @@
 # models
 
-Shared domain types used across the backend. This is a leaf package with no internal dependencies.
+Shared domain types and provider identity used across the backend. This is a leaf package with no internal dependencies.
 
 ## Files
 
 | File | Role |
 |------|------|
-| `models.go` | All domain model structs, enums, and request/response types |
+| `models.go` | User, auth, and GitHub-link domain structs and string enums |
+| `provider.go` | Session provider identity: canonical provider constants, the permanent legacy-alias layer, and normalization helpers |
+| `provider_test.go` | Tests for `NormalizeProvider`, `ExpandWithAliases`, and `AllowedProviders` staying in sync with `CanonicalProviders` + `LegacyAliases` |
 
 ## Key Types
 
@@ -17,7 +19,7 @@ Shared domain types used across the backend. This is a leaf package with no inte
 - **`AdminUserStats`** -- Embeds `User` with session count, last API key usage, and last login timestamps. Used by the admin UI.
 - **`OAuthProvider`** -- String enum: `"github"`, `"google"`, `"oidc"`.
 - **`OAuthUserInfo`** -- User info fetched from an OAuth provider during login.
-- **`WebSession`** -- Browser session for OAuth-authenticated users. Includes `UserEmail` and `UserStatus` fields (not serialized to JSON) for tracing and auth checks.
+- **`WebSession`** -- Browser session for OAuth-authenticated users. `UserEmail`, `UserStatus`, `ReadOnly`, and `LastActivityAt` are loaded for tracing, auth checks, read-only enforcement, and the idle timeout, and are never serialized to JSON.
 - **`APIKey`** -- An API key record. `KeyHash` is tagged `json:"-"` to prevent exposure.
 
 ### GitHub integration
@@ -26,7 +28,22 @@ Shared domain types used across the backend. This is a leaf package with no inte
 - **`GitHubLinkSource`** -- String enum: `"cli_hook"`, `"manual"`, `"transcript"`.
 - **`GitHubLink`** -- A link between a session and a GitHub artifact (commit or PR).
 
+### Provider identity (`provider.go`)
+
+- **`ProviderClaudeCode`, `ProviderCodex`, `ProviderOpencode`, `ProviderCursor`** -- Canonical `sessions.session_type` values written for new rows.
+- **`ProviderClaudeCodeLegacy`** -- `"Claude Code"`, the pre-CF-347 form older CLIs wrote. A permanent alias, never backfilled away.
+- **`CanonicalProviders`** -- The closed enum exposed at the wire and in filter UIs.
+- **`LegacyAliases`** -- Map from non-canonical `session_type` values to canonical ones. To deprecate a provider name, add an entry here.
+- **`AllowedProviders`** -- Every `session_type` the analytics pipeline accepts (canonical + aliases), passed as `pq.Array(...)` to `session_type = ANY($N)`.
+- **`NormalizeProvider(p string) string`** -- Maps a possibly-legacy value to canonical form at Scan sites. Unknown values pass through unchanged.
+- **`ExpandWithAliases(canonical []string) []string`** -- Expands canonical values with their legacy aliases for SQL filter parameters. Returns a non-nil empty slice for empty input.
+
 ## How to Extend
+
+### Adding a new provider
+
+1. Add the canonical constant in `provider.go` and append it to both `CanonicalProviders` and `AllowedProviders`.
+2. `TestAllowedProvidersInSyncWithCanonicalAndLegacy` catches a constant missing from `AllowedProviders`; `TestRegistryCoversAllowedProviders` (in `internal/analytics`) catches a provider with no analytics adapter.
 
 ### Adding a new domain type
 
@@ -37,17 +54,16 @@ Shared domain types used across the backend. This is a leaf package with no inte
 
 ## Invariants
 
-- **No internal imports.** This package depends only on the standard library (`time`). It is a leaf in the dependency graph, importable by any other package without risk of cycles.
+- **No internal imports.** This package depends only on the standard library (`database/sql`, `time`). It is a leaf in the dependency graph, importable by any other package without risk of cycles.
 - **JSON tags on all serialized fields.** Every struct field that crosses an API boundary has explicit `json` tags, including `omitempty` where appropriate.
-- **Sensitive fields excluded from JSON.** `APIKey.KeyHash` and `WebSession.UserEmail`/`UserStatus` use `json:"-"` to prevent accidental exposure in API responses.
+- **Sensitive fields excluded from JSON.** `User.IsAdmin`, `APIKey.KeyHash`, and `WebSession.UserEmail`/`UserStatus`/`ReadOnly`/`LastActivityAt` use `json:"-"` to prevent accidental exposure in API responses.
+- **`AllowedProviders` = `CanonicalProviders` + keys of `LegacyAliases`.** Hand-written for deterministic order; a test enforces the equality.
 
 ## Design Decisions
 
-**Single file for all models.** The domain is small enough that splitting into multiple files would add navigation overhead without improving clarity. Types are grouped by domain area with comments.
+**Domain structs in one file, provider identity in another.** The struct domain is small enough that one file (`models.go`) is easiest to navigate. Provider identity lives in `provider.go` because it carries logic and its own invariants.
 
 **String enums instead of iota.** `UserStatus`, `OAuthProvider`, `GitHubLinkType`, and `GitHubLinkSource` use string constants that match their database values. This avoids the fragility of integer enums and makes database queries and JSON payloads self-documenting.
-
-**Dual ID scheme for sessions.** Sessions have both a UUID `ID` (internal primary key) and an `ExternalID` (the CLI's session identifier). The UUID is used in URLs and database references; the external ID maps back to the originating tool.
 
 ## Testing
 
@@ -55,10 +71,10 @@ Shared domain types used across the backend. This is a leaf package with no inte
 go test ./internal/models/...
 ```
 
-This package has no tests because it contains only type definitions and constants with no logic.
+`provider_test.go` covers the provider helpers. `models.go` has no tests because it contains only type definitions and constants.
 
 ## Dependencies
 
-**Uses:** (standard library only: `time`)
+**Uses:** (standard library only: `database/sql`, `time`)
 
-**Used by:** `internal/admin`, `internal/api`, `internal/auth`, `internal/db/*`, `internal/analytics`, `internal/testutil`
+**Used by:** `internal/admin`, `internal/analytics`, `internal/api`, `internal/auth`, `internal/db/*`, `internal/testutil`, `internal/validation`, `scripts/backfill-chunk-counts`

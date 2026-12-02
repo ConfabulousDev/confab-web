@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
@@ -18,8 +17,8 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/validation"
 )
 
-// OIDCEndpoints holds the endpoints discovered from the OIDC provider
-type OIDCEndpoints struct {
+// oidcEndpoints holds the endpoints discovered from the OIDC provider
+type oidcEndpoints struct {
 	AuthorizationEndpoint string `json:"authorization_endpoint"`
 	TokenEndpoint         string `json:"token_endpoint"`
 	UserinfoEndpoint      string `json:"userinfo_endpoint"`
@@ -49,9 +48,9 @@ func (u *oidcUser) IsEmailVerified() bool {
 	}
 }
 
-// DiscoverOIDC fetches the OIDC discovery document from the issuer URL.
-// Exported for testing.
-func DiscoverOIDC(issuerURL string) (*OIDCEndpoints, error) {
+// discoverOIDC fetches the OIDC discovery document from the issuer URL and
+// validates the required endpoints and the issuer match.
+func discoverOIDC(issuerURL string) (*oidcEndpoints, error) {
 	discoveryURL := strings.TrimRight(issuerURL, "/") + "/.well-known/openid-configuration"
 
 	req, err := http.NewRequest("GET", discoveryURL, nil)
@@ -75,7 +74,7 @@ func DiscoverOIDC(issuerURL string) (*OIDCEndpoints, error) {
 		return nil, fmt.Errorf("failed to read discovery response: %w", err)
 	}
 
-	var endpoints OIDCEndpoints
+	var endpoints oidcEndpoints
 	if err := json.Unmarshal(body, &endpoints); err != nil {
 		return nil, fmt.Errorf("failed to parse OIDC discovery document: %w", err)
 	}
@@ -220,7 +219,7 @@ func HandleOIDCCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc {
 			"name", user.Name)
 
 		// CF-483: never let the demo email log in via OAuth.
-		if IsDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
+		if isDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
 			log.Warn("OIDC login attempt for demo identity rejected", "email", user.Email)
 			redirectDemoLoginRejected(w, r, frontendURL)
 			return
@@ -263,29 +262,10 @@ func HandleOIDCCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc {
 			return
 		}
 
-		// Create web session
-		sessionID, err := generateRandomString(32)
-		if err != nil {
-			http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		// Create web session and set the session cookie
+		if !startWebSession(ctx, w, authStore, dbUser.ID) {
 			return
 		}
-
-		expiresAt := time.Now().UTC().Add(SessionDuration)
-		if err := authStore.CreateWebSession(ctx, sessionID, dbUser.ID, expiresAt); err != nil {
-			http.Error(w, "Failed to save session", http.StatusInternalServerError)
-			return
-		}
-
-		// Set session cookie
-		http.SetCookie(w, &http.Cookie{
-			Name:     SessionCookieName,
-			Value:    sessionID,
-			Path:     "/",
-			Expires:  expiresAt,
-			HttpOnly: true,
-			Secure:   cookieSecure(),
-			SameSite: http.SameSiteLaxMode,
-		})
 
 		// Handle email mismatch check and post-login redirect
 		expectedEmail, emailMismatch := checkExpectedEmailMismatch(w, r, user.Email, "oidc")
@@ -294,7 +274,7 @@ func HandleOIDCCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc {
 }
 
 // exchangeOIDCCode exchanges an authorization code for an access token
-func exchangeOIDCCode(code, codeVerifier string, config *OAuthConfig, endpoints *OIDCEndpoints) (string, error) {
+func exchangeOIDCCode(code, codeVerifier string, config *OAuthConfig, endpoints *oidcEndpoints) (string, error) {
 	data := url.Values{
 		"client_id":     {config.OIDCClientID},
 		"client_secret": {config.OIDCClientSecret},
@@ -336,7 +316,7 @@ func exchangeOIDCCode(code, codeVerifier string, config *OAuthConfig, endpoints 
 }
 
 // getOIDCUser fetches user info from the OIDC userinfo endpoint
-func getOIDCUser(accessToken string, endpoints *OIDCEndpoints) (*oidcUser, error) {
+func getOIDCUser(accessToken string, endpoints *oidcEndpoints) (*oidcUser, error) {
 	req, err := http.NewRequest("GET", endpoints.UserinfoEndpoint, nil)
 	if err != nil {
 		return nil, err

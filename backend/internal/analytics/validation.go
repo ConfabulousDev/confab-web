@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"fmt"
-	"strings"
 )
 
 // ValidationError represents a single field validation error.
@@ -931,33 +930,4 @@ func truncateJSON(json string, maxLen int) string {
 		return json
 	}
 	return json[:maxLen-3] + "..."
-}
-
-// FormatValidationErrors formats validation errors for logging.
-func FormatValidationErrors(errors []LineValidationError, maxErrors int) string {
-	if len(errors) == 0 {
-		return ""
-	}
-
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Transcript validation errors (%d total):\n", len(errors)))
-
-	count := min(len(errors), maxErrors)
-	for i := range count {
-		err := errors[i]
-		sb.WriteString(fmt.Sprintf("  Line %d (type=%s):\n", err.Line, err.MessageType))
-		for _, ve := range err.Errors {
-			sb.WriteString(fmt.Sprintf("    - %s: %s", ve.Path, ve.Message))
-			if ve.Expected != "" {
-				sb.WriteString(fmt.Sprintf(" (expected %s, got %s)", ve.Expected, ve.Received))
-			}
-			sb.WriteString("\n")
-		}
-	}
-
-	if len(errors) > maxErrors {
-		sb.WriteString(fmt.Sprintf("  ... and %d more errors\n", len(errors)-maxErrors))
-	}
-
-	return sb.String()
 }

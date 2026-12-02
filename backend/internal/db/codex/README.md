@@ -18,7 +18,9 @@ package only records the thread tree shape and per-thread metadata.
 
 - **`UpsertRollout(ctx, userID, params)`** — Inserts or updates a `codex_rollouts` row keyed on `(user_id, thread_uuid)`. Idempotent under re-call: first-write-wins on `parent_thread_uuid`; free-form fields (`rollout_path`, `cwd`, `model`, `source`, `thread_source`, `agent_*`) preserve their stored value when the incoming value is empty, and overwrite when the incoming value is non-empty. `updated_at` advances on every successful call.
 - **`GetRollout(ctx, userID, threadUUID)`** — Returns one row by `(user_id, thread_uuid)`. Returns `db.ErrRolloutNotFound` when no such row exists.
-- **`ListSubtree(ctx, userID, rootThreadUUID)`** — Returns the row matching `rootThreadUUID` plus every descendant reachable through `parent_thread_uuid` edges, ordered by `created_at ASC`. Uses `UNION` (not `UNION ALL`) so any cycle in the input terminates naturally via per-iteration row deduplication. Returns an empty slice when the root UUID does not exist (orphan-parent queries).
+- **`ListSubtree(ctx, userID, rootThreadUUID)`** — Returns the row matching `rootThreadUUID` plus every descendant reachable through `parent_thread_uuid` edges, ordered by `created_at ASC`. Uses `UNION` (not `UNION ALL`) so any cycle in the input terminates naturally via per-iteration row deduplication. Returns an empty (nil) slice when the root UUID does not exist (orphan-parent queries).
+
+Only `UpsertRollout` has a production caller (the sync handler). `GetRollout` and `ListSubtree` are currently exercised only by this package's tests; they are kept as the read API for a future thread-tree view (see `internal/analytics/PROVIDER_EXTENSION.md`).
 
 ## Invariants
 
@@ -48,4 +50,4 @@ Integration tests live in `rollouts_test.go` and require Docker (Postgres contai
 
 ## Dependencies
 
-- `github.com/ConfabulousDev/confab-web/internal/db` — Root DB package (handle, sentinel errors, `NormalizeProvider`)
+- `github.com/ConfabulousDev/confab-web/internal/db` — Root DB package (`DB` handle, `ErrRolloutNotFound` sentinel)

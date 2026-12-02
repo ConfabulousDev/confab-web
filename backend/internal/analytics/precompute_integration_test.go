@@ -2714,8 +2714,8 @@ func TestExtractSearchContent_MetadataAndRecap(t *testing.T) {
 		t.Fatalf("failed to insert smart recap: %v", err)
 	}
 
-	// Call ExtractSearchContent with nil FileCollection (no transcript)
-	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, nil)
+	// Call ExtractSearchContent with no user-message text (no transcript)
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "")
 	if err != nil {
 		t.Fatalf("ExtractSearchContent failed: %v", err)
 	}
@@ -2749,7 +2749,7 @@ func TestExtractSearchContent_MetadataAndRecap(t *testing.T) {
 	if content.MetadataHash == "" {
 		t.Error("expected MetadataHash to be non-empty")
 	}
-	content2, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, nil)
+	content2, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "")
 	if err != nil {
 		t.Fatalf("second ExtractSearchContent failed: %v", err)
 	}
@@ -2776,7 +2776,7 @@ func TestExtractSearchContent_NoRecap(t *testing.T) {
 		t.Fatalf("failed to update session: %v", err)
 	}
 
-	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, nil)
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "")
 	if err != nil {
 		t.Fatalf("ExtractSearchContent failed: %v", err)
 	}

@@ -16,7 +16,7 @@ Session event insertion for recording timestamped events with JSON payloads.
 
 ## How to Extend
 
-1. **New event type**: No schema or code changes needed. Pass a new `event_type` string in `SessionEventParams`. The `event_type` column is a plain text field with no enum constraint.
+1. **New event type**: Add a migration that widens the `valid_event_type` CHECK constraint on `session_events.event_type` (currently `IN ('session_end')`, migration `000002`), then pass the new `event_type` string in `SessionEventParams`. Unknown values are rejected by the database.
 2. **Querying events**: Add a `GetSessionEvents(ctx, sessionID, eventType)` method if event retrieval is needed. Currently events are write-only from this package's perspective.
 3. **Batch insertion**: Add a multi-row INSERT variant if high-throughput event ingestion is needed.
 
@@ -25,6 +25,7 @@ Session event insertion for recording timestamped events with JSON payloads.
 - Events are append-only. There is no update or delete API.
 - The `session_id` must reference an existing session (foreign key constraint in the database).
 - `event_timestamp` is the time the event occurred (provided by the caller), not the database insertion time.
+- `event_type` is limited by the `valid_event_type` CHECK constraint to `'session_end'`.
 
 ## Design Decisions
 

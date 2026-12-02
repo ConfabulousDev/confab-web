@@ -234,27 +234,6 @@ func TestComputeOpenCodeTokens_UnknownModel(t *testing.T) {
 	}
 }
 
-func TestComputeOpenCodeTokens_FastTurnsAlwaysZero(t *testing.T) {
-	r := [][]*OpenCodeMessage{
-		{
-			opencodeAssistantMsg("anthropic", "claude-sonnet-4-20250514", OpenCodeTokens{
-				Input: 10000, Output: 5000,
-			}),
-		},
-	}
-	out := ComputeFromOpenCodeRollout(context.Background(), r)
-	if out == nil {
-		t.Fatal("ComputeFromOpenCodeRollout returned nil")
-	}
-	// OpenCode has no fast mode concept
-	if out.FastTurns != 0 {
-		t.Errorf("FastTurns = %d, want 0 (OpenCode has no fast mode)", out.FastTurns)
-	}
-	if !out.FastCostUSD.IsZero() {
-		t.Errorf("FastCostUSD = %s, want 0", out.FastCostUSD)
-	}
-}
-
 func TestComputeOpenCodeTokens_CostPrecision(t *testing.T) {
 	r := [][]*OpenCodeMessage{
 		{

@@ -6,8 +6,8 @@ Input validation and sanitization utilities for field length limits, email forma
 
 | File | Role |
 |------|------|
-| `input.go` | Field length constants (matching DB constraints), validation functions, `TruncateToByteLimit`, provider constants and validator |
-| `input_test.go` | Tests for `ValidateExternalID`, `ValidateHostname`, `ValidateUsername`, `ValidateProvider`, `ValidateCodexRolloutMetadata` (incl. self-parent across UUID spellings), `ValidateGitInfo` |
+| `input.go` | Field length constants (matching DB constraints), filter/search query limits, validation functions, `TruncateToByteLimit`, provider validator (`models.CanonicalProviders`), `git_info` remotes validator, Codex/Cursor metadata validators |
+| `input_test.go` | Tests for `ValidateExternalID`, `ValidateHostname`, `ValidateUsername`, `ValidateProvider`, `ValidateCodexRolloutMetadata` (incl. self-parent across UUID spellings), `ValidateGitInfo`, `TruncateToByteLimit`, the shared single-field length validators (at-max / over-max / exact error text), `ValidateFilterValues`, `ValidateSearchQuery` |
 | `email.go` | Email format validation, domain allowlist checking, email normalization, and domain list validation |
 | `email_test.go` | Tests for email format validation, domain allowlist logic, `NormalizeEmail`, and domain list validation |
 
@@ -33,7 +33,11 @@ Each function returns `nil` if valid, or an error describing the violation:
 - **`ValidateAPIKeyName(name string) error`** -- Max 255 characters.
 - **`ValidateHostname(hostname string) error`** -- Max 255 characters.
 - **`ValidateUsername(username string) error`** -- Max 255 characters.
-- **`ValidateProvider(provider string) error`** -- Strict exact-match against `ProviderClaudeCode` (`"claude-code"`) and `ProviderCodex` (`"codex"`). No trimming, no case folding. An empty string is rejected — the HTTP handler is responsible for defaulting a missing API field to `ProviderClaudeCode` before calling.
+- **`ValidateCursorModel(model string) error`** -- Cursor sync-chunk `metadata.model`; max 255 (`MaxCursorModelLength`). Empty is valid.
+- **`ValidateFilterValues(name string, values []string) error`** -- Session-list/Trends filter params: at most `MaxFilterCount` (50) values, each at most `FilterMaxLen` (512) bytes.
+- **`ValidateSearchQuery(q string) error`** -- Max `MaxSearchQueryLen` (1024) bytes.
+- **`ValidateGitInfo(gitInfo []byte) error`** -- CF-494 wire caps on `git_info.remotes` (max `MaxGitRemotesCount` entries; each needs a `name` and a `fetch_url` or `push_url`; per-field length caps) and `tracking_remote`. Empty or unparseable JSON is tolerated (returns nil).
+- **`ValidateProvider(provider string) error`** -- Strict exact-match against `models.CanonicalProviders` (`"claude-code"`, `"codex"`, `"opencode"`, `"cursor"`). No trimming, no case folding. An empty string is rejected — the HTTP handler is responsible for defaulting a missing API field to `ProviderClaudeCode` before calling.
 - **`ValidateCodexRolloutMetadata(threadUUID string, parentThreadUUID *string, rolloutPath, cwd, model, source, threadSource, agentPath, agentRole, agentNickname string) error`** -- The `codex_rollout` sub-block of `POST /api/v1/sync/chunk`. `thread_uuid` is required and must parse as a UUID; `parent_thread_uuid` is optional (nil = root), but an empty string, an unparseable value, or the same UUID as `thread_uuid` is rejected. The self-parent check compares parsed `uuid.UUID` values, not strings, so case, unhyphenated, braced and URN spellings of one UUID count as equal. `rollout_path` is required, and every field has a `MaxCodex*Length` cap.
 
 ### Truncation (`input.go`)
@@ -42,11 +46,11 @@ Each function returns `nil` if valid, or an error describing the violation:
 
 ### Provider validation (`input.go`)
 
-`ValidateProvider(p string) error` accepts only values in `models.CanonicalProviders` (`"claude-code"`, `"codex"`). Legacy DB display forms like `"Claude Code"` are NOT accepted at the wire; they exist only at the persistence layer and are translated by `models.NormalizeProvider`. Canonical constants and the aliasing layer live in `internal/models/provider.go`.
+`ValidateProvider(p string) error` accepts only values in `models.CanonicalProviders` (`"claude-code"`, `"codex"`, `"opencode"`, `"cursor"`). Legacy DB display forms like `"Claude Code"` are NOT accepted at the wire; they exist only at the persistence layer and are translated by `models.NormalizeProvider`. Canonical constants and the aliasing layer live in `internal/models/provider.go`.
 
 ### Field size constants (`input.go`)
 
-All `Max*Length` constants match the `VARCHAR` constraints in database migrations (000010, 000011). These are the source of truth for field size limits.
+All `Max*Length` constants match `VARCHAR` column widths: the session/sync/API-key ones in migrations 000010 and 000011, `MaxCodex*Length` in 000044 (`codex_rollouts`), `MaxCursorModelLength` in 000055 (`cursor_session_meta`). The CF-494 `git_info` caps (`MaxGitRemotesCount`, `MaxRemote*Length`, `MaxTrackingRemoteLength`) and the filter/search limits are wire-only (JSONB / query params), not column widths. These are the source of truth for field size limits.
 
 ## How to Extend
 
@@ -59,7 +63,7 @@ All `Max*Length` constants match the `VARCHAR` constraints in database migration
 ## Invariants
 
 - **Constants match database constraints.** The `Max*Length` constants must stay in sync with the `VARCHAR` sizes in the database migrations. The comment in `input.go` references migrations 000010 and 000011.
-- **Email normalization is consistent.** `NormalizeEmail` is used by both `validation` and `admin` packages to ensure case-insensitive email comparison everywhere.
+- **Email normalization is consistent.** `NormalizeEmail` is used by `admin`, `auth`, and `cmd/server` to ensure case-insensitive email comparison everywhere.
 - **Domain matching is exact.** `IsAllowedEmailDomain` does not match subdomains. `example.com` does not match `sub.example.com`.
 
 ## Design Decisions
@@ -74,10 +78,10 @@ All `Max*Length` constants match the `VARCHAR` constraints in database migration
 go test ./internal/validation/...
 ```
 
-Tests cover email format validation (valid/invalid addresses, edge cases), domain allowlist logic, `NormalizeEmail`, domain list validation, `ValidateExternalID`, `ValidateHostname`, and `ValidateUsername`.
+Tests cover every exported validator: email format (valid/invalid addresses, edge cases), domain allowlist logic, `NormalizeEmail`, domain list validation, the field-length validators, filter/search limits, provider, `git_info`, Codex rollout metadata, and `TruncateToByteLimit`.
 
 ## Dependencies
 
-**Uses:** (standard library only: `fmt`, `regexp`, `strings`, `unicode/utf8`)
+**Uses:** `internal/models` (canonical provider list), `github.com/google/uuid` (Codex thread UUID parsing), and the standard library
 
-**Used by:** `internal/admin`, `internal/api`, `internal/auth`, `cmd/server/main.go`
+**Used by:** `internal/admin`, `internal/analytics`, `internal/api`, `internal/api/sync`, `internal/auth`, `internal/storage`, `cmd/server`

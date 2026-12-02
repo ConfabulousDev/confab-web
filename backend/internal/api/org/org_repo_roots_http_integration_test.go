@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -29,7 +28,6 @@ func TestOrgRepos_HTTP_CollapsesForks(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
@@ -78,7 +76,6 @@ func TestOrgAnalytics_HTTP_FilterByRoot_IncludesForkSessions(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")

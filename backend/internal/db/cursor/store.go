@@ -3,8 +3,9 @@
 // on the generic sessions table and no representation in the synced JSONL.
 //
 // It mirrors the internal/db/codex package shape: a Store wrapping *db.DB with a
-// conn() helper, one upsert with first-non-empty-wins semantics, and a read-back
-// the analytics step uses to populate the session card's models_used.
+// conn() helper and one upsert with first-non-empty-wins semantics. The analytics
+// step reads the row back with its own query (loadCursorSessionMeta) to populate
+// the session card's models_used, so it needs no db/cursor import.
 package cursor
 
 import (

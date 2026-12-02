@@ -3,7 +3,6 @@ package sync_test
 import (
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
@@ -19,8 +18,6 @@ func TestWorkflowFiles_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -76,13 +73,15 @@ func TestWorkflowFiles_HTTP_Integration(t *testing.T) {
 		client := testutil.NewTestClient(t, ts).WithAPIKey(apiKey.RawToken)
 
 		// A journal line carrying a timestamp must NOT update last_message_at,
-		// because only file_type=transcript is parsed for timestamps.
+		// because only file_type=transcript is parsed for timestamps. The
+		// timestamp is in the past: a far-future one would be dropped by the
+		// 48h future clamp even if journals were parsed, making this vacuous.
 		req := api.SyncChunkRequest{
 			SessionID: sessionID,
 			FileName:  journalFile,
 			FileType:  "workflow_journal",
 			FirstLine: 1,
-			Lines:     []string{`{"event":"agent_started","timestamp":"2030-01-01T00:00:00Z"}`},
+			Lines:     []string{`{"event":"agent_started","timestamp":"2024-01-01T00:00:00Z"}`},
 		}
 
 		resp, err := client.Post("/api/v1/sync/chunk", req)
@@ -92,14 +91,15 @@ func TestWorkflowFiles_HTTP_Integration(t *testing.T) {
 		defer resp.Body.Close()
 		testutil.RequireStatus(t, resp, http.StatusOK)
 
+		// The session starts with last_message_at NULL; it must stay NULL.
 		var lastMessageAt *string
 		row := env.DB.QueryRow(env.Ctx,
-			"SELECT to_char(last_message_at, 'YYYY') FROM sessions WHERE id = $1", sessionID)
+			"SELECT last_message_at::text FROM sessions WHERE id = $1", sessionID)
 		if err := row.Scan(&lastMessageAt); err != nil {
 			t.Fatalf("query session: %v", err)
 		}
-		if lastMessageAt != nil && *lastMessageAt == "2030" {
-			t.Error("workflow_journal timestamp must not advance last_message_at (journal is not parsed)")
+		if lastMessageAt != nil {
+			t.Errorf("last_message_at = %s, want NULL: workflow_journal timestamp must not advance it (journal is not parsed)", *lastMessageAt)
 		}
 	})
 

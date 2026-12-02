@@ -1,8 +1,10 @@
 package api
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
@@ -98,4 +100,46 @@ func TestClassifySessionFiles(t *testing.T) {
 			t.Error("transcript should point to the original slice element")
 		}
 	})
+}
+
+func TestTotalTranscriptAndAgentLines(t *testing.T) {
+	files := []db.SyncFileDetail{
+		{FileName: "transcript.jsonl", FileType: "transcript", LastSyncedLine: 40},
+		{FileName: "agent-a.jsonl", FileType: "agent", LastSyncedLine: 7},
+		{FileName: "agent-b.jsonl", FileType: "agent", LastSyncedLine: 3},
+		// Other file types do not count toward the cache-validation line count.
+		{FileName: "journal.jsonl", FileType: "workflow_journal", LastSyncedLine: 100},
+	}
+	if got := totalTranscriptAndAgentLines(files); got != 50 {
+		t.Errorf("totalTranscriptAndAgentLines = %d, want 50", got)
+	}
+	if got := totalTranscriptAndAgentLines(nil); got != 0 {
+		t.Errorf("totalTranscriptAndAgentLines(nil) = %d, want 0", got)
+	}
+}
+
+func TestAgentInfosFromFiles(t *testing.T) {
+	files := &classifiedFiles{agents: []db.SyncFileDetail{
+		{FileName: "agent-abc.jsonl", FileType: "agent"},
+		{FileName: "subagents/workflows/run1/agent-def.jsonl", FileType: "agent"},
+		{FileName: "not-an-agent.jsonl", FileType: "agent"}, // no agent id: dropped
+	}}
+	want := []analytics.AgentFileInfo{
+		{FileName: "agent-abc.jsonl", AgentID: "abc"},
+		{FileName: "subagents/workflows/run1/agent-def.jsonl", AgentID: "def"},
+	}
+	if got := agentInfosFromFiles(files); !slices.Equal(got, want) {
+		t.Errorf("agentInfosFromFiles = %+v, want %+v", got, want)
+	}
+}
+
+func TestSmartRecapConfigQuotaEnabled(t *testing.T) {
+	for _, tt := range []struct {
+		limit int
+		want  bool
+	}{{0, false}, {1, true}, {50, true}} {
+		if got := (smartRecapConfig{QuotaLimit: tt.limit}).quotaEnabled(); got != tt.want {
+			t.Errorf("quotaEnabled with QuotaLimit=%d = %v, want %v", tt.limit, got, tt.want)
+		}
+	}
 }

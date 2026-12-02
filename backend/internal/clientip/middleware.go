@@ -76,18 +76,13 @@ func makeHeaderSet(headers []string) map[string]struct{} {
 	return set
 }
 
-// FromContext retrieves Info from context
-// Returns zero Info if not present (Primary and RateLimitKey will be empty)
-func FromContext(ctx context.Context) Info {
-	if info, ok := ctx.Value(clientIPKey).(Info); ok {
+// FromRequest returns the Info stored on the request context by the middleware.
+// Returns zero Info if not present (Primary and RateLimitKey will be empty).
+func FromRequest(r *http.Request) Info {
+	if info, ok := r.Context().Value(clientIPKey).(Info); ok {
 		return info
 	}
 	return Info{}
-}
-
-// FromRequest is a convenience wrapper around FromContext
-func FromRequest(r *http.Request) Info {
-	return FromContext(r.Context())
 }
 
 // proxyHeaders lists single-IP proxy headers in priority order (highest first).

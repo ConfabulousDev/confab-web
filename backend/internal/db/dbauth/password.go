@@ -262,32 +262,6 @@ func (s *Store) BootstrapPasswordAdmin(ctx context.Context, email, passwordHash 
 	return user, true, nil
 }
 
-// UpdateUserPassword updates a user's password hash
-func (s *Store) UpdateUserPassword(ctx context.Context, userID int64, passwordHash string) error {
-	query := `
-		UPDATE identity_passwords p
-		SET password_hash = $1, failed_attempts = 0, locked_until = NULL, updated_at = NOW()
-		FROM user_identities i
-		WHERE p.identity_id = i.id AND i.user_id = $2 AND i.provider = 'password'
-	`
-
-	result, err := s.conn().ExecContext(ctx, query, passwordHash, userID)
-	if err != nil {
-		return fmt.Errorf("failed to update password: %w", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return fmt.Errorf("no password identity found for user %d", userID)
-	}
-
-	return nil
-}
-
 // GetUserByEmail retrieves a user by email address
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
 	query := `SELECT id, email, name, avatar_url, status, read_only, created_at, updated_at FROM users WHERE email = $1`

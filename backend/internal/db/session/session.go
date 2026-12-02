@@ -58,24 +58,9 @@ func lowercaseSlice(ss []string) []string {
 	return result
 }
 
-// ListUserSessions returns all sessions visible to a user (owned + shared) with deduplication.
-func (s *Store) ListUserSessions(ctx context.Context, userID int64) ([]db.SessionListItem, error) {
-	query := s.buildSharedWithMeQuery()
-
-	rows, err := s.conn().QueryContext(ctx, query, userID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query sessions: %w", err)
-	}
-	defer rows.Close()
-
-	sessions, err := scanSessionListItems(rows)
-	if err != nil {
-		return nil, err
-	}
-
-	return sessions, nil
-}
-
+// scanSessionListItems scans rows projected by sessionSelectCols plus the
+// trailing access columns (is_owner, access_type, shared_by_email,
+// owner_email). The Scan order must match that projection.
 func scanSessionListItems(rows *sql.Rows) ([]db.SessionListItem, error) {
 	sessions := make([]db.SessionListItem, 0)
 	for rows.Next() {
@@ -110,23 +95,6 @@ func scanSessionListItems(rows *sql.Rows) ([]db.SessionListItem, error) {
 		return nil, fmt.Errorf("error iterating sessions: %w", err)
 	}
 	return sessions, nil
-}
-
-// buildSharedWithMeQuery returns the SQL for the SharedWithMe view.
-// CF-495: routes through db.VisibleSessionsCTE + the shared dedup pass so
-// the visibility predicate has a single source of truth.
-func (s *Store) buildSharedWithMeQuery() string {
-	return `
-		WITH ` + db.VisibleSessionsCTE(s.DB.ShareAllSessions) + `,` + dedupedVisibleCTE + `
-		SELECT` + sessionSelectCols + `,
-				(d.access_type = 'owner') as is_owner,
-				d.access_type,
-				d.shared_by_email,
-				d.owner_email
-			FROM deduped_visible d
-			JOIN sessions s ON d.id = s.id` + sessionStatsJoins + `
-			ORDER BY COALESCE(s.last_message_at, s.first_seen) DESC
-	`
 }
 
 // showAllSessions reports whether the list should use the share-all
@@ -260,7 +228,7 @@ func buildPushdownFilters(pb *paramBuilder, params db.SessionListParams) (common
 		commonFilters += "\n\t\t\t\tAND EXISTS (SELECT 1 FROM session_github_links sgl WHERE sgl.session_id = s.id AND sgl.link_type = 'pull_request' AND sgl.ref = ANY(" + p + "))"
 	}
 	if params.Query != nil && *params.Query != "" {
-		tsquery := BuildPrefixTsquery(*params.Query)
+		tsquery := buildPrefixTsquery(*params.Query)
 		if tsquery != "" {
 			tsqueryParam := pb.add(tsquery)
 			rawQueryParam := pb.add(*params.Query)
@@ -289,8 +257,8 @@ const idSearchMinLen = 4
 
 var tsquerySpecialChars = regexp.MustCompile(`[&|!<>():'\\]`)
 
-// BuildPrefixTsquery builds a tsquery string with prefix matching from a search query.
-func BuildPrefixTsquery(query string) string {
+// buildPrefixTsquery builds a tsquery string with prefix matching from a search query.
+func buildPrefixTsquery(query string) string {
 	words := strings.Fields(query)
 	if len(words) == 0 {
 		return ""
@@ -348,7 +316,7 @@ var sessionStatsJoins = `
 // dedupedVisibleCTE wraps db.VisibleSessionsCTE with a DISTINCT ON (id) pass
 // that picks the highest-priority access_type per session: owner > private_share > system_share.
 // The aliased columns become d.id, d.access_type, d.shared_by_email, d.owner_email
-// for the outer query. Used by every paginated/list query.
+// for the outer query. Used by the paginated list outside share-all mode.
 const dedupedVisibleCTE = `
 		deduped_visible AS (
 			SELECT DISTINCT ON (vs.id)

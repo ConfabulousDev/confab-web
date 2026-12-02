@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -42,10 +43,7 @@ func (s *Store) GetSessionAccessType(ctx context.Context, sessionID string, view
 	err := s.conn().QueryRowContext(ctx,
 		`SELECT user_id FROM sessions WHERE id = $1`, sessionID).Scan(&ownerUserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrSessionNotFound
-		}
-		if db.IsInvalidUUIDError(err) {
+		if isSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)
@@ -94,7 +92,7 @@ func (s *Store) GetSessionAccessType(ctx context.Context, sessionID string, view
 		LIMIT 1
 	`, sessionID, viewerUserID).Scan(&accessType, &shareID, &authMayHelp)
 
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		// No shares exist for this session
 		return adminOrNone(ctx, viewerUserID, adminCheck, false)
 	}
@@ -159,10 +157,7 @@ func (s *Store) GetSessionDetailWithAccess(ctx context.Context, sessionID string
 	)
 	err := s.conn().QueryRowContext(ctx, sessionQuery, sessionID).Scan(scanTargets...)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrSessionNotFound
-		}
-		if db.IsInvalidUUIDError(err) {
+		if isSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)

@@ -201,7 +201,7 @@ func TestListSessionsScopeAll_HTTP_Integration(t *testing.T) {
 	}
 	env := testutil.SetupTestEnvironment(t)
 
-	listAs := func(t *testing.T, f adminFixture, user *models.User, query string) (int, *db.SessionListResult) {
+	listAs := func(t *testing.T, user *models.User, query string) (int, *db.SessionListResult) {
 		t.Helper()
 		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(testutil.CreateTestWebSessionWithToken(t, env, user.ID))
@@ -224,7 +224,7 @@ func TestListSessionsScopeAll_HTTP_Integration(t *testing.T) {
 		f := setupAdminFixture(t, env)
 		testutil.CreateTestSessionFull(t, env, f.dbAdmin.ID, "admin-own", testutil.TestSessionFullOpts{Summary: "mine"})
 
-		status, result := listAs(t, f, f.dbAdmin, "?scope=all")
+		status, result := listAs(t, f.dbAdmin, "?scope=all")
 		if status != http.StatusOK {
 			t.Fatalf("admin scope=all: status %d, want 200", status)
 		}
@@ -260,7 +260,7 @@ func TestListSessionsScopeAll_HTTP_Integration(t *testing.T) {
 		}
 
 		// Env admin too.
-		status, _ = listAs(t, f, f.envAdmin, "?scope=all")
+		status, _ = listAs(t, f.envAdmin, "?scope=all")
 		if status != http.StatusOK {
 			t.Errorf("env admin scope=all: status %d, want 200", status)
 		}
@@ -268,7 +268,10 @@ func TestListSessionsScopeAll_HTTP_Integration(t *testing.T) {
 
 	t.Run("default scope is unchanged for admins", func(t *testing.T) {
 		f := setupAdminFixture(t, env)
-		_, result := listAs(t, f, f.dbAdmin, "")
+		status, result := listAs(t, f.dbAdmin, "")
+		if status != http.StatusOK {
+			t.Fatalf("default scope: status %d, want 200", status)
+		}
 		for _, s := range result.Sessions {
 			if s.ExternalID == f.externalID {
 				t.Error("default scope must not include other users' unshared sessions")
@@ -283,7 +286,7 @@ func TestListSessionsScopeAll_HTTP_Integration(t *testing.T) {
 
 	t.Run("non-admin scope=all is 403", func(t *testing.T) {
 		f := setupAdminFixture(t, env)
-		status, _ := listAs(t, f, f.plainUser, "?scope=all")
+		status, _ := listAs(t, f.plainUser, "?scope=all")
 		if status != http.StatusForbidden {
 			t.Errorf("non-admin scope=all: status %d, want 403", status)
 		}
@@ -291,7 +294,7 @@ func TestListSessionsScopeAll_HTTP_Integration(t *testing.T) {
 
 	t.Run("unknown scope is 400", func(t *testing.T) {
 		f := setupAdminFixture(t, env)
-		status, _ := listAs(t, f, f.dbAdmin, "?scope=everything")
+		status, _ := listAs(t, f.dbAdmin, "?scope=everything")
 		if status != http.StatusBadRequest {
 			t.Errorf("scope=everything: status %d, want 400", status)
 		}

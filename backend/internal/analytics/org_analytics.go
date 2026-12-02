@@ -96,11 +96,7 @@ func (s *Store) orgUserAggregates(ctx context.Context, req OrgAnalyticsRequest, 
 				AND s.first_seen >= to_timestamp($1)
 				AND s.first_seen < to_timestamp($2)
 				AND s.session_type = ANY($3::text[])
-				AND (
-					` + db.RepoMatchExpr("s", "$4::text[]") + `
-					OR (COALESCE(cardinality($4::text[]), 0) = 0 AND COALESCE(s.git_info->>'repo_url', '') <> '')
-					OR ($5 = true AND COALESCE(s.git_info->>'repo_url', '') = '')
-				)
+				AND ` + repoFilterPredicate("$4::text[]", "$5") + `
 		) qs ON true
 		WHERE u.status = 'active'
 		GROUP BY u.id, u.email, u.name
@@ -193,11 +189,7 @@ func (s *Store) orgProvidersPresent(ctx context.Context, req OrgAnalyticsRequest
 		WHERE s.first_seen >= to_timestamp($1)
 			AND s.first_seen < to_timestamp($2)
 			AND s.session_type = ANY($3::text[])
-			AND (
-				` + db.RepoMatchExpr("s", "$4::text[]") + `
-				OR (COALESCE(cardinality($4::text[]), 0) = 0 AND COALESCE(s.git_info->>'repo_url', '') <> '')
-				OR ($5 = true AND COALESCE(s.git_info->>'repo_url', '') = '')
-			)
+			AND ` + repoFilterPredicate("$4::text[]", "$5") + `
 	`
 
 	rows, err := s.db.QueryContext(ctx, query, req.StartTS, req.EndTS, providerArg, repoArg, req.IncludeNoRepo)

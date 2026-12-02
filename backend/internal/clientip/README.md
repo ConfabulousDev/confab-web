@@ -7,7 +7,7 @@ Middleware for extracting real client IPs from reverse proxy headers in a platfo
 | File | Role |
 |------|------|
 | `middleware.go` | Middleware, context helpers, and IP extraction logic |
-| `middleware_test.go` | Tests for header extraction, combined headers, IPv6 parsing, and `extractIPFromAddr` |
+| `middleware_test.go` | Tests for header extraction, combined headers, IPv6 parsing, `extractIPFromAddr`, the zero-value `FromRequest` fallback, and the trusted-header allowlist |
 
 ## Key Types
 
@@ -16,8 +16,7 @@ Middleware for extracting real client IPs from reverse proxy headers in a platfo
 ## Key API
 
 - **`NewMiddleware(trustedHeaders []string) func(http.Handler) http.Handler`** -- Returns middleware that extracts client IPs, overwrites `r.RemoteAddr` with the primary IP, and stores `Info` in context. `trustedHeaders` restricts which proxy headers are honored; pass `nil`/empty to trust all known headers (default). Header names are matched case-insensitively (HTTP-canonicalized).
-- **`FromContext(ctx context.Context) Info`** -- Retrieves `Info` from context. Returns zero value if middleware has not run.
-- **`FromRequest(r *http.Request) Info`** -- Convenience wrapper around `FromContext`.
+- **`FromRequest(r *http.Request) Info`** -- Retrieves `Info` from the request context. Returns the zero value if the middleware has not run.
 
 ## Trust model
 
@@ -59,10 +58,10 @@ ignored even when present.
 go test ./internal/clientip/...
 ```
 
-Tests cover each header individually, combined headers, IPv6 address parsing, and the `extractIPFromAddr` helper.
+Tests cover each header individually, combined headers, IPv6 address parsing, the `extractIPFromAddr` helper, and the `trustedHeaders` allowlist.
 
 ## Dependencies
 
 **Uses:** (standard library only)
 
-**Used by:** `internal/ratelimit` (reads `RateLimitKey` from context), `internal/auth` (reads primary IP), `internal/api` (middleware chain setup, Fly.io logger)
+**Used by:** `internal/ratelimit` (reads `RateLimitKey` via `FromRequest`), `internal/auth` (reads primary IP), `internal/api` (middleware chain setup, Fly.io logger), `internal/admin` (logs primary IP on admin access checks)

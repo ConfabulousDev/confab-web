@@ -23,8 +23,6 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns analytics for session owner", func(t *testing.T) {
@@ -523,8 +521,6 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Smoke(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 
@@ -595,8 +591,6 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Exact(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
@@ -685,8 +679,6 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_AgentsAndSkills(t *testing.T
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)

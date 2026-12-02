@@ -44,7 +44,7 @@ type Service interface {
 // RateLimitedService wraps a Service with rate limiting
 type RateLimitedService struct {
 	service      Service
-	limiter      *EmailRateLimiter
+	limiter      *emailRateLimiter
 	limitPerHour int
 }
 
@@ -52,7 +52,7 @@ type RateLimitedService struct {
 func NewRateLimitedService(service Service, limitPerHour int) *RateLimitedService {
 	return &RateLimitedService{
 		service:      service,
-		limiter:      NewEmailRateLimiter(),
+		limiter:      newEmailRateLimiter(),
 		limitPerHour: limitPerHour,
 	}
 }
@@ -82,7 +82,7 @@ func (s *RateLimitedService) CheckRateLimit(userID int64, count int) error {
 	return nil
 }
 
-// EmailRateLimiter tracks email sends per user per hour using a sliding window algorithm.
+// emailRateLimiter tracks email sends per user per hour using a sliding window algorithm.
 //
 // NOTE: This is intentionally separate from internal/ratelimit.InMemoryRateLimiter.
 // The generic rate limiter uses a token bucket algorithm (golang.org/x/time/rate) which
@@ -90,25 +90,25 @@ func (s *RateLimitedService) CheckRateLimit(userID int64, count int) error {
 // sliding window with exact timestamp tracking to enforce strict "X emails per hour"
 // limits without allowing bursts - important for preventing email spam and staying
 // within email provider quotas.
-type EmailRateLimiter struct {
+type emailRateLimiter struct {
 	mu      sync.Mutex
 	records map[int64][]time.Time
 }
 
-// NewEmailRateLimiter creates a new email rate limiter
-func NewEmailRateLimiter() *EmailRateLimiter {
-	return &EmailRateLimiter{
+// newEmailRateLimiter creates a new email rate limiter
+func newEmailRateLimiter() *emailRateLimiter {
+	return &emailRateLimiter{
 		records: make(map[int64][]time.Time),
 	}
 }
 
 // Allow checks if a single email can be sent
-func (l *EmailRateLimiter) Allow(userID int64, limitPerHour int) bool {
+func (l *emailRateLimiter) Allow(userID int64, limitPerHour int) bool {
 	return l.AllowN(userID, limitPerHour, 1)
 }
 
 // AllowN checks if n emails can be sent (without recording them)
-func (l *EmailRateLimiter) AllowN(userID int64, limitPerHour int, n int) bool {
+func (l *emailRateLimiter) AllowN(userID int64, limitPerHour int, n int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -126,7 +126,7 @@ func (l *EmailRateLimiter) AllowN(userID int64, limitPerHour int, n int) bool {
 }
 
 // Record records that an email was sent
-func (l *EmailRateLimiter) Record(userID int64) {
+func (l *emailRateLimiter) Record(userID int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 

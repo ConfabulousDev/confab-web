@@ -24,7 +24,8 @@ type RateLimiter interface {
 
 // InMemoryRateLimiter implements rate limiting using in-memory token buckets
 // This is suitable for single-instance deployments
-// For multi-instance deployments, use RedisRateLimiter instead
+// For multi-instance deployments, implement RateLimiter on a shared store
+// (e.g. Redis); none exists yet
 type InMemoryRateLimiter struct {
 	// Rate is requests per second
 	rate rate.Limit

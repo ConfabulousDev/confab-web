@@ -1,3 +1,5 @@
+// Package logger provides the process-wide structured JSON logger (slog,
+// level from LOG_LEVEL) and a request-scoped logger carried in context.
 package logger
 
 import (
@@ -10,21 +12,7 @@ var log *slog.Logger
 var logLevel slog.Level
 
 func init() {
-	// Parse log level from environment variable
-	// Supports: debug, info, warn, error (case-insensitive)
-	logLevel = slog.LevelInfo // Default
-	if levelStr := os.Getenv("LOG_LEVEL"); levelStr != "" {
-		switch strings.ToLower(levelStr) {
-		case "debug":
-			logLevel = slog.LevelDebug
-		case "info":
-			logLevel = slog.LevelInfo
-		case "warn", "warning":
-			logLevel = slog.LevelWarn
-		case "error":
-			logLevel = slog.LevelError
-		}
-	}
+	logLevel = parseLevel(os.Getenv("LOG_LEVEL"))
 
 	// Create JSON handler for production-ready structured logging
 	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
@@ -36,23 +24,19 @@ func init() {
 	slog.SetDefault(log)
 }
 
-// IsDebug returns true if debug logging is enabled
-func IsDebug() bool {
-	return logLevel == slog.LevelDebug
-}
-
-// SetDebugForTest enables or disables debug mode for testing purposes.
-// Returns a cleanup function that restores the original state.
-// This should only be used in tests.
-func SetDebugForTest(enabled bool) func() {
-	original := logLevel
-	if enabled {
-		logLevel = slog.LevelDebug
-	} else {
-		logLevel = slog.LevelInfo
-	}
-	return func() {
-		logLevel = original
+// parseLevel maps a LOG_LEVEL value to a slog level. Supports debug, info,
+// warn/warning and error (case-insensitive); anything else, including the
+// empty string, falls back to info.
+func parseLevel(s string) slog.Level {
+	switch strings.ToLower(s) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
 	}
 }
 

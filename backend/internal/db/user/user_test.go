@@ -563,3 +563,191 @@ func TestSetUserAdmin_RoundTrip(t *testing.T) {
 		t.Errorf("expected ErrUserNotFound for missing user, got %v", err)
 	}
 }
+
+// TestGetUserByID tests lookup of an existing user and ErrUserNotFound for a
+// missing one.
+func TestGetUserByID(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbuser.Store{DB: env.DB}
+	ctx := context.Background()
+
+	created := testutil.CreateTestUser(t, env, "byid@example.com", "By ID")
+
+	got, err := store.GetUserByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID: %v", err)
+	}
+	if got.ID != created.ID || got.Email != "byid@example.com" {
+		t.Errorf("got id=%d email=%q, want id=%d email=%q", got.ID, got.Email, created.ID, "byid@example.com")
+	}
+	if got.Name == nil || *got.Name != "By ID" {
+		t.Errorf("got name=%v, want %q", got.Name, "By ID")
+	}
+	if got.Status != models.UserStatusActive {
+		t.Errorf("got status=%q, want %q", got.Status, models.UserStatusActive)
+	}
+	if got.ReadOnly || got.IsAdmin {
+		t.Errorf("fresh user should have ReadOnly=false IsAdmin=false, got ReadOnly=%v IsAdmin=%v", got.ReadOnly, got.IsAdmin)
+	}
+
+	if _, err := store.GetUserByID(ctx, 999999); err != db.ErrUserNotFound {
+		t.Errorf("expected ErrUserNotFound for missing user, got %v", err)
+	}
+}
+
+// TestUpsertDemoIdentity tests both branches of the CF-483 demo upsert: a new
+// row (preExisted=false) and flipping an existing real admin user
+// (preExisted=true) to the demo shape.
+func TestUpsertDemoIdentity(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbuser.Store{DB: env.DB}
+	ctx := context.Background()
+
+	assertDemoShape := func(t *testing.T, u *models.User) {
+		t.Helper()
+		if u.Name == nil || *u.Name != "Demo" {
+			t.Errorf("name = %v, want Demo", u.Name)
+		}
+		if u.Status != models.UserStatusActive {
+			t.Errorf("status = %q, want active", u.Status)
+		}
+		if !u.ReadOnly {
+			t.Error("demo user should be read_only")
+		}
+		full, err := store.GetUserByID(ctx, u.ID)
+		if err != nil {
+			t.Fatalf("GetUserByID: %v", err)
+		}
+		if full.IsAdmin {
+			t.Error("demo user should not be admin")
+		}
+		if !full.ReadOnly {
+			t.Error("demo user should be read_only in DB")
+		}
+	}
+
+	t.Run("creates new demo user", func(t *testing.T) {
+		env.CleanDB(t)
+
+		u, preExisted, err := store.UpsertDemoIdentity(ctx, "demo@example.com")
+		if err != nil {
+			t.Fatalf("UpsertDemoIdentity: %v", err)
+		}
+		if preExisted {
+			t.Error("expected preExisted=false for a new row")
+		}
+		if u.Email != "demo@example.com" {
+			t.Errorf("email = %q, want demo@example.com", u.Email)
+		}
+		assertDemoShape(t, u)
+
+		// Idempotent: a second call hits the conflict branch on the same row.
+		u2, preExisted, err := store.UpsertDemoIdentity(ctx, "demo@example.com")
+		if err != nil {
+			t.Fatalf("second UpsertDemoIdentity: %v", err)
+		}
+		if !preExisted {
+			t.Error("expected preExisted=true on the second call")
+		}
+		if u2.ID != u.ID {
+			t.Errorf("second call returned id %d, want %d", u2.ID, u.ID)
+		}
+	})
+
+	t.Run("flips existing real user", func(t *testing.T) {
+		env.CleanDB(t)
+
+		existing := testutil.CreateTestUser(t, env, "real@example.com", "Real Person")
+		if err := store.SetUserAdmin(ctx, existing.ID, true); err != nil {
+			t.Fatalf("SetUserAdmin: %v", err)
+		}
+		if err := store.UpdateUserStatus(ctx, existing.ID, models.UserStatusInactive); err != nil {
+			t.Fatalf("UpdateUserStatus: %v", err)
+		}
+
+		u, preExisted, err := store.UpsertDemoIdentity(ctx, "real@example.com")
+		if err != nil {
+			t.Fatalf("UpsertDemoIdentity: %v", err)
+		}
+		if !preExisted {
+			t.Error("expected preExisted=true when the email already exists")
+		}
+		if u.ID != existing.ID {
+			t.Errorf("upsert returned id %d, want existing id %d", u.ID, existing.ID)
+		}
+		assertDemoShape(t, u)
+	})
+}
+
+// TestDeletePasswordIdentitiesForUser tests that only the user's password
+// identity is removed (cascading its credentials), other identities and users
+// are untouched, and a repeat call is an idempotent no-op.
+func TestDeletePasswordIdentitiesForUser(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbuser.Store{DB: env.DB}
+	authStore := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	countIdentities := func(t *testing.T, userID int64, provider string) int {
+		t.Helper()
+		var n int
+		err := env.DB.QueryRow(env.Ctx,
+			`SELECT COUNT(*) FROM user_identities WHERE user_id = $1 AND provider = $2`, userID, provider).Scan(&n)
+		if err != nil {
+			t.Fatalf("count identities: %v", err)
+		}
+		return n
+	}
+
+	target, err := authStore.CreatePasswordUser(ctx, "pwtarget@example.com", "unused-password-hash", false)
+	if err != nil {
+		t.Fatalf("CreatePasswordUser target: %v", err)
+	}
+	// Give the target a second, non-password identity that must survive.
+	if _, err := env.DB.Exec(env.Ctx,
+		`INSERT INTO user_identities (user_id, provider, provider_id, created_at) VALUES ($1, 'github', 'gh-pwtarget', NOW())`,
+		target.ID); err != nil {
+		t.Fatalf("insert github identity: %v", err)
+	}
+	bystander, err := authStore.CreatePasswordUser(ctx, "pwbystander@example.com", "unused-password-hash", false)
+	if err != nil {
+		t.Fatalf("CreatePasswordUser bystander: %v", err)
+	}
+
+	if err := store.DeletePasswordIdentitiesForUser(ctx, target.ID); err != nil {
+		t.Fatalf("DeletePasswordIdentitiesForUser: %v", err)
+	}
+
+	if n := countIdentities(t, target.ID, "password"); n != 0 {
+		t.Errorf("target password identities = %d, want 0", n)
+	}
+	if n := countIdentities(t, target.ID, "github"); n != 1 {
+		t.Errorf("target github identities = %d, want 1", n)
+	}
+	if n := countIdentities(t, bystander.ID, "password"); n != 1 {
+		t.Errorf("bystander password identities = %d, want 1", n)
+	}
+	var creds int
+	if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM identity_passwords`).Scan(&creds); err != nil {
+		t.Fatalf("count identity_passwords: %v", err)
+	}
+	if creds != 1 {
+		t.Errorf("identity_passwords rows = %d, want 1 (target's cascaded away, bystander's kept)", creds)
+	}
+
+	if err := store.DeletePasswordIdentitiesForUser(ctx, target.ID); err != nil {
+		t.Errorf("second DeletePasswordIdentitiesForUser should be a no-op, got %v", err)
+	}
+}

@@ -90,4 +90,25 @@ func TestLoadConfig_RefusesDefaultAdminPasswordInProduction(t *testing.T) {
 	if got == nil {
 		t.Fatal("expected loadConfig to fatal on default admin password in production mode")
 	}
+	if reason, _ := got.arg("error").(string); !strings.Contains(reason, "ADMIN_BOOTSTRAP_PASSWORD") {
+		t.Errorf("fatal error arg = %v, want the ADMIN_BOOTSTRAP_PASSWORD reason", got.arg("error"))
+	}
+}
+
+// loadConfig feeds FRONTEND_URL to the guard: an https URL signals production
+// intent even with INSECURE_DEV_MODE=true.
+func TestLoadConfig_RefusesDefaultCSRFWithHTTPSFrontendDespiteDevMode(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
+	t.Setenv("INSECURE_DEV_MODE", "true")
+	t.Setenv("FRONTEND_URL", "https://confab.example.com")
+
+	got := withFatalRecover(t, func() { loadConfig() })
+	if got == nil {
+		t.Fatal("expected loadConfig to fatal on default CSRF key with an https FRONTEND_URL")
+	}
+	if reason, _ := got.arg("error").(string); !strings.Contains(reason, "CSRF_SECRET_KEY") {
+		t.Errorf("fatal error arg = %v, want the CSRF_SECRET_KEY reason", got.arg("error"))
+	}
 }

@@ -41,6 +41,29 @@ func withFatalRecover(t *testing.T, fn func()) *fatalCalled {
 	return captured
 }
 
+// arg returns the value logged under key in the captured call's key/value
+// args, or nil when key is absent.
+func (fc *fatalCalled) arg(key string) any {
+	for i := 0; i+1 < len(fc.args); i += 2 {
+		if fc.args[i] == key {
+			return fc.args[i+1]
+		}
+	}
+	return nil
+}
+
+// requireFatalVar fails the test unless fc is a captured logFatal call that
+// names wantVar under its "var" key.
+func requireFatalVar(t *testing.T, fc *fatalCalled, wantVar string) {
+	t.Helper()
+	if fc == nil {
+		t.Fatalf("expected logFatal naming %s", wantVar)
+	}
+	if got := fc.arg("var"); got != wantVar {
+		t.Errorf("fatal var = %v, want %s (msg %q)", got, wantVar, fc.msg)
+	}
+}
+
 // serverEnvKeys is every env var read by main.go and worker.go. clearServerEnv
 // blanks each one so tests start from a known clean slate.
 var serverEnvKeys = []string{

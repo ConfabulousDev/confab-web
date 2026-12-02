@@ -54,7 +54,6 @@ func TestSharedSessionPrivacy_OwnerSeesPII(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 
@@ -106,7 +105,6 @@ func TestSharedSessionPrivacy_PublicShare(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 
@@ -163,7 +161,6 @@ func TestSharedSessionPrivacy_PrivateShare(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 

@@ -28,6 +28,9 @@ This package is intentionally thin. Request handlers live in [`internal/api`](..
 | `OIDC_ISSUER_URL` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` / `OIDC_REDIRECT_URL` | All four required to enable generic OIDC (Okta, Auth0, Azure AD, Keycloak, …). |
 | `OIDC_DISPLAY_NAME` | Optional label shown on the SSO button. Defaults to `"SSO"`. |
 | `ALLOWED_EMAIL_DOMAINS` | Comma-separated list (e.g. `acme.com,acme.co.uk`). Whitespace and case are normalized. Invalid entries fail loudly at startup. |
+| `OAUTH_AUTO_LINK_EMAIL` | `"true"` auto-links a first-time OAuth login to an existing account with the same email. Off by default (cm4f). |
+| `DEMO_IDENTITY_EMAIL` | Optional read-only demo identity (CF-483). Trimmed and lowercased; an invalid address fails startup. `main()` provisions it via `auth.BootstrapDemoIdentity`. |
+| `SUPER_ADMIN_EMAILS` | Comma-separated env super-admins. Parsed once at startup by `admin.ParseSuperAdminEmails`; malformed entries are logged as warnings, not fatal. |
 
 ### Required
 | Var | Default | Purpose |
@@ -35,7 +38,7 @@ This package is intentionally thin. Request handlers live in [`internal/api`](..
 | `CSRF_SECRET_KEY` | (required, ≥ 32 chars) | Signing secret for CSRF tokens. |
 | `DATABASE_URL` | (required) | Postgres DSN. |
 | `FRONTEND_URL` | (required) | Public origin of the frontend, used in emails, CORS and the absolute `og:image` URL. |
-| `ALLOWED_ORIGINS` | (required) | Comma-separated CORS allow-list. |
+| `ALLOWED_ORIGINS` | (required) | Comma-separated CORS allow-list. A `*` entry fails startup (credentials are allowed, so origins must be explicit). |
 
 ### Startup safety guard (`security_guard.go`)
 
@@ -55,6 +58,8 @@ that still uses the public template defaults, `loadConfig` refuses to start when
 | `PORT` | `8080` | HTTP listen port. |
 | `HTTP_READ_TIMEOUT` | `30s` | Server read timeout. |
 | `HTTP_WRITE_TIMEOUT` | `30s` | Server write timeout. |
+
+Unparseable `PORT`, `HTTP_*_TIMEOUT` and `EMAIL_RATE_LIMIT_PER_HOUR` values keep the default silently.
 
 ### Email (optional — both must be set to enable)
 | Var | Default | Purpose |
@@ -76,7 +81,7 @@ that still uses the public template defaults, `loadConfig` refuses to start when
 | Var | Purpose |
 |---|---|
 | `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` | `"true"` makes every session visible to all signed-in users. On-prem use. |
-| `ENABLE_SHARE_CREATION` | Logs that share links can be created. |
+| `ENABLE_SHARE_CREATION` | `"true"` enables share-link creation (gated in `internal/api`); `main()` logs it at startup. |
 | `SHARE_DAILY_QUOTA` | Per-user cap on shares created in a rolling 24h window (default `100`). The share-creation endpoint returns 429 once exceeded; `0` disables the cap. Invalid/negative values fail startup. |
 | `ENABLE_SAAS_FOOTER` | SaaS-only UI toggle. `ENABLE_SAAS_FOOTER=true` also disables the GitHub-release update check (SaaS users can't self-upgrade). |
 | `DISABLE_UPDATE_CHECK` | `"true"` suppresses the in-product "Update available" badge by skipping the periodic GitHub release fetch. Useful for air-gapped deployments. |
@@ -85,7 +90,7 @@ that still uses the public template defaults, `loadConfig` refuses to start when
 ### Observability
 | Var | Purpose |
 |---|---|
-| `LOG_LEVEL` | `debug` / `info` / `warn` / `error`. Default `info`. |
+| `LOG_LEVEL` | `debug` / `info` / `warn` / `error`. Default `info`. Read by `internal/logger`; output is always JSON. |
 
 ## Worker env vars
 
@@ -105,8 +110,8 @@ that still uses the public template defaults, `loadConfig` refuses to start when
 | `SMART_RECAP_LLM_PROVIDER` | `anthropic` | `anthropic` or `openai`. Any other value is fatal at startup (even when smart recap is disabled). Resolved by `analytics.ResolveSmartRecapLLMConfig`, shared with the API server. |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `SMART_RECAP_MODEL` | (off) | The active provider's key plus the model are required to actually enable. |
 | `SMART_RECAP_QUOTA_LIMIT` | unlimited | Per-user-per-month cap. `0` = unlimited. Negative or non-integer fails loudly. |
-| `SMART_RECAP_MAX_OUTPUT_TOKENS` | (model default) | Output token cap. |
-| `SMART_RECAP_MAX_TRANSCRIPT_TOKENS` | (model default) | Input transcript token cap. |
+| `SMART_RECAP_MAX_OUTPUT_TOKENS` | `1000` | Output token cap. Unparseable/non-positive values keep the default (`analytics.DefaultMaxOutputTokens`). |
+| `SMART_RECAP_MAX_TRANSCRIPT_TOKENS` | `50000` | Input transcript token cap. Unparseable/non-positive values keep the default (`analytics.DefaultMaxTranscriptTokens`). |
 
 ### Staleness thresholds — `WORKER_REGULAR_*` for regular cards, `WORKER_RECAP_*` for smart recap
 

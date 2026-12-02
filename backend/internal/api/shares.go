@@ -23,8 +23,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// MaxShareRecipients is the maximum number of recipients allowed per share
-const MaxShareRecipients = 50
+// maxShareRecipients is the maximum number of recipients allowed per share
+const maxShareRecipients = 50
 
 // defaultShareDailyQuota is the default per-user cap on shares created in a
 // rolling 24h window (CF-429 / H2). Overridable via SHARE_DAILY_QUOTA. Guards
@@ -121,8 +121,8 @@ func HandleCreateShare(database *db.DB, frontendURL string, emailService *email.
 				respondError(w, http.StatusBadRequest, "Non-public shares require at least one recipient email")
 				return
 			}
-			if len(req.Recipients) > MaxShareRecipients {
-				respondError(w, http.StatusBadRequest, fmt.Sprintf("Maximum %d recipients allowed", MaxShareRecipients))
+			if len(req.Recipients) > maxShareRecipients {
+				respondError(w, http.StatusBadRequest, fmt.Sprintf("Maximum %d recipients allowed", maxShareRecipients))
 				return
 			}
 			// Validate email formats and check for self-invite

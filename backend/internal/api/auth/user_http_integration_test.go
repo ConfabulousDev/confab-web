@@ -3,7 +3,6 @@ package auth_test
 import (
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -15,7 +14,6 @@ import (
 // These tests run against a real HTTP server with the production router.
 // They verify the api.MeResponse struct includes has_own_sessions and has_api_keys
 // fields computed via EXISTS subqueries (CF-252).
-// setupUserTestServer lives in setup_test.go.
 // =============================================================================
 
 // =============================================================================
@@ -27,8 +25,6 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns user info with has_own_sessions=false and has_api_keys=false for fresh user", func(t *testing.T) {
@@ -37,7 +33,7 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "fresh@example.com", "Fresh User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupUserTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/me")
@@ -74,7 +70,7 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 		// Create a session owned by this user
 		testutil.CreateTestSession(t, env, user.ID, "ext-session-1")
 
-		ts := setupUserTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/me")
@@ -105,7 +101,7 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 		// Create an API key for this user
 		testutil.CreateTestAPIKey(t, env, user.ID, "test-hash", "My Key")
 
-		ts := setupUserTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/me")
@@ -137,7 +133,7 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestSession(t, env, user.ID, "ext-session-both")
 		testutil.CreateTestAPIKey(t, env, user.ID, "test-hash-both", "Both Key")
 
-		ts := setupUserTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/me")
@@ -170,7 +166,7 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestSession(t, env, user2.ID, "ext-session-user2")
 		testutil.CreateTestAPIKey(t, env, user2.ID, "hash-user2", "User2 Key")
 
-		ts := setupUserTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/me")
@@ -198,7 +194,7 @@ func TestGetMe_HTTP_Integration(t *testing.T) {
 	t.Run("returns 401 for unauthenticated request", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupUserTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
 
 		resp, err := client.Get("/api/v1/me")

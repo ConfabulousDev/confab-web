@@ -189,12 +189,9 @@ func TestMaterializeOpenCodeRollout_DownloadFailureSurfacesValidationError(t *te
 		return nil, fmt.Errorf("unexpected file: %s", fileName)
 	}
 	r := &opencodeRollout{
-		main: main,
-		agentFileInfo: []opencodeAgentFileInfo{
-			{FileName: "good.jsonl"},
-			{FileName: "bad.jsonl"},
-		},
-		downloader: downloader,
+		main:           main,
+		agentFileNames: []string{"good.jsonl", "bad.jsonl"},
+		downloader:     downloader,
 	}
 
 	p := &opencodeProvider{}

@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
@@ -118,7 +117,7 @@ func HandleGitHubCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 
 		// CF-483: never let the demo email log in via OAuth — closes the
 		// email-linking vector in FindOrCreateUserByOAuth.
-		if IsDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
+		if isDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
 			log.Warn("GitHub OAuth login attempt for demo identity rejected", "email", user.Email)
 			redirectDemoLoginRejected(w, r, frontendURL)
 			return
@@ -168,29 +167,10 @@ func HandleGitHubCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 			return
 		}
 
-		// Create web session
-		sessionID, err := generateRandomString(32)
-		if err != nil {
-			http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		// Create web session and set the session cookie
+		if !startWebSession(ctx, w, authStore, dbUser.ID) {
 			return
 		}
-
-		expiresAt := time.Now().UTC().Add(SessionDuration)
-		if err := authStore.CreateWebSession(ctx, sessionID, dbUser.ID, expiresAt); err != nil {
-			http.Error(w, "Failed to save session", http.StatusInternalServerError)
-			return
-		}
-
-		// Set session cookie
-		http.SetCookie(w, &http.Cookie{
-			Name:     SessionCookieName,
-			Value:    sessionID,
-			Path:     "/",
-			Expires:  expiresAt,
-			HttpOnly: true,
-			Secure:   cookieSecure(), // HTTPS-only (set INSECURE_DEV_MODE=true to disable for local dev)
-			SameSite: http.SameSiteLaxMode,
-		})
 
 		// Handle email mismatch check and post-login redirect
 		expectedEmail, emailMismatch := checkExpectedEmailMismatch(w, r, user.Email, "github")
@@ -310,7 +290,3 @@ func getGitHubPrimaryEmail(accessToken string) (string, error) {
 	// If no verified email, reject the login
 	return "", fmt.Errorf("no verified email found - please verify your email on GitHub")
 }
-
-// ============================================================================
-// Google OAuth
-// ============================================================================

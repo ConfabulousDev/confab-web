@@ -5,42 +5,6 @@ import (
 	"strings"
 )
 
-// PrepareTranscript converts the file collection into an XML format suitable for LLM analysis.
-// Returns the XML string and a mapping from sequential integer IDs to message UUIDs.
-func PrepareTranscript(fc *FileCollection) (string, map[int]string) {
-	return PrepareTranscriptFromFiles(fc.AllFiles())
-}
-
-// PrepareTranscriptFromFiles converts transcript files into XML format for LLM analysis.
-// Tool IDs are file-local, so each file is processed in a single pass: build toolNameMap
-// while formatting lines. This allows incremental processing without holding all files in memory.
-func PrepareTranscriptFromFiles(files []*TranscriptFile) (string, map[int]string) {
-	config := DefaultFormatConfig()
-	var sb strings.Builder
-	idMap := make(map[int]string)
-	counter := 0
-
-	sb.WriteString("<transcript>\n")
-	for _, file := range files {
-		// Build tool name map for this file and format lines in a single pass.
-		// First pass: collect tool names (needed for tool_result resolution).
-		toolNameMap := buildToolNameMap(file)
-
-		// Second pass: format lines.
-		for _, line := range file.Lines {
-			formatted, newCounter := formatLine(line, toolNameMap, counter, idMap, config)
-			counter = newCounter
-			if formatted != "" {
-				sb.WriteString(formatted)
-				sb.WriteString("\n")
-			}
-		}
-	}
-	sb.WriteString("</transcript>")
-
-	return sb.String(), idMap
-}
-
 // buildToolNameMap builds a tool_use_id -> tool_name map for a single file.
 func buildToolNameMap(file *TranscriptFile) map[string]string {
 	m := make(map[string]string)

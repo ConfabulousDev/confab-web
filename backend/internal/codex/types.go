@@ -46,7 +46,7 @@ type ParsedRollout struct {
 //
 // Codex injects a synthetic user-role message whose input_text wraps the entire
 // SKILL.md (frontmatter + body) between <skill> tags. The parser extracts the
-// metadata fields here and strips the wrapper from the surfaced Message.Text.
+// metadata fields here and drops the whole block from the surfaced Message.Text.
 type SkillInvocation struct {
 	Name      string    // from <name> tag
 	Path      string    // from <path> tag (absolute file path to SKILL.md)
@@ -61,8 +61,9 @@ type SkillInvocation struct {
 //   - spawn_agent function_call fills CallID, AgentType, Message, ReasoningEffort,
 //     ForkContext, Timestamp.
 //   - spawn_agent function_call_output fills ResultAgentID, ResultNickname.
-//   - wait_agent function_call_output (or, fallback, a <subagent_notification>
-//     user message) fills Completed, CompletionStatus, CompletionText.
+//   - wait_agent function_call_output fills Completed, CompletionStatus,
+//     CompletionText. <subagent_notification> user messages are dropped as
+//     injected context and never fill these fields.
 //
 // Orphan spawns (no matching wait_agent before the rollout ends) keep
 // Completed=false and bucket as errors in the AgentsAndSkills card.
@@ -179,10 +180,12 @@ type CompactionEvent struct {
 	ReplacementCount int // len(replacement_history)
 }
 
-// ValidationError is a per-line failure during parsing. The line continues to
-// count toward TotalLines but is not otherwise processed.
+// ValidationError is a parse anomaly. Most are per-line failures: the line
+// still counts toward TotalLines but is not otherwise processed. An orphan
+// tool output is the exception — it is still recorded as a synthetic
+// "<unknown>" ToolCall, and its error carries Line 0.
 type ValidationError struct {
-	Line   int    // 1-based
-	Type   string // top-level type, if extractable
+	Line   int    // 1-based; 0 for orphan outputs
+	Type   string // "" for unreadable lines; "response_item"/"event_msg" for payload.type decode failures; "function_call_output" for orphan outputs
 	Reason string
 }

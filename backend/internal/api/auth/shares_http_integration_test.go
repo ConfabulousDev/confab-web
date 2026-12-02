@@ -3,7 +3,6 @@ package auth_test
 import (
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -27,8 +26,6 @@ func TestCreateShare_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -149,6 +146,35 @@ func TestCreateShare_HTTP_Integration(t *testing.T) {
 		testutil.RequireStatus(t, resp, http.StatusNotFound)
 	})
 
+	t.Run("returns 404 and creates no share for another user's session", func(t *testing.T) {
+		env.CleanDB(t)
+
+		owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+		attacker := testutil.CreateTestUser(t, env, "attacker@example.com", "Attacker")
+		sessionID := testutil.CreateTestSession(t, env, owner.ID, "owner-session")
+		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, attacker.ID)
+
+		ts := setupSharesTestServer(t, env)
+		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
+
+		resp, err := client.Post("/api/v1/sessions/"+sessionID+"/share", api.CreateShareRequest{IsPublic: true})
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		// 404, not 403: don't reveal that the session exists.
+		testutil.RequireStatus(t, resp, http.StatusNotFound)
+
+		var count int
+		if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_shares WHERE session_id = $1`, sessionID).Scan(&count); err != nil {
+			t.Fatalf("count shares: %v", err)
+		}
+		if count != 0 {
+			t.Errorf("session_shares rows = %d, want 0 (non-owner must not create a share)", count)
+		}
+	})
+
 	t.Run("requires recipients for non-public shares", func(t *testing.T) {
 		env.CleanDB(t)
 
@@ -247,8 +273,6 @@ func TestSystemShare_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 

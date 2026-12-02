@@ -407,3 +407,103 @@ func TestNewS3StorageMissingBucket(t *testing.T) {
 		t.Errorf("error should mention missing bucket, got: %v", err)
 	}
 }
+
+// TestDownloadChunks_SkipsUnparseableKeysAndKeepsOrder verifies DownloadChunks
+// drops keys that are not chunk files (without fetching them), keeps the
+// input order of the rest, and fills each ChunkInfo from the parsed key.
+func TestDownloadChunks_SkipsUnparseableKeysAndKeepsOrder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	ctx := context.Background()
+	externalID := freshExternalID("dl")
+	k1, err := env.Storage.UploadChunk(ctx, 3, models.ProviderCodex, externalID, "rollout.jsonl", 1, 2, []byte("a\nb\n"))
+	if err != nil {
+		t.Fatalf("UploadChunk(1,2): %v", err)
+	}
+	k2, err := env.Storage.UploadChunk(ctx, 3, models.ProviderCodex, externalID, "rollout.jsonl", 3, 3, []byte("c\n"))
+	if err != nil {
+		t.Fatalf("UploadChunk(3,3): %v", err)
+	}
+
+	// The unparseable key does not exist in S3: fetching it would fail, so a
+	// nil error also proves it was skipped before download.
+	chunks, err := env.Storage.DownloadChunks(ctx, []string{k2, "3/codex/" + externalID + "/chunks/rollout.jsonl/not-a-chunk.txt", k1})
+	if err != nil {
+		t.Fatalf("DownloadChunks: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("expected 2 chunks (unparseable key skipped), got %d", len(chunks))
+	}
+	want := []storage.ChunkInfo{
+		{Key: k2, FirstLine: 3, LastLine: 3, Data: []byte("c\n")},
+		{Key: k1, FirstLine: 1, LastLine: 2, Data: []byte("a\nb\n")},
+	}
+	for i, w := range want {
+		got := chunks[i]
+		if got.Key != w.Key || got.FirstLine != w.FirstLine || got.LastLine != w.LastLine || string(got.Data) != string(w.Data) {
+			t.Errorf("chunks[%d] = {%q %d %d %q}, want {%q %d %d %q}", i, got.Key, got.FirstLine, got.LastLine, got.Data, w.Key, w.FirstLine, w.LastLine, w.Data)
+		}
+	}
+}
+
+// TestDownloadChunks_MissingKeyReturnsNotFound verifies a parseable key with
+// no object fails the whole call with ErrObjectNotFound and no partial result.
+func TestDownloadChunks_MissingKeyReturnsNotFound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	ctx := context.Background()
+	externalID := freshExternalID("dl-missing")
+	k1, err := env.Storage.UploadChunk(ctx, 3, models.ProviderClaudeCode, externalID, "transcript.jsonl", 1, 1, []byte("a\n"))
+	if err != nil {
+		t.Fatalf("UploadChunk: %v", err)
+	}
+	missing := "3/claude-code/" + externalID + "/chunks/transcript.jsonl/chunk_00000002_00000002.jsonl"
+
+	chunks, err := env.Storage.DownloadChunks(ctx, []string{k1, missing})
+	if !errors.Is(err, storage.ErrObjectNotFound) {
+		t.Fatalf("DownloadChunks error = %v, want ErrObjectNotFound", err)
+	}
+	if chunks != nil {
+		t.Errorf("expected nil chunks on error, got %d", len(chunks))
+	}
+}
+
+// TestDownloadChunks_NoParseableKeys verifies empty and all-unparseable inputs
+// return (nil, nil) without touching S3.
+func TestDownloadChunks_NoParseableKeys(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	for _, keys := range [][]string{nil, {"x/y/readme.md"}} {
+		chunks, err := env.Storage.DownloadChunks(context.Background(), keys)
+		if err != nil || chunks != nil {
+			t.Errorf("DownloadChunks(%v) = (%v, %v), want (nil, nil)", keys, chunks, err)
+		}
+	}
+}
+
+// TestDownloadAndMergeChunks_NoChunksReturnsNil verifies a file with no
+// chunks yields (nil, nil) rather than an error.
+func TestDownloadAndMergeChunks_NoChunksReturnsNil(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	got, err := env.Storage.DownloadAndMergeChunks(context.Background(), 9, models.ProviderClaudeCode, freshExternalID("none"), "transcript.jsonl")
+	if err != nil || got != nil {
+		t.Errorf("DownloadAndMergeChunks = (%q, %v), want (nil, nil)", got, err)
+	}
+}

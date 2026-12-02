@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/ConfabulousDev/confab-web/internal/auth"
@@ -30,9 +29,10 @@ const (
 	ActionPrecomputeReleaseAll    AdminAction = "precompute.release_all"
 )
 
-// AuditLog logs an admin action with full context for security audit trail.
-// All admin actions should be logged through this function.
-func AuditLog(ctx context.Context, database *db.DB, action AdminAction, details map[string]any) {
+// auditLog logs an admin action with full context for security audit trail.
+// Every state-changing admin handler calls it before responding.
+func auditLog(r *http.Request, database *db.DB, action AdminAction, details map[string]any) {
+	ctx := r.Context()
 	log := logger.Ctx(ctx)
 
 	// Extract admin user ID from context (set by RequireSession middleware)
@@ -71,9 +71,4 @@ func AuditLog(ctx context.Context, database *db.DB, action AdminAction, details 
 	}
 
 	log.Info("ADMIN_AUDIT", logArgs...)
-}
-
-// AuditLogFromRequest is a convenience wrapper that extracts context from request
-func AuditLogFromRequest(r *http.Request, database *db.DB, action AdminAction, details map[string]any) {
-	AuditLog(r.Context(), database, action, details)
 }

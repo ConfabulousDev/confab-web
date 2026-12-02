@@ -978,9 +978,7 @@ Returns computed analytics for a session. Uses the same canonical access model a
       "output": 48000,
       "cache_creation": 5000,
       "cache_read": 12000,
-      "estimated_usd": "1.25",
-      "fast_turns": 10,
-      "fast_cost_usd": "0.90"
+      "estimated_usd": "1.25"
     },
     "tokens_v2": {
       "total_cost_usd": "1.230000",
@@ -1093,10 +1091,8 @@ Returns computed analytics for a session. Uses the same canonical access model a
 | `cards.tokens.cache_creation` | int | Tokens written to cache |
 | `cards.tokens.cache_read` | int | Tokens served from cache |
 | `cards.tokens.estimated_usd` | string | Estimated API cost (assumes 5-min prompt caching) |
-| `cards.tokens.fast_turns` | int\|omitted | Turns using fast mode (omitted if no fast mode usage) |
-| `cards.tokens.fast_cost_usd` | string\|omitted | Cost from fast mode turns (omitted if no fast mode usage) |
 | `cards.tokens_v2` | object\|omitted | Hierarchical per-provider/per-model token breakdown. Cached for every session and part of the cache-validity gate, but **included in the response only when it has provider data** — i.e. omitted only for a token-less session. As of 7eje the per-model tree is built for **all** providers (Claude/Codex via the token analyzers, OpenCode via its compute path). Supersedes `cards.tokens` in the UI when present, and is intended to eventually replace it for all providers. |
-| `cards.tokens_v2.total_cost_usd` | string | Total estimated cost (decimal as string). For Claude this reconciles exactly with `cards.tokens.estimated_usd` (same per-turn cost incl. fast 6× and server-tool); for Codex it may differ slightly when a session mixes models (v2 prices per-rollout, the flat card prices all at the first model); for OpenCode it is OpenCode's reported per-message cost, falling back to Confab's pricing table for models it reports no cost for. |
+| `cards.tokens_v2.total_cost_usd` | string | Total estimated cost (decimal as string). For Claude this reconciles exactly with `cards.tokens.estimated_usd` (same per-turn cost incl. fast 2× and server-tool); for Codex it may differ slightly when a session mixes models (v2 prices per-rollout, the flat card prices all at the first model); for OpenCode it is OpenCode's reported per-message cost, falling back to Confab's pricing table for models it reports no cost for. |
 | `cards.tokens_v2.total_input` | int | Total input tokens (normalized per provider; matches `cards.tokens.input`) |
 | `cards.tokens_v2.total_output` | int | Total output tokens (matches `cards.tokens.output`) |
 | `cards.tokens_v2.by_provider` | object | Map of provider id → `{cost_usd, models}`. Claude/Codex use the canonical agent id (`claude-code`/`codex`) as the single key with `getModelFamily()` model keys (fast turns under `"<family> · fast"`); OpenCode keys by model vendor. Each model entry has `input`, `output`, `cache_read`, `cache_write`, `reasoning`, `cost_usd`. The `<synthetic>` sentinel (Claude's no-real-model turns) is excluded from the model map at compute time (xz6g); a session whose only turns are synthetic carries no provider data and the card is omitted. Historical sessions reflect this after a recompute (`POST /cards/invalidate`). |
@@ -2053,4 +2049,4 @@ When the server is configured with `DEMO_IDENTITY_EMAIL`, requests resolving to 
 }
 ```
 
-GET/HEAD/OPTIONS requests pass through unchanged. The check fires from `EnforceReadOnly` middleware chained inside every auth middleware; it cannot be bypassed by adding a new route group. When `DEMO_IDENTITY_EMAIL` is unset, no user has `read_only=true` and this error never appears.
+GET/HEAD/OPTIONS requests pass through unchanged. The check fires from the `enforceReadOnly` middleware chained inside every auth middleware; it cannot be bypassed by adding a new route group. When `DEMO_IDENTITY_EMAIL` is unset, no user has `read_only=true` and this error never appears.

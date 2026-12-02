@@ -186,7 +186,7 @@ Actively search for opportunities to reduce duplication and simplify logic:
    - `internal/ratelimit`: Token bucket for API rate limiting (allows bursts)
    - `internal/email`: Sliding window for strict email quotas (no bursts)
    - Different algorithms for different requirements
-   - See NOTE comment on the `EmailRateLimiter` type (`internal/email/email.go`)
+   - See NOTE comment on the `emailRateLimiter` type (`internal/email/email.go`)
 
 5. **Session List Queries** (`internal/db/session/session.go`) - ACCEPTABLE
    - `ListUserSessions` / `ListUserSessionsPaginated`: complex SQL with repeated CTEs for owned/shared/system views

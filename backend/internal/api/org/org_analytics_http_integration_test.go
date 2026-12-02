@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -21,7 +20,6 @@ func TestOrgAnalytics_HTTP_Unauthenticated(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns 401 without session", func(t *testing.T) {
@@ -48,7 +46,6 @@ func TestOrgAnalytics_HTTP_InvalidParams(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns 400 for invalid start_ts", func(t *testing.T) {
@@ -99,7 +96,6 @@ func TestOrgAnalytics_HTTP_Success(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns org analytics for authenticated user", func(t *testing.T) {
@@ -210,7 +206,6 @@ func TestOrgAnalytics_HTTP_WireContract(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("no filter: renamed fields present, old fields absent", func(t *testing.T) {
@@ -349,7 +344,6 @@ func TestOrgAnalytics_HTTP_EmptyReposEqualsAllRepos(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
@@ -443,7 +437,6 @@ func TestOrgRepos_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns sorted distinct repos across users", func(t *testing.T) {
@@ -538,7 +531,6 @@ func TestOrgAnalytics_HTTP_DisabledRoute(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns 404 when feature is disabled", func(t *testing.T) {

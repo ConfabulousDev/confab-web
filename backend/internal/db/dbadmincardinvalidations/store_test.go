@@ -663,6 +663,90 @@ func TestCountAffected_RejectsUnknownTarget(t *testing.T) {
 	}
 }
 
+func TestCountAffected_RejectsEmptyTargets(t *testing.T) {
+	store := &dbadmincardinvalidations.Store{}
+	_, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
+		StartDate: time.Now(),
+	})
+	if err == nil {
+		t.Fatal("expected card_types must be non-empty error before any SQL runs")
+	}
+}
+
+// TestExecute_RejectsInvalidRequestBeforeSQL uses a Store with no DB: every case
+// must be rejected by validation, before any query could dereference it.
+func TestExecute_RejectsInvalidRequestBeforeSQL(t *testing.T) {
+	cases := []struct {
+		name      string
+		cardTypes []string
+		reason    string
+		wantErr   string
+	}{
+		{"empty targets", nil, "ok", "card_types must be non-empty"},
+		{"unknown target", []string{"sessions; DROP TABLE sessions"}, "ok", "unknown card_type: sessions; DROP TABLE sessions"},
+		{"empty reason", []string{"session_card_tokens"}, "", "reason must be non-empty"},
+		{"whitespace-only reason", []string{"session_card_tokens"}, " \t\n", "reason must be non-empty"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &dbadmincardinvalidations.Store{}
+			res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
+				StartDate:   time.Now(),
+				CardTypes:   tc.cardTypes,
+				AdminUserID: 1,
+				Reason:      tc.reason,
+			})
+			if err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+			if res != nil {
+				t.Errorf("result = %+v, want nil on validation failure", res)
+			}
+		})
+	}
+}
+
+func TestListRecent_LimitAndDefault(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	admin := testutil.CreateTestUser(t, env, "admin@test.com", "Admin")
+	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
+	inWindow := time.Now().UTC().Add(-30 * time.Minute)
+	_ = seedSessionsAndCards(t, env, user.ID, 3, inWindow, true, false)
+
+	store := &dbadmincardinvalidations.Store{DB: env.DB}
+	if _, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
+		StartDate:   time.Now().UTC().Add(-2 * time.Hour),
+		CardTypes:   []string{"session_card_tokens"},
+		AdminUserID: admin.ID,
+		Reason:      "limit test",
+	}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+
+	for _, tc := range []struct {
+		limit int
+		want  int
+	}{
+		{limit: 1, want: 1},
+		{limit: 2, want: 2},
+		{limit: 0, want: 3},  // <= 0 falls back to the 500-row default
+		{limit: -1, want: 3}, // likewise
+	} {
+		rows, err := store.ListRecent(context.Background(), tc.limit)
+		if err != nil {
+			t.Fatalf("ListRecent(%d): %v", tc.limit, err)
+		}
+		if len(rows) != tc.want {
+			t.Errorf("ListRecent(%d) returned %d rows, want %d", tc.limit, len(rows), tc.want)
+		}
+	}
+}
+
 func TestListByCorrelationID_FiltersToOneRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")

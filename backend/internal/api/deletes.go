@@ -38,12 +38,7 @@ func HandleDeleteSession(database *db.DB, store *storage.S3Storage) http.Handler
 
 		externalID, provider, err := sessionStore.VerifySessionOwnership(dbCtx, sessionID, userID)
 		if err != nil {
-			if errors.Is(err, db.ErrSessionNotFound) {
-				respondError(w, http.StatusNotFound, "Session not found")
-				return
-			}
-			if errors.Is(err, db.ErrForbidden) {
-				respondError(w, http.StatusForbidden, "Access denied")
+			if respondOwnershipError(w, err) {
 				return
 			}
 			log.Error("Failed to verify session ownership",

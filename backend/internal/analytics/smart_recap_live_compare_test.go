@@ -46,6 +46,7 @@ func TestSmartRecapLiveCompare(t *testing.T) {
 		{LLMProviderAnthropic, "ANTHROPIC_API_KEY", "SMART_RECAP_COMPARE_ANTHROPIC_MODEL", "claude-haiku-4-5-20251001"},
 		{LLMProviderOpenAI, "OPENAI_API_KEY", "SMART_RECAP_COMPARE_OPENAI_MODEL", "gpt-6-luna"},
 	}
+	transcript, idMap := PrepareTranscript(fc)
 	for _, v := range vendors {
 		t.Run(v.provider, func(t *testing.T) {
 			model := os.Getenv(v.modelVar)
@@ -56,11 +57,11 @@ func TestSmartRecapLiveCompare(t *testing.T) {
 			if err != nil {
 				t.Fatalf("newRecapLLM: %v", err)
 			}
-			analyzer := NewSmartRecapAnalyzer(llm, model, SmartRecapAnalyzerConfig{})
+			analyzer := newSmartRecapAnalyzer(llm, model, smartRecapAnalyzerConfig{})
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			result, err := analyzer.Analyze(ctx, GenerateInput{FileCollection: fc}, nil)
+			result, err := analyzer.Analyze(ctx, GenerateInput{Transcript: transcript, IDMap: idMap}, nil)
 			if err != nil {
 				t.Fatalf("%s (%s) failed: %v", v.provider, model, err)
 			}

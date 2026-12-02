@@ -23,10 +23,10 @@ import (
 )
 
 const (
-	// DeviceCodeExpiry is how long a device code is valid
-	DeviceCodeExpiry = 5 * time.Minute
-	// DeviceCodePollInterval is the minimum interval between poll requests
-	DeviceCodePollInterval = 5 * time.Second
+	// deviceCodeExpiry is how long a device code is valid
+	deviceCodeExpiry = 5 * time.Minute
+	// deviceCodePollInterval is the minimum interval between poll requests
+	deviceCodePollInterval = 5 * time.Second
 )
 
 // DeviceCodeRequest is the request body for /auth/device/code
@@ -128,7 +128,7 @@ func HandleDeviceCode(database *db.DB, backendURL string) http.HandlerFunc {
 			return
 		}
 
-		expiresAt := time.Now().UTC().Add(DeviceCodeExpiry)
+		expiresAt := time.Now().UTC().Add(deviceCodeExpiry)
 
 		// Store in database
 		if err := authStore.CreateDeviceCode(ctx, deviceCode, userCode, req.KeyName, expiresAt); err != nil {
@@ -144,8 +144,8 @@ func HandleDeviceCode(database *db.DB, backendURL string) http.HandlerFunc {
 			DeviceCode:      deviceCode,
 			UserCode:        userCode,
 			VerificationURI: backendURL + "/auth/device",
-			ExpiresIn:       int(DeviceCodeExpiry.Seconds()),
-			Interval:        int(DeviceCodePollInterval.Seconds()),
+			ExpiresIn:       int(deviceCodeExpiry.Seconds()),
+			Interval:        int(deviceCodePollInterval.Seconds()),
 		}
 
 		httputil.RespondJSON(w, http.StatusOK, resp)
@@ -287,7 +287,7 @@ func HandleDevicePage(database *db.DB) http.HandlerFunc {
 
 		// If not logged in (no, expired, idle or inactive session), redirect
 		// directly to login selector
-		if TrySessionAuth(r, database) == nil {
+		if trySessionAuth(r, database) == nil {
 			redirectURL := "/auth/device"
 			if prefilledCode != "" {
 				redirectURL = "/auth/device?code=" + url.QueryEscape(prefilledCode)
@@ -306,7 +306,7 @@ func HandleDevicePage(database *db.DB) http.HandlerFunc {
 }
 
 // HandleDeviceVerify handles the form submission to verify a device code
-// POST /device/verify
+// POST /auth/device/verify
 func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFunc {
 	authStore := &dbauth.Store{DB: database}
 	// Per-verifier failed-attempt lockout (in-memory, no migration). Keyed by
@@ -334,7 +334,7 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 
 		// Must be logged in with an active account: a missing, expired, idle or
 		// inactive session is sent to login (dxys).
-		session := TrySessionAuth(r, database)
+		session := trySessionAuth(r, database)
 		if session == nil {
 			http.Redirect(w, r, loginRedirect, http.StatusTemporaryRedirect)
 			return

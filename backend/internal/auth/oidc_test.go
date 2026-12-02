@@ -27,9 +27,9 @@ func TestDiscoverOIDC(t *testing.T) {
 		defer server.Close()
 		serverURL = server.URL
 
-		endpoints, err := DiscoverOIDC(server.URL)
+		endpoints, err := discoverOIDC(server.URL)
 		if err != nil {
-			t.Fatalf("DiscoverOIDC failed: %v", err)
+			t.Fatalf("discoverOIDC failed: %v", err)
 		}
 
 		if endpoints.AuthorizationEndpoint != server.URL+"/authorize" {
@@ -59,7 +59,7 @@ func TestDiscoverOIDC(t *testing.T) {
 		defer server.Close()
 		serverURL = server.URL
 
-		_, err := DiscoverOIDC(server.URL)
+		_, err := discoverOIDC(server.URL)
 		if err == nil {
 			t.Fatal("expected error for missing authorization_endpoint")
 		}
@@ -81,7 +81,7 @@ func TestDiscoverOIDC(t *testing.T) {
 		defer server.Close()
 		serverURL = server.URL
 
-		_, err := DiscoverOIDC(server.URL)
+		_, err := discoverOIDC(server.URL)
 		if err == nil {
 			t.Fatal("expected error for missing token_endpoint")
 		}
@@ -103,7 +103,7 @@ func TestDiscoverOIDC(t *testing.T) {
 		defer server.Close()
 		serverURL = server.URL
 
-		_, err := DiscoverOIDC(server.URL)
+		_, err := discoverOIDC(server.URL)
 		if err == nil {
 			t.Fatal("expected error for missing userinfo_endpoint")
 		}
@@ -124,7 +124,7 @@ func TestDiscoverOIDC(t *testing.T) {
 		}))
 		defer server.Close()
 
-		_, err := DiscoverOIDC(server.URL)
+		_, err := discoverOIDC(server.URL)
 		if err == nil {
 			t.Fatal("expected error for issuer mismatch")
 		}
@@ -134,7 +134,7 @@ func TestDiscoverOIDC(t *testing.T) {
 	})
 
 	t.Run("unreachable server", func(t *testing.T) {
-		_, err := DiscoverOIDC("http://127.0.0.1:1") // port 1 should be unreachable
+		_, err := discoverOIDC("http://127.0.0.1:1") // port 1 should be unreachable
 		if err == nil {
 			t.Fatal("expected error for unreachable server")
 		}
@@ -146,7 +146,7 @@ func TestDiscoverOIDC(t *testing.T) {
 		}))
 		defer server.Close()
 
-		_, err := DiscoverOIDC(server.URL)
+		_, err := discoverOIDC(server.URL)
 		if err == nil {
 			t.Fatal("expected error for non-200 status")
 		}
@@ -162,7 +162,7 @@ func TestDiscoverOIDC(t *testing.T) {
 		}))
 		defer server.Close()
 
-		_, err := DiscoverOIDC(server.URL)
+		_, err := discoverOIDC(server.URL)
 		if err == nil {
 			t.Fatal("expected error for invalid JSON")
 		}
@@ -183,9 +183,9 @@ func TestDiscoverOIDC(t *testing.T) {
 		serverURL = server.URL
 
 		// Should succeed even if issuer has trailing slash
-		endpoints, err := DiscoverOIDC(server.URL + "/")
+		endpoints, err := discoverOIDC(server.URL + "/")
 		if err != nil {
-			t.Fatalf("DiscoverOIDC with trailing slash failed: %v", err)
+			t.Fatalf("discoverOIDC with trailing slash failed: %v", err)
 		}
 		if endpoints.AuthorizationEndpoint != server.URL+"/authorize" {
 			t.Errorf("unexpected authorization_endpoint: %s", endpoints.AuthorizationEndpoint)

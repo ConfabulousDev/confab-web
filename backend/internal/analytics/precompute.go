@@ -23,7 +23,7 @@ type StaleSession struct {
 	SessionID  string
 	UserID     int64
 	ExternalID string
-	// Provider is the canonical session_type ("claude-code" or "codex"),
+	// Provider is the canonical session_type (e.g. "claude-code", "codex"),
 	// scanned from sessions.session_type and normalized via models.NormalizeProvider.
 	// Two consumers:
 	//   1. Chunk-storage calls — chunks are read from the provider-scoped S3 prefix.
@@ -287,21 +287,30 @@ func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]Stale
 	}
 	defer rows.Close()
 
+	return scanStaleSessions(rows, func(s *StaleSession, rawProvider *string) []any {
+		return []any{&s.SessionID, &s.UserID, &s.ExternalID, rawProvider, &s.TotalLines}
+	})
+}
+
+// scanStaleSessions drains rows into StaleSessions, shared by every worker
+// Find* query. targets returns one row's Scan destinations in SELECT order;
+// rawProvider receives sessions.session_type, normalized to the canonical
+// provider via models.NormalizeProvider. Returns nil on any scan or iteration
+// error. The caller owns rows.Close.
+func scanStaleSessions(rows *sql.Rows, targets func(s *StaleSession, rawProvider *string) []any) ([]StaleSession, error) {
 	var sessions []StaleSession
 	for rows.Next() {
 		var s StaleSession
 		var rawProvider string
-		if err := rows.Scan(&s.SessionID, &s.UserID, &s.ExternalID, &rawProvider, &s.TotalLines); err != nil {
+		if err := rows.Scan(targets(&s, &rawProvider)...); err != nil {
 			return nil, err
 		}
 		s.Provider = models.NormalizeProvider(rawProvider)
 		sessions = append(sessions, s)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
 	return sessions, nil
 }
 
@@ -433,7 +442,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 			-- Cards with computed_at < this timestamp are treated as stale (category 4).
 			SELECT value::timestamptz AS requested_at
 			FROM admin_settings
-			WHERE key = 'smart_recap_regen_requested_at'
+			WHERE key = '` + SmartRecapRegenRequestedAtSettingKey + `'
 		),
 		admin_invalidations AS (
 			-- Per-session admin invalidations covering smart recap. The MAX captures
@@ -577,22 +586,9 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 	}
 	defer rows.Close()
 
-	var sessions []StaleSession
-	for rows.Next() {
-		var s StaleSession
-		var rawProvider string
-		if err := rows.Scan(&s.SessionID, &s.UserID, &s.ExternalID, &rawProvider, &s.TotalLines, &s.RegenRequestedAt); err != nil {
-			return nil, err
-		}
-		s.Provider = models.NormalizeProvider(rawProvider)
-		sessions = append(sessions, s)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return sessions, nil
+	return scanStaleSessions(rows, func(s *StaleSession, rawProvider *string) []any {
+		return []any{&s.SessionID, &s.UserID, &s.ExternalID, rawProvider, &s.TotalLines, &s.RegenRequestedAt}
+	})
 }
 
 // FindStaleSearchIndexSessions returns sessions where the search index is stale
@@ -670,21 +666,9 @@ func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit in
 	}
 	defer rows.Close()
 
-	var sessions []StaleSession
-	for rows.Next() {
-		var s StaleSession
-		var rawProvider string
-		if err := rows.Scan(&s.SessionID, &s.UserID, &s.ExternalID, &rawProvider, &s.TotalLines); err != nil {
-			return nil, err
-		}
-		s.Provider = models.NormalizeProvider(rawProvider)
-		sessions = append(sessions, s)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return sessions, nil
+	return scanStaleSessions(rows, func(s *StaleSession, rawProvider *string) []any {
+		return []any{&s.SessionID, &s.UserID, &s.ExternalID, rawProvider, &s.TotalLines}
+	})
 }
 
 // BuildSearchIndexOnly builds the search index for a session.
@@ -702,7 +686,7 @@ func (p *Precomputer) BuildSearchIndexOnly(ctx context.Context, session StaleSes
 		return nil
 	}
 
-	content, err := ExtractSearchContentWithUserMessages(ctx, p.db, session.SessionID, sp.SearchText(ctx, rollout))
+	content, err := extractSearchContent(ctx, p.db, session.SessionID, sp.SearchText(ctx, rollout))
 	if err != nil {
 		return err
 	}

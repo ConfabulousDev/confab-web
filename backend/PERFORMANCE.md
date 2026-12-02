@@ -727,10 +727,9 @@ logger.Error("File upload failed",
     "file_path", filePath)
 ```
 
-**Future: Structured logging with levels**
+Output is always structured JSON (`internal/logger`); there is no text format. The level is configurable:
 ```bash
 export LOG_LEVEL=info  # debug, info, warn, error
-export LOG_FORMAT=json # json, text
 ```
 
 ---

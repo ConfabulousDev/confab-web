@@ -94,15 +94,24 @@ func buildTrendsQuery(userID int64, req TrendsRequest, modelSessionIDs []string,
 			JOIN sessions s ON vs.id = s.id
 			WHERE s.first_seen >= to_timestamp($2)
 				AND s.first_seen < to_timestamp($3)
-				AND (
-					` + db.RepoMatchExpr("s", "$4::text[]") + `
-					OR (COALESCE(cardinality($4::text[]), 0) = 0 AND COALESCE(s.git_info->>'repo_url', '') <> '')
-					OR ($5 = true AND COALESCE(s.git_info->>'repo_url', '') = '')
-				)
+				AND ` + repoFilterPredicate("$4::text[]", "$5") + `
 				AND s.session_type = ANY($7::text[])` + ownerClause + modelClause + `
 		)`
 
 	return trendsQuery{cteSQL: cte, args: args}
+}
+
+// repoFilterPredicate is the shared ?repo= / include-no-repo predicate over
+// sessions alias s, used by the Trends prelude and both org-analytics queries
+// (CF-506). reposParam is a text[] placeholder, includeNoRepoParam a bool
+// placeholder. An empty repo list matches every session that has a repo_url;
+// includeNoRepo additionally admits sessions without one.
+func repoFilterPredicate(reposParam, includeNoRepoParam string) string {
+	return `(
+				` + db.RepoMatchExpr("s", reposParam) + `
+				OR (COALESCE(cardinality(` + reposParam + `), 0) = 0 AND COALESCE(s.git_info->>'repo_url', '') <> '')
+				OR (` + includeNoRepoParam + ` = true AND COALESCE(s.git_info->>'repo_url', '') = '')
+			)`
 }
 
 func lowercaseAll(ss []string) []string {

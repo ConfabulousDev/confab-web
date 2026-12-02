@@ -19,12 +19,12 @@ type claudeProvider struct{}
 type claudeRollout struct {
 	main        *TranscriptFile
 	agentInfo   []AgentFileInfo
-	journalInfo []WorkflowJournalInfo
+	journalInfo []workflowJournalInfo
 	downloader  AgentDownloader
 }
 
-// WorkflowJournalInfo describes a workflow run journal file to download.
-type WorkflowJournalInfo struct {
+// workflowJournalInfo describes a workflow run journal file to download.
+type workflowJournalInfo struct {
 	RunID    string
 	FileName string
 }
@@ -41,14 +41,11 @@ func (p *claudeProvider) Parse(ctx context.Context, input ParseInput) (Rollout, 
 	if main == nil {
 		return nil, nil
 	}
-	downloader := func(ctx context.Context, fileName string) ([]byte, error) {
-		return input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, fileName)
-	}
 	return &claudeRollout{
 		main:        main,
 		agentInfo:   agentInfo,
 		journalInfo: journalInfo,
-		downloader:  downloader,
+		downloader:  input.download,
 	}, nil
 }
 
@@ -88,7 +85,7 @@ func (r *claudeRollout) buildWorkflowInputs(ctx context.Context) *WorkflowInputs
 
 func (p *claudeProvider) SearchText(ctx context.Context, rollout Rollout) string {
 	r := rollout.(*claudeRollout)
-	var umb UserMessagesBuilder
+	var umb userMessagesBuilder
 	umb.ProcessFile(r.main)
 	r.forEachAgent(ctx, umb.ProcessFile)
 	return umb.Finish()
@@ -96,7 +93,7 @@ func (p *claudeProvider) SearchText(ctx context.Context, rollout Rollout) string
 
 func (p *claudeProvider) PrepareTranscript(ctx context.Context, rollout Rollout) (string, map[int]string, error) {
 	r := rollout.(*claudeRollout)
-	tb := NewTranscriptBuilder(DefaultFormatConfig())
+	tb := NewTranscriptBuilder(defaultFormatConfig())
 	tb.ProcessFile(r.main)
 	r.forEachAgent(ctx, tb.ProcessFile)
 	transcript, idMap := tb.Finish()
@@ -127,7 +124,7 @@ func (r *claudeRollout) forEachAgent(ctx context.Context, fn func(*TranscriptFil
 	}
 }
 
-func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*TranscriptFile, []AgentFileInfo, []WorkflowJournalInfo, error) {
+func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*TranscriptFile, []AgentFileInfo, []workflowJournalInfo, error) {
 	rows, err := input.DB.QueryContext(ctx, `
 		SELECT file_name, file_type
 		FROM sync_files
@@ -140,7 +137,7 @@ func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*Tr
 
 	var mainFileName string
 	var agentInfo []AgentFileInfo
-	var journalInfo []WorkflowJournalInfo
+	var journalInfo []workflowJournalInfo
 	for rows.Next() {
 		var fileName, fileType string
 		if err := rows.Scan(&fileName, &fileType); err != nil {
@@ -156,7 +153,7 @@ func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*Tr
 			}
 		case "workflow_journal":
 			if runID := ExtractWorkflowRunID(fileName); runID != "" {
-				journalInfo = append(journalInfo, WorkflowJournalInfo{RunID: runID, FileName: fileName})
+				journalInfo = append(journalInfo, workflowJournalInfo{RunID: runID, FileName: fileName})
 			}
 		}
 	}
@@ -167,7 +164,7 @@ func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*Tr
 		return nil, nil, nil, nil
 	}
 
-	mainContent, err := input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, mainFileName)
+	mainContent, err := input.download(ctx, mainFileName)
 	if err != nil || mainContent == nil {
 		return nil, nil, nil, err
 	}

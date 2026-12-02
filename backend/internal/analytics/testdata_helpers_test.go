@@ -1,6 +1,10 @@
 package analytics
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+	"io"
+)
 
 // makeBaseFields returns the common fields needed for all message types.
 func makeBaseFields(uuid, timestamp string) map[string]any {
@@ -213,4 +217,32 @@ func makeAssistantMessageWithStopReason(uuid, timestamp, model string, inputToke
 	}
 	b, _ := json.Marshal(m)
 	return string(b)
+}
+
+// ComputeFromJSONL is a test harness: it parses main-only JSONL content and
+// runs it through ComputeStreaming.
+func ComputeFromJSONL(ctx context.Context, content []byte) (*ComputeResult, error) {
+	// Build file collection (with empty agents for now)
+	fc, err := NewFileCollection(content)
+	if err != nil {
+		return nil, err
+	}
+
+	return ComputeFromFileCollection(ctx, fc)
+}
+
+// ComputeFromFileCollection is a test harness: it runs an in-memory
+// FileCollection through ComputeStreaming, yielding its agents in order.
+func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) (*ComputeResult, error) {
+	idx := 0
+	agentProvider := func(_ context.Context) (*TranscriptFile, error) {
+		if idx >= len(fc.Agents) {
+			return nil, io.EOF
+		}
+		agent := fc.Agents[idx]
+		idx++
+		return agent, nil
+	}
+
+	return ComputeStreaming(ctx, fc.Main, agentProvider, nil)
 }

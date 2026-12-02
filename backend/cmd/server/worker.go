@@ -20,8 +20,8 @@ import (
 // WorkerConfig holds configuration for the analytics precompute worker.
 type WorkerConfig struct {
 	PollInterval           time.Duration
-	MaxSessions            int           // Maximum sessions to query per cycle (regular cards + smart recap)
-	MaxSearchIndexSessions int           // Maximum search index sessions per cycle (defaults to MaxSessions if 0)
+	MaxSessions            int           // Maximum sessions to query per cycle, per bucket (regular cards, smart recap, session title)
+	MaxSearchIndexSessions int           // Maximum search index sessions per cycle (loadWorkerConfig defaults it to 200)
 	DryRun                 bool          // If true, log what would be done without actually precomputing
 	ShareRetention         time.Duration // Expired shares older than this are physically deleted each cycle
 }
@@ -43,7 +43,6 @@ type precomputerAPI interface {
 // Worker is the background analytics precompute worker.
 type Worker struct {
 	db            *db.DB
-	store         *storage.S3Storage
 	precomputer   precomputerAPI
 	failures      precomputeFailureTracker
 	config        WorkerConfig
@@ -107,7 +106,6 @@ func runWorker() {
 	// from code.confabulous.dev (disabled on the SaaS instance, which is the source).
 	worker := &Worker{
 		db:            database,
-		store:         store,
 		precomputer:   precomputer,
 		failures:      analyticsStore,
 		config:        workerConfig,

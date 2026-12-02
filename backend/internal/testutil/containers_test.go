@@ -16,28 +16,28 @@ import (
 func TestMinioWaitStrategy_Timeout(t *testing.T) {
 	t.Parallel()
 
-	strategy := MinioWaitStrategy()
+	strategy := minioWaitStrategy()
 	httpStrategy, ok := strategy.(*wait.HTTPStrategy)
 	if !ok {
-		t.Fatalf("MinioWaitStrategy() returned %T, want *wait.HTTPStrategy", strategy)
+		t.Fatalf("minioWaitStrategy() returned %T, want *wait.HTTPStrategy", strategy)
 	}
 
 	got := httpStrategy.Timeout()
 	if got == nil {
-		t.Fatal("MinioWaitStrategy() HTTP strategy has nil timeout; expected explicit 90s")
+		t.Fatal("minioWaitStrategy() HTTP strategy has nil timeout; expected explicit 90s")
 	}
 	if want := 90 * time.Second; *got != want {
-		t.Errorf("MinioWaitStrategy() timeout = %v, want %v", *got, want)
+		t.Errorf("minioWaitStrategy() timeout = %v, want %v", *got, want)
 	}
 }
 
 func TestPostgresWaitStrategy_Timeouts(t *testing.T) {
 	t.Parallel()
 
-	strategy := PostgresWaitStrategy()
+	strategy := postgresWaitStrategy()
 	multi, ok := strategy.(*wait.MultiStrategy)
 	if !ok {
-		t.Fatalf("PostgresWaitStrategy() returned %T, want *wait.MultiStrategy", strategy)
+		t.Fatalf("postgresWaitStrategy() returned %T, want *wait.MultiStrategy", strategy)
 	}
 
 	var logTimeout, portTimeout *time.Duration
@@ -51,14 +51,14 @@ func TestPostgresWaitStrategy_Timeouts(t *testing.T) {
 	}
 
 	if logTimeout == nil {
-		t.Fatal("PostgresWaitStrategy() missing LogStrategy with explicit timeout")
+		t.Fatal("postgresWaitStrategy() missing LogStrategy with explicit timeout")
 	}
 	if want := 60 * time.Second; *logTimeout != want {
 		t.Errorf("Postgres log-wait timeout = %v, want %v", *logTimeout, want)
 	}
 
 	if portTimeout == nil {
-		t.Fatal("PostgresWaitStrategy() missing HostPortStrategy with explicit timeout")
+		t.Fatal("postgresWaitStrategy() missing HostPortStrategy with explicit timeout")
 	}
 	if want := 30 * time.Second; *portTimeout != want {
 		t.Errorf("Postgres port-wait timeout = %v, want %v", *portTimeout, want)

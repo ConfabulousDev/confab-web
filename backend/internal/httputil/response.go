@@ -1,3 +1,5 @@
+// Package httputil provides JSON response helpers shared by the HTTP handler
+// packages.
 package httputil
 
 import (

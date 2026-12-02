@@ -115,10 +115,10 @@ type CreateSystemShareResponse struct {
 func (h *Handlers) HandleListUsersAPI(w http.ResponseWriter, r *http.Request) {
 	log := logger.Ctx(r.Context())
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	userStore := &dbuser.Store{DB: h.DB}
+	userStore := &dbuser.Store{DB: h.db}
 
 	users, err := userStore.ListAllUsers(ctx)
 	if err != nil {
@@ -127,7 +127,7 @@ func (h *Handlers) HandleListUsersAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	recapStats, err := recapquota.ListUserStats(ctx, h.DB.Conn())
+	recapStats, err := recapquota.ListUserStats(ctx, h.db.Conn())
 	if err != nil {
 		log.Error("Failed to list smart recap stats", "error", err)
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to load smart recap stats")
@@ -139,7 +139,7 @@ func (h *Handlers) HandleListUsersAPI(w http.ResponseWriter, r *http.Request) {
 		recapStatsByUser[stat.UserID] = stat
 	}
 
-	recapTotals, err := recapquota.GetTotals(ctx, h.DB.Conn())
+	recapTotals, err := recapquota.GetTotals(ctx, h.db.Conn())
 	if err != nil {
 		log.Error("Failed to get smart recap totals", "error", err)
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to load smart recap totals")
@@ -164,7 +164,7 @@ func (h *Handlers) HandleListUsersAPI(w http.ResponseWriter, r *http.Request) {
 			LastLoggedIn:    formatTimePtr(user.LastLoggedIn),
 			CreatedAt:       user.CreatedAt.Format(time.RFC3339),
 			IsAdmin:         user.IsAdmin,
-			IsSuperAdmin:    IsSuperAdmin(user.Email),
+			IsSuperAdmin:    isSuperAdmin(user.Email),
 		})
 	}
 
@@ -195,7 +195,7 @@ func (h *Handlers) HandleCreateUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validation.IsAllowedEmailDomain(email, h.AllowedEmailDomains) {
+	if !validation.IsAllowedEmailDomain(email, h.allowedEmailDomains) {
 		httputil.RespondError(w, http.StatusBadRequest, "Email domain not permitted")
 		return
 	}
@@ -209,7 +209,7 @@ func (h *Handlers) HandleCreateUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	passwordHash, err := auth.HashPassword(req.Password)
@@ -219,7 +219,7 @@ func (h *Handlers) HandleCreateUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	authStore := &dbauth.Store{DB: h.DB}
+	authStore := &dbauth.Store{DB: h.db}
 	user, err := authStore.CreatePasswordUser(ctx, email, passwordHash, false)
 	if err != nil {
 		log.Error("Failed to create user", "error", err, "email", email)
@@ -231,7 +231,7 @@ func (h *Handlers) HandleCreateUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionUserCreate, map[string]any{
+	auditLog(r, h.db, ActionUserCreate, map[string]any{
 		"created_user_id":    user.ID,
 		"created_user_email": email,
 	})
@@ -261,10 +261,10 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	userStore := &dbuser.Store{DB: h.DB}
+	userStore := &dbuser.Store{DB: h.db}
 
 	var targetEmail string
 	if targetUser, err := userStore.GetUserByID(ctx, userID); err == nil {
@@ -297,7 +297,7 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, action, map[string]any{
+	auditLog(r, h.db, action, map[string]any{
 		"target_user_id":    userID,
 		"target_user_email": targetEmail,
 	})
@@ -340,10 +340,10 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	userStore := &dbuser.Store{DB: h.DB}
+	userStore := &dbuser.Store{DB: h.db}
 
 	targetUser, err := userStore.GetUserByID(ctx, userID)
 	if err != nil {
@@ -366,7 +366,7 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 	// UNLESS they are also an env super-admin (they keep panel access via the
 	// union gate). Refuse if it would leave zero admins (g0bq).
 	if !isAdmin {
-		if h.guardLastAdmin(w, r, ctx, userStore, userID, IsSuperAdmin(targetUser.Email)) {
+		if h.guardLastAdmin(w, r, ctx, userStore, userID, isSuperAdmin(targetUser.Email)) {
 			return
 		}
 	}
@@ -377,7 +377,7 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, action, map[string]any{
+	auditLog(r, h.db, action, map[string]any{
 		"target_user_id":    userID,
 		"target_user_email": targetUser.Email,
 	})
@@ -423,7 +423,7 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
-	userStore := &dbuser.Store{DB: h.DB}
+	userStore := &dbuser.Store{DB: h.db}
 
 	targetUser, err := userStore.GetUserByID(ctx, userID)
 	if err != nil {
@@ -447,7 +447,7 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Delete all S3 objects for this user (prefix: {userID}/) before DB deletion
-	if err := h.Storage.DeleteAllUserData(ctx, userID); err != nil {
+	if err := h.storage.DeleteAllUserData(ctx, userID); err != nil {
 		log.Error("Failed to delete S3 data for user", "error", err, "user_id", userID)
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to delete storage")
 		return
@@ -459,7 +459,7 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionUserDelete, map[string]any{
+	auditLog(r, h.db, ActionUserDelete, map[string]any{
 		"target_user_id":    userID,
 		"target_user_email": targetUser.Email,
 	})
@@ -471,10 +471,10 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) HandleListSystemSharesAPI(w http.ResponseWriter, r *http.Request) {
 	log := logger.Ctx(r.Context())
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	accessStore := &dbaccess.Store{DB: h.DB}
+	accessStore := &dbaccess.Store{DB: h.db}
 	shares, err := accessStore.ListSystemShares(ctx)
 	if err != nil {
 		log.Error("Failed to list system shares", "error", err)
@@ -489,7 +489,7 @@ func (h *Handlers) HandleListSystemSharesAPI(w http.ResponseWriter, r *http.Requ
 			SessionID:      share.SessionID,
 			ExternalID:     share.ExternalID,
 			Provider:       share.Provider,
-			ShareURL:       h.FrontendURL + "/sessions/" + share.SessionID,
+			ShareURL:       h.frontendURL + "/sessions/" + share.SessionID,
 			ExpiresAt:      formatTimePtr(share.ExpiresAt),
 			LastAccessedAt: formatTimePtr(share.LastAccessedAt),
 			CreatedAt:      share.CreatedAt.Format(time.RFC3339),
@@ -503,7 +503,7 @@ func (h *Handlers) HandleListSystemSharesAPI(w http.ResponseWriter, r *http.Requ
 
 // HandleCreateSystemShareAPI creates a new system-wide share
 func (h *Handlers) HandleCreateSystemShareAPI(w http.ResponseWriter, r *http.Request) {
-	if !h.SharesEnabled {
+	if !h.sharesEnabled {
 		httputil.RespondError(w, http.StatusBadRequest, "Share creation is not enabled")
 		return
 	}
@@ -521,10 +521,10 @@ func (h *Handlers) HandleCreateSystemShareAPI(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	accessStore := &dbaccess.Store{DB: h.DB}
+	accessStore := &dbaccess.Store{DB: h.db}
 	share, err := accessStore.CreateSystemShare(ctx, req.SessionID, nil)
 	if err != nil {
 		if err == db.ErrSessionNotFound {
@@ -536,7 +536,7 @@ func (h *Handlers) HandleCreateSystemShareAPI(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionSystemShareCreate, map[string]any{
+	auditLog(r, h.db, ActionSystemShareCreate, map[string]any{
 		"session_id":  req.SessionID,
 		"share_id":    share.ID,
 		"external_id": share.ExternalID,
@@ -546,7 +546,7 @@ func (h *Handlers) HandleCreateSystemShareAPI(w http.ResponseWriter, r *http.Req
 	httputil.RespondJSON(w, http.StatusOK, CreateSystemShareResponse{
 		ShareID:    share.ID,
 		ExternalID: share.ExternalID,
-		ShareURL:   h.FrontendURL + "/sessions/" + req.SessionID,
+		ShareURL:   h.frontendURL + "/sessions/" + req.SessionID,
 	})
 }
 
@@ -566,11 +566,10 @@ func formatTimePtr(t *time.Time) *string {
 // Smart Recap Prompt Settings
 // =============================================================================
 
-const (
-	settingsKeySmartRecapPrompt = "smart_recap_system_prompt"
-	settingsKeyRegenRequestedAt = "smart_recap_regen_requested_at"
-	maxPromptLength             = 50000
-)
+// maxPromptLength caps the custom smart recap instructions. The admin_settings
+// keys are analytics.SmartRecapPromptSettingKey / SmartRecapRegenRequestedAtSettingKey,
+// shared with the analytics reader.
+const maxPromptLength = 50000
 
 // SmartRecapPromptResponse is the response for GET /api/v1/admin/settings/smart-recap-prompt
 type SmartRecapPromptResponse struct {
@@ -602,10 +601,10 @@ type DeleteSmartRecapPromptResponse struct {
 
 // HandleGetSmartRecapPrompt returns the current smart recap prompt settings.
 func (h *Handlers) HandleGetSmartRecapPrompt(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	setting, err := h.settingsStore.Get(ctx, settingsKeySmartRecapPrompt)
+	setting, err := h.settingsStore.Get(ctx, analytics.SmartRecapPromptSettingKey)
 	if err != nil {
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to fetch setting")
 		return
@@ -661,21 +660,21 @@ func (h *Handlers) HandleSetSmartRecapPrompt(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	if err := h.settingsStore.Set(ctx, settingsKeySmartRecapPrompt, req.Instructions); err != nil {
+	if err := h.settingsStore.Set(ctx, analytics.SmartRecapPromptSettingKey, req.Instructions); err != nil {
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to save setting")
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionSettingUpdate, map[string]any{
-		"key":        settingsKeySmartRecapPrompt,
+	auditLog(r, h.db, ActionSettingUpdate, map[string]any{
+		"key":        analytics.SmartRecapPromptSettingKey,
 		"char_count": len(req.Instructions),
 	})
 
 	// Re-fetch to get the updated_at timestamp
-	setting, err := h.settingsStore.Get(ctx, settingsKeySmartRecapPrompt)
+	setting, err := h.settingsStore.Get(ctx, analytics.SmartRecapPromptSettingKey)
 	if err != nil || setting == nil {
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to read back setting")
 		return
@@ -690,16 +689,16 @@ func (h *Handlers) HandleSetSmartRecapPrompt(w http.ResponseWriter, r *http.Requ
 
 // HandleDeleteSmartRecapPrompt resets the prompt to the hardcoded default.
 func (h *Handlers) HandleDeleteSmartRecapPrompt(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
-	if err := h.settingsStore.Delete(ctx, settingsKeySmartRecapPrompt); err != nil {
+	if err := h.settingsStore.Delete(ctx, analytics.SmartRecapPromptSettingKey); err != nil {
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to delete setting")
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionSettingReset, map[string]any{
-		"key": settingsKeySmartRecapPrompt,
+	auditLog(r, h.db, ActionSettingReset, map[string]any{
+		"key": analytics.SmartRecapPromptSettingKey,
 	})
 
 	httputil.RespondJSON(w, http.StatusOK, DeleteSmartRecapPromptResponse{
@@ -710,7 +709,7 @@ func (h *Handlers) HandleDeleteSmartRecapPrompt(w http.ResponseWriter, r *http.R
 
 // HandleGetSmartRecapRegenerateCount returns the number of sessions with smart recap cards.
 func (h *Handlers) HandleGetSmartRecapRegenerateCount(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	count, err := h.countSmartRecapCards(ctx)
@@ -725,7 +724,7 @@ func (h *Handlers) HandleGetSmartRecapRegenerateCount(w http.ResponseWriter, r *
 // HandleRegenerateAllSmartRecaps triggers bulk regeneration of all smart recaps.
 // This writes a timestamp to admin_settings; the worker picks up stale cards.
 func (h *Handlers) HandleRegenerateAllSmartRecaps(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	count, err := h.countSmartRecapCards(ctx)
@@ -736,12 +735,12 @@ func (h *Handlers) HandleRegenerateAllSmartRecaps(w http.ResponseWriter, r *http
 
 	// Write the regeneration timestamp. The worker's staleness query treats
 	// cards with computed_at < this timestamp as stale (category 4).
-	if err := h.settingsStore.Set(ctx, settingsKeyRegenRequestedAt, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if err := h.settingsStore.Set(ctx, analytics.SmartRecapRegenRequestedAtSettingKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to trigger regeneration")
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionSmartRecapRegenerateAll, map[string]any{
+	auditLog(r, h.db, ActionSmartRecapRegenerateAll, map[string]any{
 		"sessions_queued": count,
 	})
 
@@ -751,7 +750,7 @@ func (h *Handlers) HandleRegenerateAllSmartRecaps(w http.ResponseWriter, r *http
 // countSmartRecapCards returns the number of sessions with smart recap cards.
 func (h *Handlers) countSmartRecapCards(ctx context.Context) (int, error) {
 	var count int
-	err := h.DB.Conn().QueryRowContext(ctx,
+	err := h.db.Conn().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM session_card_smart_recap`,
 	).Scan(&count)
 	return count, err

@@ -3,7 +3,6 @@ package sessions_test
 import (
 	"context"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
@@ -24,8 +23,6 @@ func TestSessionTitleRecompute_HiddenCodexSessionReappearsInList(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 

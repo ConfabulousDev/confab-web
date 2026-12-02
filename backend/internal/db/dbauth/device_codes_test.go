@@ -73,77 +73,6 @@ func TestCreateDeviceCode(t *testing.T) {
 	}
 }
 
-// TestGetDeviceCodeByUserCode tests retrieving by user code (for web verification)
-func TestGetDeviceCodeByUserCode(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbauth.Store{DB: env.DB}
-
-	deviceCode := makeDeviceCode("user_lookup_device_code")
-	userCode := "WXYZ-5678"
-	expiresAt := time.Now().UTC().Add(15 * time.Minute)
-
-	testutil.CreateTestDeviceCode(t, env, deviceCode, userCode, "Test Key", expiresAt)
-
-	dc, err := store.GetDeviceCodeByUserCode(context.Background(), userCode)
-	if err != nil {
-		t.Fatalf("GetDeviceCodeByUserCode failed: %v", err)
-	}
-
-	// Returned device_code is the stored hash (40hj).
-	if dc.DeviceCode != db.HashToken(deviceCode) {
-		t.Errorf("DeviceCode = %q, want sha256(raw) %q", dc.DeviceCode, db.HashToken(deviceCode))
-	}
-}
-
-// TestGetDeviceCodeByUserCode_Expired tests that expired codes are rejected
-func TestGetDeviceCodeByUserCode_Expired(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbauth.Store{DB: env.DB}
-
-	deviceCode := makeDeviceCode("expired_device_code")
-	userCode := "EXPR-1234"
-	expiresAt := time.Now().UTC().Add(-time.Hour) // Expired 1 hour ago
-
-	testutil.CreateTestDeviceCode(t, env, deviceCode, userCode, "Expired Key", expiresAt)
-
-	_, err := store.GetDeviceCodeByUserCode(context.Background(), userCode)
-	if err == nil {
-		t.Error("expected error for expired device code")
-	}
-	if err != db.ErrDeviceCodeNotFound {
-		t.Errorf("expected ErrDeviceCodeNotFound, got %v", err)
-	}
-}
-
-// TestGetDeviceCodeByUserCode_NotFound tests non-existent code
-func TestGetDeviceCodeByUserCode_NotFound(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbauth.Store{DB: env.DB}
-
-	_, err := store.GetDeviceCodeByUserCode(context.Background(), "NONEXIST-")
-	if err == nil {
-		t.Error("expected error for non-existent code")
-	}
-	if err != db.ErrDeviceCodeNotFound {
-		t.Errorf("expected ErrDeviceCodeNotFound, got %v", err)
-	}
-}
-
 // TestGetDeviceCodeByDeviceCode tests retrieval by device code (for CLI polling)
 func TestGetDeviceCodeByDeviceCode(t *testing.T) {
 	if testing.Short() {
@@ -380,42 +309,36 @@ func TestDeviceCodeFlow_CompleteScenario(t *testing.T) {
 		t.Error("Step 2 - should not be authorized yet")
 	}
 
-	// Step 3: User enters code on web - web looks up by user code
-	_, err = store.GetDeviceCodeByUserCode(context.Background(), userCode)
-	if err != nil {
-		t.Fatalf("Step 3 - GetDeviceCodeByUserCode failed: %v", err)
-	}
-
-	// Step 4: User authorizes
+	// Step 3: User enters code on web and authorizes
 	err = store.AuthorizeDeviceCode(context.Background(), userCode, user.ID)
 	if err != nil {
-		t.Fatalf("Step 4 - AuthorizeDeviceCode failed: %v", err)
+		t.Fatalf("Step 3 - AuthorizeDeviceCode failed: %v", err)
 	}
 
-	// Step 5: CLI polls again - should now be authorized
+	// Step 4: CLI polls again - should now be authorized
 	dc, err = store.GetDeviceCodeByDeviceCode(context.Background(), deviceCode)
 	if err != nil {
-		t.Fatalf("Step 5 - GetDeviceCodeByDeviceCode failed: %v", err)
+		t.Fatalf("Step 4 - GetDeviceCodeByDeviceCode failed: %v", err)
 	}
 	if dc.AuthorizedAt == nil {
-		t.Error("Step 5 - should be authorized now")
+		t.Error("Step 4 - should be authorized now")
 	}
 	if dc.UserID == nil || *dc.UserID != user.ID {
-		t.Errorf("Step 5 - UserID = %v, want %d", dc.UserID, user.ID)
+		t.Errorf("Step 4 - UserID = %v, want %d", dc.UserID, user.ID)
 	}
 	if dc.KeyName != keyName {
-		t.Errorf("Step 5 - KeyName = %s, want %s", dc.KeyName, keyName)
+		t.Errorf("Step 4 - KeyName = %s, want %s", dc.KeyName, keyName)
 	}
 
-	// Step 6: CLI deletes device code after exchanging for API key
+	// Step 5: CLI deletes device code after exchanging for API key
 	err = store.DeleteDeviceCode(context.Background(), deviceCode)
 	if err != nil {
-		t.Fatalf("Step 6 - DeleteDeviceCode failed: %v", err)
+		t.Fatalf("Step 5 - DeleteDeviceCode failed: %v", err)
 	}
 
 	// Verify device code is gone
 	_, err = store.GetDeviceCodeByDeviceCode(context.Background(), deviceCode)
 	if err != db.ErrDeviceCodeNotFound {
-		t.Error("Step 6 - device code should be deleted after exchange")
+		t.Error("Step 5 - device code should be deleted after exchange")
 	}
 }

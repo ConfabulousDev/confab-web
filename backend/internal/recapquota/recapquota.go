@@ -82,11 +82,11 @@ func IncrementForMonth(ctx context.Context, conn *sql.DB, userID int64, month st
 
 // GetCount returns the compute count for the current month (0 if row missing or stale).
 func GetCount(ctx context.Context, conn *sql.DB, userID int64) (int, error) {
-	return GetCountForMonth(ctx, conn, userID, CurrentMonth())
+	return getCountForMonth(ctx, conn, userID, CurrentMonth())
 }
 
-// GetCountForMonth is the same as GetCount but with an explicit month parameter (for tests).
-func GetCountForMonth(ctx context.Context, conn *sql.DB, userID int64, month string) (int, error) {
+// getCountForMonth is GetCount with an explicit month parameter.
+func getCountForMonth(ctx context.Context, conn *sql.DB, userID int64, month string) (int, error) {
 	query := `
 		SELECT compute_count FROM smart_recap_quota
 		WHERE user_id = $1 AND quota_month = $2

@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -1094,52 +1093,5 @@ func TestTruncateJSON(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("truncateJSON(%q, %d) = %q, want %q", tt.input, tt.maxLen, got, tt.want)
 		}
-	}
-}
-
-func TestFormatValidationErrors(t *testing.T) {
-	errors := []LineValidationError{
-		{
-			Line:        1,
-			MessageType: "user",
-			Errors: []ValidationError{
-				{Path: "uuid", Message: "required field missing", Expected: "string", Received: "undefined"},
-			},
-		},
-		{
-			Line:        5,
-			MessageType: "assistant",
-			Errors: []ValidationError{
-				{Path: "message.usage", Message: "required field missing"},
-			},
-		},
-	}
-
-	output := FormatValidationErrors(errors, 10)
-	if output == "" {
-		t.Error("expected non-empty output")
-	}
-	if !strings.Contains(output, "Line 1") {
-		t.Error("expected output to contain 'Line 1'")
-	}
-	if !strings.Contains(output, "Line 5") {
-		t.Error("expected output to contain 'Line 5'")
-	}
-}
-
-func TestFormatValidationErrors_Truncation(t *testing.T) {
-	// Create more errors than maxErrors
-	var errors []LineValidationError
-	for i := range 15 {
-		errors = append(errors, LineValidationError{
-			Line:        i + 1,
-			MessageType: "user",
-			Errors:      []ValidationError{{Path: "test", Message: "error"}},
-		})
-	}
-
-	output := FormatValidationErrors(errors, 5)
-	if !strings.Contains(output, "and 10 more errors") {
-		t.Errorf("expected truncation message, got: %s", output)
 	}
 }

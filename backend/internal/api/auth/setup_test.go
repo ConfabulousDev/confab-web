@@ -7,20 +7,17 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
-// All five test files (keys, device_code, github_links, shares, user)
-// previously had their own near-identical setupXxxTestServer helper. They now
-// share these thin wrappers around apitest.NewServer.
+// Thin wrappers around apitest.NewServer shared by every test file in this
+// package (csrf_guard, device_code, github_links, keys, shares, user).
 
-func setupKeysTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
+// setupTestServerWithEnv brings up the default server (apitest zero Options).
+func setupTestServerWithEnv(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
 	t.Helper()
 	return apitest.NewServer(t, env, apitest.Options{})
 }
 
-func setupDeviceCodeTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
-	t.Helper()
-	return apitest.NewServer(t, env, apitest.Options{})
-}
-
+// setupDeviceCodeTestServerWithDomains restricts the device-code email-domain
+// whitelist and leaves the OAuth client IDs empty.
 func setupDeviceCodeTestServerWithDomains(t *testing.T, env *testutil.TestEnvironment, allowedDomains []string) *testutil.TestServer {
 	t.Helper()
 	return apitest.NewServer(t, env, apitest.Options{
@@ -29,17 +26,8 @@ func setupDeviceCodeTestServerWithDomains(t *testing.T, env *testutil.TestEnviro
 	})
 }
 
-func setupGitHubLinksTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
-	t.Helper()
-	return apitest.NewServer(t, env, apitest.Options{})
-}
-
+// setupSharesTestServer enables share creation (ENABLE_SHARE_CREATION=true).
 func setupSharesTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
 	t.Helper()
 	return apitest.NewServer(t, env, apitest.Options{EnableShareCreation: true})
-}
-
-func setupUserTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
-	t.Helper()
-	return apitest.NewServer(t, env, apitest.Options{})
 }

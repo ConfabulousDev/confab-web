@@ -71,18 +71,18 @@ func TestIsSuperAdmin_CachedSet(t *testing.T) {
 	resetSuperAdminCache(t)
 	SetSuperAdmins(map[string]struct{}{"admin@example.com": {}})
 
-	if !IsSuperAdmin("admin@example.com") {
+	if !isSuperAdmin("admin@example.com") {
 		t.Error("expected cached super-admin to match")
 	}
-	if !IsSuperAdmin("  ADMIN@Example.com  ") {
+	if !isSuperAdmin("  ADMIN@Example.com  ") {
 		t.Error("expected case-insensitive + trimmed match against cache")
 	}
-	if IsSuperAdmin("user@example.com") {
+	if isSuperAdmin("user@example.com") {
 		t.Error("non-member must not match")
 	}
 
 	SetSuperAdmins(map[string]struct{}{})
-	if IsSuperAdmin("admin@example.com") {
+	if isSuperAdmin("admin@example.com") {
 		t.Error("empty cached set must return false")
 	}
 }

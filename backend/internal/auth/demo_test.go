@@ -51,13 +51,13 @@ func TestDemoSessionCookieID_EmptyEmailReturnsEmpty(t *testing.T) {
 }
 
 // =============================================================================
-// EnforceReadOnly method matrix (B1/D1 spec).
+// enforceReadOnly method matrix (B1/D1 spec).
 // =============================================================================
 
 // Mutating methods on a read-only user must return the documented
 // structured 403 body — exact shape, exact strings.
 func TestEnforceReadOnly_BlocksMutatingMethods(t *testing.T) {
-	mw := EnforceReadOnly(nil) // db arg unused once read_only is in ctx
+	mw := enforceReadOnly(nil) // db arg unused once read_only is in ctx
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handlerCalled = true })
 	wrapped := mw(next)
@@ -67,7 +67,7 @@ func TestEnforceReadOnly_BlocksMutatingMethods(t *testing.T) {
 		t.Run(m, func(t *testing.T) {
 			handlerCalled = false
 			req := httptest.NewRequest(m, "/api/v1/sessions/abc/share", nil)
-			req = req.WithContext(WithReadOnly(req.Context(), true))
+			req = req.WithContext(withReadOnly(req.Context(), true))
 			rr := httptest.NewRecorder()
 			wrapped.ServeHTTP(rr, req)
 
@@ -96,7 +96,7 @@ func TestEnforceReadOnly_BlocksMutatingMethods(t *testing.T) {
 
 // Reads must pass through unchanged.
 func TestEnforceReadOnly_AllowsReadMethods(t *testing.T) {
-	mw := EnforceReadOnly(nil)
+	mw := enforceReadOnly(nil)
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true
@@ -109,7 +109,7 @@ func TestEnforceReadOnly_AllowsReadMethods(t *testing.T) {
 		t.Run(m, func(t *testing.T) {
 			handlerCalled = false
 			req := httptest.NewRequest(m, "/api/v1/sessions", nil)
-			req = req.WithContext(WithReadOnly(req.Context(), true))
+			req = req.WithContext(withReadOnly(req.Context(), true))
 			rr := httptest.NewRecorder()
 			wrapped.ServeHTTP(rr, req)
 
@@ -126,10 +126,10 @@ func TestEnforceReadOnly_AllowsReadMethods(t *testing.T) {
 // Regression: when no read-only flag is set in context (real user OR
 // anonymous request that wasn't impersonated), middleware must NOT
 // block any method. This is the D1 safe-by-default guarantee that lets
-// us mount EnforceReadOnly at the /api/v1 root without breaking
+// us mount enforceReadOnly at the /api/v1 root without breaking
 // non-demo deployments.
 func TestEnforceReadOnly_PassThroughWhenNoReadOnlyFlag(t *testing.T) {
-	mw := EnforceReadOnly(nil)
+	mw := enforceReadOnly(nil)
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true
@@ -155,7 +155,7 @@ func TestEnforceReadOnly_PassThroughWhenNoReadOnlyFlag(t *testing.T) {
 
 // Same regression but explicit ctx with read_only=false (real user).
 func TestEnforceReadOnly_PassThroughForRealUsers(t *testing.T) {
-	mw := EnforceReadOnly(nil)
+	mw := enforceReadOnly(nil)
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true
@@ -164,12 +164,12 @@ func TestEnforceReadOnly_PassThroughForRealUsers(t *testing.T) {
 	wrapped := mw(next)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions", nil)
-	req = req.WithContext(WithReadOnly(req.Context(), false))
+	req = req.WithContext(withReadOnly(req.Context(), false))
 	rr := httptest.NewRecorder()
 	wrapped.ServeHTTP(rr, req)
 
 	if !handlerCalled {
-		t.Error("real user POST blocked by EnforceReadOnly; must pass through")
+		t.Error("real user POST blocked by enforceReadOnly; must pass through")
 	}
 	if rr.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", rr.Code)
@@ -201,15 +201,15 @@ func TestAutoImpersonateIfDemo_NilWhenDemoEmailEmpty(t *testing.T) {
 
 func TestReadOnlyContext_RoundTrip(t *testing.T) {
 	ctx := context.Background()
-	if ReadOnlyFromContext(ctx) {
-		t.Error("ReadOnlyFromContext default must be false")
+	if readOnlyFromContext(ctx) {
+		t.Error("readOnlyFromContext default must be false")
 	}
-	ctx = WithReadOnly(ctx, true)
-	if !ReadOnlyFromContext(ctx) {
-		t.Error("ReadOnlyFromContext did not preserve true value")
+	ctx = withReadOnly(ctx, true)
+	if !readOnlyFromContext(ctx) {
+		t.Error("readOnlyFromContext did not preserve true value")
 	}
-	ctx = WithReadOnly(ctx, false)
-	if ReadOnlyFromContext(ctx) {
-		t.Error("ReadOnlyFromContext did not overwrite to false")
+	ctx = withReadOnly(ctx, false)
+	if readOnlyFromContext(ctx) {
+		t.Error("readOnlyFromContext did not overwrite to false")
 	}
 }

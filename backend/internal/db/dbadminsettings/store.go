@@ -1,3 +1,5 @@
+// Package dbadminsettings provides the admin_settings key-value store for
+// admin-configurable settings (e.g. the smart recap system prompt).
 package dbadminsettings
 
 import (

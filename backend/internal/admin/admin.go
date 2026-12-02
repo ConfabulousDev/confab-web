@@ -13,7 +13,7 @@ import (
 
 // cachedSuperAdmins holds the startup-validated, normalized super-admin set.
 // When nil (not yet initialized — tests, or before SetSuperAdmins runs),
-// IsSuperAdmin falls back to a live parse of SUPER_ADMIN_EMAILS so behavior is
+// isSuperAdmin falls back to a live parse of SUPER_ADMIN_EMAILS so behavior is
 // preserved without an explicit init.
 var cachedSuperAdmins atomic.Pointer[map[string]struct{}]
 
@@ -48,7 +48,7 @@ func ParseSuperAdminEmails(raw string) (map[string]struct{}, []string) {
 }
 
 // SetSuperAdmins installs the validated super-admin set. Called once at startup
-// (cmd/server) after logging any parse warnings, so request-time IsSuperAdmin
+// (cmd/server) after logging any parse warnings, so request-time isSuperAdmin
 // reads the cached set instead of re-parsing the env on every call.
 func SetSuperAdmins(set map[string]struct{}) {
 	cachedSuperAdmins.Store(&set)
@@ -71,10 +71,10 @@ func SuperAdminEmails() []string {
 	return out
 }
 
-// IsSuperAdmin reports whether email is a configured super-admin (one half of
+// isSuperAdmin reports whether email is a configured super-admin (one half of
 // the admin union with users.is_admin). Reads the startup-validated cached set
 // when present; otherwise falls back to a live parse of SUPER_ADMIN_EMAILS.
-func IsSuperAdmin(email string) bool {
+func isSuperAdmin(email string) bool {
 	norm := validation.NormalizeEmail(email)
 	if set := cachedSuperAdmins.Load(); set != nil {
 		_, ok := (*set)[norm]
@@ -90,7 +90,7 @@ func IsSuperAdmin(email string) bool {
 // Used by Middleware, /me, and the canonical session-access admin check (xtrf).
 // A nil user is never an admin.
 func IsEffectiveAdmin(user *models.User) bool {
-	return user != nil && (IsSuperAdmin(user.Email) || user.IsAdmin)
+	return user != nil && (isSuperAdmin(user.Email) || user.IsAdmin)
 }
 
 // wouldOrphanLastAdmin is the pure decision behind the last-effective-admin

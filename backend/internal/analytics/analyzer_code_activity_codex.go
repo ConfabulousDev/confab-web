@@ -119,9 +119,11 @@ func parseApplyPatch(envelope string, langs map[string]int) (files, added, remov
 	return files, added, removed
 }
 
-// languageFromPath returns a language label from a file extension, mirroring
-// the conventions used elsewhere in analytics (e.g. analyzer_code_activity).
-// Returns "" for unrecognized extensions.
+// languageFromPath returns a language label from a file extension, shared by
+// the Codex, OpenCode, and Cursor code-activity cards. Returns "" for
+// unrecognized extensions, which are then not counted. (The Claude analyzer
+// differs: it keys language_breakdown by the raw extension and counts every
+// extension.)
 func languageFromPath(path string) string {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	switch ext {

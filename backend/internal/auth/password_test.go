@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
@@ -98,8 +100,8 @@ func TestHashPassword(t *testing.T) {
 		}
 
 		// Verify password works
-		if !auth.CheckPassword(hash, maxPassword) {
-			t.Error("CheckPassword should return true for 72-byte password")
+		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(maxPassword)); err != nil {
+			t.Errorf("72-byte password does not verify against its hash: %v", err)
 		}
 	})
 }
@@ -149,43 +151,31 @@ func TestValidatePasswordLength(t *testing.T) {
 	}
 }
 
-// TestCheckPassword tests password verification
-func TestCheckPassword(t *testing.T) {
+// TestHashPassword_RoundTrip pins that HashPassword output verifies with
+// bcrypt (the comparison dbauth.AuthenticatePassword performs) at BcryptCost,
+// and rejects any other password.
+func TestHashPassword_RoundTrip(t *testing.T) {
 	password := "correctpassword"
 	hash, err := auth.HashPassword(password)
 	if err != nil {
 		t.Fatalf("HashPassword failed: %v", err)
 	}
 
-	t.Run("returns true for correct password", func(t *testing.T) {
-		if !auth.CheckPassword(hash, password) {
-			t.Error("CheckPassword should return true for correct password")
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		t.Errorf("correct password does not verify: %v", err)
+	}
+	for _, wrong := range []string{"wrongpassword", ""} {
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(wrong)) == nil {
+			t.Errorf("password %q verified against another password's hash", wrong)
 		}
-	})
-
-	t.Run("returns false for incorrect password", func(t *testing.T) {
-		if auth.CheckPassword(hash, "wrongpassword") {
-			t.Error("CheckPassword should return false for incorrect password")
-		}
-	})
-
-	t.Run("returns false for empty password", func(t *testing.T) {
-		if auth.CheckPassword(hash, "") {
-			t.Error("CheckPassword should return false for empty password")
-		}
-	})
-
-	t.Run("returns false for invalid hash", func(t *testing.T) {
-		if auth.CheckPassword("not-a-valid-hash", password) {
-			t.Error("CheckPassword should return false for invalid hash")
-		}
-	})
-
-	t.Run("returns false for empty hash", func(t *testing.T) {
-		if auth.CheckPassword("", password) {
-			t.Error("CheckPassword should return false for empty hash")
-		}
-	})
+	}
+	cost, err := bcrypt.Cost([]byte(hash))
+	if err != nil {
+		t.Fatalf("bcrypt.Cost: %v", err)
+	}
+	if cost != auth.BcryptCost {
+		t.Errorf("hash cost = %d, want BcryptCost %d", cost, auth.BcryptCost)
+	}
 }
 
 // TestHandlePasswordLogin tests the password login handler

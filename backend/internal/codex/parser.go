@@ -893,7 +893,7 @@ func (p *parser) handleEventMsg(ts time.Time, raw json.RawMessage, lineNum int) 
 
 // eventItemCompletedPayload is the >=0.149.1 event_msg.item_completed payload.
 // It is the single decode of that envelope in this package — handleItemCompleted
-// below dispatches on the item type, and firstuser.go's EventMsgUserText reads
+// below dispatches on the item type, and firstuser.go's eventMsgUserText reads
 // the UserMessage case out of the same struct rather than declaring a second
 // copy of the shape.
 type eventItemCompletedPayload struct {
@@ -908,7 +908,7 @@ type completedItem struct {
 	// UserMessage / AgentMessage: typed text parts. Real rollouts mix non-text
 	// parts (e.g. `skill`) in here, and sibling item types capitalize the part
 	// type as "Text", so readers match case-insensitively and skip the rest.
-	// EventMsgUserText (firstuser.go) is the reader for the UserMessage case.
+	// eventMsgUserText (firstuser.go) is the reader for the UserMessage case.
 	Content []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -1007,7 +1007,7 @@ func (p *parser) handleItemCompleted(ts time.Time, raw json.RawMessage) {
 		// recording the event copy would double every message count. The one
 		// consumer that needs the event-stream user text (server-side
 		// first_user_message derivation, which runs before parsing) reads it
-		// through EventMsgUserText in firstuser.go.
+		// through UserMessageFromLine in firstuser.go.
 	}
 }
 

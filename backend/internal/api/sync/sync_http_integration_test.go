@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +22,8 @@ import (
 // HTTP Integration Tests
 //
 // These tests run against a real HTTP server with the production router.
-// They exercise the full middleware chain including:
-//   - Authentication (API key / session cookie)
-//   - Rate limiting
-//   - CORS
-//   - Request body size limits
-//   - Content-Type validation
-//
+// They exercise the full middleware chain, including authentication
+// (API key / session cookie).
 // =============================================================================
 
 // setupTestServerWithEnv brings up the standard sync test server via apitest.
@@ -46,9 +40,6 @@ func TestSyncInit_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	// Disable logging during tests
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -310,8 +301,6 @@ func TestSyncChunk_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -690,8 +679,6 @@ func TestSyncInit_MetadataNesting_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("new format: reads cwd and git_info from metadata", func(t *testing.T) {
@@ -1001,8 +988,6 @@ func TestSyncChunk_EdgeCases_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("uploads subsequent chunk successfully", func(t *testing.T) {
@@ -1294,8 +1279,6 @@ func TestSyncFileRead_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -1604,8 +1587,6 @@ func TestSyncChunk_Summary_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("summary last write wins - chunk overwrites previous summary", func(t *testing.T) {
@@ -1657,58 +1638,6 @@ func TestSyncChunk_Summary_HTTP_Integration(t *testing.T) {
 
 		if summary == nil || *summary != "Updated Summary" {
 			t.Errorf("expected summary 'Updated Summary', got %v", summary)
-		}
-	})
-
-	t.Run("summary chunk overwrites existing summary", func(t *testing.T) {
-		env.CleanDB(t)
-
-		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
-		apiKey := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "Test Key")
-		sessionID := testutil.CreateTestSession(t, env, user.ID, "summary-overwrite-test")
-
-		// Set initial summary A directly in DB
-		_, err := env.DB.Exec(env.Ctx,
-			"UPDATE sessions SET summary = $1 WHERE id = $2",
-			"Summary A", sessionID)
-		if err != nil {
-			t.Fatalf("failed to set initial summary: %v", err)
-		}
-
-		ts := setupTestServerWithEnv(t, env)
-		client := testutil.NewTestClient(t, ts).WithAPIKey(apiKey.RawToken)
-
-		// Upload chunk with summary B (via metadata)
-		chunkBody := map[string]any{
-			"session_id": sessionID,
-			"file_name":  "transcript.jsonl",
-			"file_type":  "transcript",
-			"first_line": 1,
-			"lines":      []string{`{"type":"user","message":"Hello"}`},
-			"metadata": map[string]any{
-				"summary": "Summary B",
-			},
-		}
-
-		resp, err := client.Post("/api/v1/sync/chunk", chunkBody)
-		if err != nil {
-			t.Fatalf("request failed: %v", err)
-		}
-		defer resp.Body.Close()
-
-		testutil.RequireStatus(t, resp, http.StatusOK)
-
-		// Verify summary is B (not A)
-		var summary *string
-		row := env.DB.QueryRow(env.Ctx,
-			"SELECT summary FROM sessions WHERE id = $1",
-			sessionID)
-		if err := row.Scan(&summary); err != nil {
-			t.Fatalf("failed to query session summary: %v", err)
-		}
-
-		if summary == nil || *summary != "Summary B" {
-			t.Errorf("expected summary 'Summary B', got %v", summary)
 		}
 	})
 
@@ -1824,8 +1753,6 @@ func TestSyncChunk_FirstUserMessage_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -2004,8 +1931,6 @@ func TestSyncChunk_ChunkCountTracking_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("increments chunk_count on each upload", func(t *testing.T) {
@@ -2169,8 +2094,6 @@ func TestSyncFileRead_LineOffset_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -2497,8 +2420,6 @@ func TestDeleteSession_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("deletes all chunks when session is deleted", func(t *testing.T) {
@@ -2582,8 +2503,6 @@ func TestSyncInit_RaceCondition_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -2700,8 +2619,6 @@ func TestSyncFileRead_SelfHealing_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -2879,8 +2796,6 @@ func TestSyncFileRead_LineOffset_DBShortCircuit_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("verifies last_synced_line is correctly tracked", func(t *testing.T) {
@@ -3029,8 +2944,6 @@ func TestSyncChunk_PRLinkExtraction_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -3457,7 +3370,6 @@ func TestSyncInit_Provider_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("defaults missing provider to claude-code", func(t *testing.T) {
@@ -3697,14 +3609,14 @@ func TestSyncInit_Provider_HTTP_Integration(t *testing.T) {
 }
 
 // TestSyncChunk_Provider_HTTP_Integration covers the chunk endpoint's
-// provider-awareness: codex sessions accept transcript chunks, anything else
-// is rejected, and the chunk handler must not attempt Claude-Code parsing.
+// provider-awareness: codex sessions accept transcript chunks and file_type=agent
+// subagent rollouts (CF-389), and last_message_at is populated from codex
+// transcript timestamps.
 func TestSyncChunk_Provider_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("accepts transcript chunk for codex session", func(t *testing.T) {
@@ -3937,8 +3849,6 @@ func TestSyncChunk_CodexRollout_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	const rootUUID = "11111111-1111-4111-8111-111111111111"
@@ -4169,6 +4079,40 @@ func TestSyncChunk_CodexRollout_HTTP_Integration(t *testing.T) {
 		if !strings.Contains(strings.ToLower(result["error"]), "codex") {
 			t.Errorf("expected error mentioning 'codex', got: %s", result["error"])
 		}
+	})
+
+	// The codex_rollout provider check runs after VerifySessionOwnership, so
+	// another user's claude-code session yields 403 — not the 400 that would
+	// confirm the session exists and is not a codex session.
+	t.Run("codex_rollout on another user's session returns 403, not 400", func(t *testing.T) {
+		env.CleanDB(t)
+
+		owner := testutil.CreateTestUser(t, env, "cr-own@example.com", "Owner")
+		other := testutil.CreateTestUser(t, env, "cr-oth@example.com", "Other")
+		otherKey := testutil.CreateTestAPIKeyWithToken(t, env, other.ID, "K")
+		sessionID := testutil.CreateTestSession(t, env, owner.ID, "ext-cr-own") // claude-code (default)
+
+		ts := setupTestServerWithEnv(t, env)
+		client := testutil.NewTestClient(t, ts).WithAPIKey(otherKey.RawToken)
+
+		resp, err := client.Post("/api/v1/sync/chunk", api.SyncChunkRequest{
+			SessionID: sessionID,
+			FileName:  "transcript.jsonl",
+			FileType:  "transcript",
+			FirstLine: 1,
+			Lines:     []string{`{"type":"user"}`},
+			Metadata: &api.SyncChunkMetadata{
+				CodexRollout: &api.SyncCodexRolloutMetadata{
+					ThreadUUID:  rootUUID,
+					RolloutPath: "/x.jsonl",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		defer resp.Body.Close()
+		testutil.RequireStatus(t, resp, http.StatusForbidden)
 	})
 
 	t.Run("400 on missing thread_uuid", func(t *testing.T) {
@@ -4458,45 +4402,66 @@ func TestSyncChunk_CodexRollout_HTTP_Integration(t *testing.T) {
 		}
 	})
 
-	t.Run("cross-user isolation: user B cannot read user A's row", func(t *testing.T) {
+	t.Run("cross-user isolation: same thread_uuid from user B does not touch user A's row", func(t *testing.T) {
 		env.CleanDB(t)
 
 		userA := testutil.CreateTestUser(t, env, "cr-a@example.com", "A")
 		userB := testutil.CreateTestUser(t, env, "cr-b@example.com", "B")
 		apiKeyA := testutil.CreateTestAPIKeyWithToken(t, env, userA.ID, "A-Key")
+		apiKeyB := testutil.CreateTestAPIKeyWithToken(t, env, userB.ID, "B-Key")
 		sessA := testutil.CreateTestSessionWithProvider(t, env, userA.ID, "ext-a", "codex")
+		sessB := testutil.CreateTestSessionWithProvider(t, env, userB.ID, "ext-b", "codex")
 
 		ts := setupTestServerWithEnv(t, env)
-		clientA := testutil.NewTestClient(t, ts).WithAPIKey(apiKeyA.RawToken)
 
-		resp, err := clientA.Post("/api/v1/sync/chunk", api.SyncChunkRequest{
-			SessionID: sessA,
-			FileName:  "r.jsonl",
-			FileType:  "transcript",
-			FirstLine: 1,
-			Lines:     []string{`{"x":1}`},
-			Metadata: &api.SyncChunkMetadata{
-				CodexRollout: &api.SyncCodexRolloutMetadata{
-					ThreadUUID:  rootUUID,
-					RolloutPath: "/r.jsonl",
+		// Both users upload a rollout claiming the same thread_uuid, each to
+		// their own session. Rows are keyed by (user_id, thread_uuid), so B's
+		// upsert must create B's own row rather than re-point A's.
+		for _, u := range []struct {
+			name, token, sessionID string
+		}{
+			{"A", apiKeyA.RawToken, sessA},
+			{"B", apiKeyB.RawToken, sessB},
+		} {
+			client := testutil.NewTestClient(t, ts).WithAPIKey(u.token)
+			resp, err := client.Post("/api/v1/sync/chunk", api.SyncChunkRequest{
+				SessionID: u.sessionID,
+				FileName:  "r.jsonl",
+				FileType:  "transcript",
+				FirstLine: 1,
+				Lines:     []string{`{"x":1}`},
+				Metadata: &api.SyncChunkMetadata{
+					CodexRollout: &api.SyncCodexRolloutMetadata{
+						ThreadUUID:  rootUUID,
+						RolloutPath: "/r.jsonl",
+					},
 				},
-			},
-		})
-		if err != nil {
-			t.Fatalf("A upload: %v", err)
+			})
+			if err != nil {
+				t.Fatalf("%s upload: %v", u.name, err)
+			}
+			resp.Body.Close()
+			testutil.RequireStatus(t, resp, http.StatusOK)
 		}
-		resp.Body.Close()
-		testutil.RequireStatus(t, resp, http.StatusOK)
 
-		// User B owns no rollouts.
-		var countB int
-		row := env.DB.QueryRow(env.Ctx,
-			`SELECT COUNT(*) FROM codex_rollouts WHERE user_id = $1`, userB.ID)
-		if err := row.Scan(&countB); err != nil {
-			t.Fatalf("count B: %v", err)
-		}
-		if countB != 0 {
-			t.Errorf("user B rollouts = %d, want 0", countB)
+		for _, want := range []struct {
+			name      string
+			userID    int64
+			sessionID string
+		}{
+			{"A", userA.ID, sessA},
+			{"B", userB.ID, sessB},
+		} {
+			var hosted string
+			row := env.DB.QueryRow(env.Ctx,
+				`SELECT hosted_session_id::text FROM codex_rollouts WHERE user_id = $1 AND thread_uuid = $2`,
+				want.userID, rootUUID)
+			if err := row.Scan(&hosted); err != nil {
+				t.Fatalf("user %s rollout row: %v", want.name, err)
+			}
+			if hosted != want.sessionID {
+				t.Errorf("user %s rollout hosted_session_id = %s, want %s", want.name, hosted, want.sessionID)
+			}
 		}
 	})
 
@@ -4594,7 +4559,6 @@ func TestSyncCursor_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	cursor := models.ProviderCursor
@@ -5519,8 +5483,6 @@ func TestSyncChunk_CodexFirstUserMessageDerivation_HTTP_Integration(t *testing.T
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 

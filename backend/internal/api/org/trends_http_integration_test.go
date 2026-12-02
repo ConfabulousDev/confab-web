@@ -1,12 +1,10 @@
 package org_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/api/apitest"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 	"github.com/shopspring/decimal"
@@ -33,7 +32,6 @@ func TestHandleGetTrends_ProviderParam(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	cases := []struct {
@@ -346,26 +344,19 @@ func TestHandleGetTrends_DemoViewerBareReturnsAggregate(t *testing.T) {
 	env.CleanDB(t)
 
 	const demoEmailLocal = "demo-trends@confabulous.dev"
-	const csrfSecret = "test-csrf-secret-key-32-bytes!!"
-	testutil.SetEnvForTest(t, "DEMO_IDENTITY_EMAIL", demoEmailLocal)
-	testutil.SetEnvForTest(t, "CSRF_SECRET_KEY", csrfSecret)
 
 	env.DB.ShareAllSessions = true
 	defer func() { env.DB.ShareAllSessions = false }()
-
-	// Bootstrap the demo identity (creates the read_only user + shared cookie row).
-	if err := auth.BootstrapDemoIdentity(context.Background(), env.DB, demoEmailLocal, csrfSecret); err != nil {
-		t.Fatalf("BootstrapDemoIdentity: %v", err)
-	}
 
 	alice := testutil.CreateTestUser(t, env, "alice-demo@vis.test", "Alice")
 	bob := testutil.CreateTestUser(t, env, "bob-demo@vis.test", "Bob")
 	_ = testutil.CreateTestSessionFull(t, env, alice.ID, "demo-alice", testutil.TestSessionFullOpts{Summary: "x"})
 	_ = testutil.CreateTestSessionFull(t, env, bob.ID, "demo-bob", testutil.TestSessionFullOpts{Summary: "x"})
 
-	ts := setupTestServerWithEnv(t, env)
-	// No session token → auto-impersonate via the demo cookie.
-	cookieID := auth.DemoSessionCookieID(csrfSecret, demoEmailLocal)
+	// Demo mode on; BootstrapDemo creates the read_only user + shared cookie row.
+	ts := apitest.NewServer(t, env, apitest.Options{DemoEmail: demoEmailLocal, BootstrapDemo: true})
+	// Present the shared demo cookie, as a browser that loaded the SPA would.
+	cookieID := auth.DemoSessionCookieID(apitest.DefaultCSRFSecret, demoEmailLocal)
 	client := testutil.NewTestClient(t, ts).WithSession(cookieID)
 
 	resp, err := client.Get("/api/v1/trends")

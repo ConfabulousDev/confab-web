@@ -16,8 +16,8 @@ func TestFileCollection_LineCount(t *testing.T) {
 		t.Fatalf("NewFileCollection failed: %v", err)
 	}
 
-	if fc.MainLineCount() != 3 {
-		t.Errorf("MainLineCount = %d, want 3", fc.MainLineCount())
+	if got := len(fc.Main.Lines); got != 3 {
+		t.Errorf("len(Main.Lines) = %d, want 3", got)
 	}
 }
 
@@ -556,14 +556,11 @@ func TestFileCollectionWithAgents(t *testing.T) {
 		t.Error("HasAgentFile should return false for agent2")
 	}
 
-	// Test AgentCount
-	if fc.AgentCount() != 1 {
-		t.Errorf("AgentCount = %d, want 1", fc.AgentCount())
+	if got := len(fc.Agents); got != 1 {
+		t.Fatalf("len(Agents) = %d, want 1", got)
 	}
-
-	// Test TotalLineCount
-	if fc.TotalLineCount() != 4 { // 2 main + 2 agent
-		t.Errorf("TotalLineCount = %d, want 4", fc.TotalLineCount())
+	if got := len(fc.Main.Lines) + len(fc.Agents[0].Lines); got != 4 { // 2 main + 2 agent
+		t.Errorf("total lines = %d, want 4", got)
 	}
 
 	// Test AllFiles

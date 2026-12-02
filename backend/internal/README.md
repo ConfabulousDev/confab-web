@@ -17,6 +17,7 @@ Internal packages for the Confab backend server. All packages live under
 | `db` | Database connection, shared types (`SessionListItem`, `SessionDetail`), error sentinels, helpers | Changing connection pooling, adding shared DB types |
 | `db/access` | Session access checks and share CRUD | Changing share permissions, access control rules |
 | `db/codex` | Codex rollout sidecar store (`codex_rollouts` table): `UpsertRollout`, `GetRollout`, `ListSubtree` recursive CTE. Records the parent-child thread tree without modifying `sessions` | Changing Codex parent-child thread storage, adding sidecar fields |
+| `db/cursor` | Cursor session metadata sidecar store (`cursor_session_meta` table): `UpsertModel` persists the model name the CLI sends as `metadata.model` (first non-empty wins) | Changing Cursor per-session metadata storage, adding sidecar fields |
 | `db/dbadmincardinvalidations` | Admin card invalidation audit table + smart-recap quota-bypass signal (CF-343); `session_title` target marking + provider filter (nbrd) | Changing card invalidation semantics, audit shape, title candidate predicate |
 | `db/dbadminsettings` | Admin settings key-value store (`admin_settings` table) | Adding new admin-configurable settings |
 | `db/dbauth` | OAuth accounts, password hashes, web sessions, API keys, device codes | Adding auth storage, changing token/session schema |
@@ -26,7 +27,7 @@ Internal packages for the Confab backend server. All packages live under
 | `db/session` | Session CRUD, list/paginate, sync, full-text search | Changing session queries, filters, pagination |
 | `db/user` | User CRUD, admin user listing | Changing user schema, adding user fields |
 | `email` | Email service interface + Resend implementation (share invitations) | Adding email types, changing email provider |
-| `httputil` | HTTP response helpers shared between `api` and `admin` (e.g., `RespondJSON`) | Adding new shared response/render helpers |
+| `httputil` | JSON response helpers shared by `api`, `admin`, and `auth` (`RespondJSON`, `RespondError`) | Adding new shared response/render helpers |
 | `logger` | Structured JSON logging (slog), request-scoped context logger | Changing log format, adding log fields |
 | `models` | Domain types shared across packages (`User`, `OAuthProvider`) and provider identity (`ProviderClaudeCode`, `ProviderCodex`, `LegacyAliases`, `AllowedProviders`, `NormalizeProvider`, `ExpandWithAliases` in `provider.go`) | Adding domain-wide types, adding/renaming a provider, or registering a permanent legacy alias |
 | `openai` | HTTP client for the OpenAI Responses API (smart recap vendor) | Changing OpenAI model calls, request parameters, or structured-output handling |
@@ -44,39 +45,50 @@ Arrows point from **importer** to **dependency**. Leaf packages at the bottom
 have no internal dependencies.
 
 ```
-  api          ─→ admin, auth, analytics, ratelimit, email,
+  api          ─→ admin, auth, analytics, codex, ratelimit, email,
                   storage, db/*, models, recapquota, validation,
-                  clientip, logger
+                  clientip, httputil, logger, pricingsource, updatecheck
 
   admin        ─→ analytics, auth, db, db/access, db/dbadmincardinvalidations,
                   db/dbadminsettings, db/dbauth, db/user, models, recapquota,
-                  storage, validation, logger
+                  storage, validation, clientip, httputil, logger
 
   auth         ─→ db, db/dbauth, db/user, models,
-                  clientip, logger, validation
+                  clientip, httputil, logger, validation
 
   analytics    ─→ codex, storage, anthropic, openai, db, db/dbadminsettings, recapquota
 
   ratelimit    ─→ clientip, logger
 
-  email        ─→ db, logger  (for provider normalisation + ERROR log
-                               on unknown providers in share invitations)
+  validation   ─→ models  (canonical provider list for ValidateProvider)
+
+  storage      ─→ validation  (ValidateProvider for object-key provider segments)
+
+  db, pricingsource, updatecheck ─→ logger
+
+  email        ─→ analytics, logger  (provider registry for share-invitation
+                                      wording + ERROR log on unknown providers)
 
   db/access                    ┐
   db/codex                     │
-  db/dbadmincardinvalidations  │ (also imports analytics for target
-  db/dbauth                    │  validation, and models for providers)
-  db/events                    ├─→ db (root only; sub-packages do NOT
-  db/github                    │     import each other)
+  db/cursor                    │
+  db/dbadmincardinvalidations  │
+  db/dbadminsettings           ├─→ db (sub-packages do NOT import each other)
+  db/dbauth                    │
+  db/events                    │
+  db/github                    │
   db/session                   │
   db/user                      ┘
+    also: models (access, dbadmincardinvalidations, dbauth, github,
+          session, user); logger (dbauth); analytics
+          (dbadmincardinvalidations, for target validation)
 
   Leaf packages (zero internal deps):
-    clientip, logger, validation, models, anthropic, openai,
-    recapquota, storage, codex
+    clientip, logger, models, anthropic, openai,
+    recapquota, codex
 
   Test-only:
-    testutil   ─→ db, db/migrations, storage, auth, models
+    testutil   ─→ analytics, auth, db, db/migrations, models, storage
 ```
 
 ### Import Aliases
@@ -89,7 +101,9 @@ dbaccess   "github.com/ConfabulousDev/confab-web/internal/db/access"
 dbuser     "github.com/ConfabulousDev/confab-web/internal/db/user"
 dbgithub   "github.com/ConfabulousDev/confab-web/internal/db/github"
 dbevents   "github.com/ConfabulousDev/confab-web/internal/db/events"
-// dbauth has no alias — package name is already "dbauth"
+dbcodex    "github.com/ConfabulousDev/confab-web/internal/db/codex"
+dbcursor   "github.com/ConfabulousDev/confab-web/internal/db/cursor"
+// dbauth and dbadminsettings have no alias — the package names already carry the prefix
 ```
 
 ## Data Flow
@@ -111,7 +125,7 @@ Client (browser / CLI)
 │  5. Logger (request-scoped structured logging)      │
 │  6. Redirects + Security headers                    │
 │  7. Compression (Brotli / gzip)                     │
-│  8. FlyLogger                                       │
+│  8. flyLogger                                       │
 │  9. CORS                                            │
 │  10. CSRF (session-based routes only)               │
 │  11. Auth (RequireSession / RequireAPIKey /          │
@@ -149,9 +163,9 @@ Client (browser / CLI)
 ## Layering Rules
 
 1. **`api` and `admin`** are the top-level HTTP layers. They may import any other package.
-2. **`auth`** handles authentication concerns. It imports `db`, `db/dbauth`, `db/user`, `models`, `clientip`, `logger`, `validation`.
+2. **`auth`** handles authentication concerns. It imports `db`, `db/dbauth`, `db/user`, `models`, `clientip`, `httputil`, `logger`, `validation`.
 3. **`analytics`** handles computation. It imports `storage`, `anthropic`, `openai`, `recapquota` but NOT `api` or `auth`.
-4. **`db` sub-packages** (`access`, `codex`, `dbauth`, `events`, `github`, `session`, `user`) depend only on `db` root (for the `DB` struct and shared types). They do NOT import each other.
-5. **Leaf packages** (`logger`, `clientip`, `models`, `anthropic`, `openai`, `recapquota`, `storage`) have zero internal dependencies. `validation` imports `models` for the canonical provider list. `ratelimit` has minimal deps (`clientip`, `logger`). `email` has minimal deps (`logger`, `models`) — it consults `models.NormalizeProvider` plus the canonical provider constants to keep share-invitation wording in lockstep with the rest of the codebase. None of these may import `api`, `auth`, `admin`, or `analytics`.
+4. **`db` sub-packages** (`access`, `codex`, `cursor`, `dbadminsettings`, `dbauth`, `events`, `github`, `session`, `user`) depend on `db` root (for the `DB` struct and shared types) plus leaf packages (`models`, `logger`); `dbadmincardinvalidations` also imports `analytics`. They do NOT import each other.
+5. **Leaf packages** (`logger`, `clientip`, `models`, `anthropic`, `openai`, `recapquota`) have zero internal dependencies. `storage` imports `validation`. `validation` imports `models` for the canonical provider list. `ratelimit` has minimal deps (`clientip`, `logger`); `db` (root), `pricingsource`, and `updatecheck` import only `logger`. None of these may import `api`, `auth`, `admin`, or `analytics`. `email` is the exception to that last rule: it imports `logger` and `analytics` (for `analytics.ProviderFor`, so share-invitation wording uses the same provider registry and display names as the rest of the codebase), but must not import `api`, `auth`, or `admin`.
 6. **`testutil`** is test-only infrastructure. Production code must not import it.
 7. **No circular imports.** If two packages need to share a type, put it in `db/types.go` or `models/models.go`.

@@ -11,3 +11,10 @@ func SetTitleRecomputeBeforeWriteHook(fn func(ctx context.Context, sessionID str
 	titleRecomputeBeforeWrite = fn
 	return func() { titleRecomputeBeforeWrite = prev }
 }
+
+// ExtractSearchContent exposes extractSearchContent to the external integration
+// tests (metadata + recap queried from the DB, user-message text passed in).
+var ExtractSearchContent = extractSearchContent
+
+// ActivePricingFamilies exposes activePricingFamilies to the external tests.
+var ActivePricingFamilies = activePricingFamilies

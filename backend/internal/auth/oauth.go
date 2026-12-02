@@ -32,9 +32,10 @@ const (
 	// inactive longer than this is rejected even within the 7-day absolute cap.
 	// Overridable via SESSION_IDLE_TIMEOUT (time.ParseDuration format).
 	DefaultSessionIdleTimeout = 48 * time.Hour
-	// OAuthAPITimeout is the timeout for GitHub OAuth API calls
-	// Protects against hanging indefinitely if GitHub API is slow/unresponsive
-	OAuthAPITimeout = 30 * time.Second
+	// oauthAPITimeout is the timeout for every OAuth/OIDC provider HTTP call
+	// (token exchange, user info, OIDC discovery). Protects against hanging
+	// indefinitely if a provider API is slow/unresponsive.
+	oauthAPITimeout = 30 * time.Second
 )
 
 // resolveSessionIdleTimeout reads SESSION_IDLE_TIMEOUT (time.ParseDuration
@@ -300,10 +301,39 @@ func redirectInactiveUser(w http.ResponseWriter, r *http.Request, frontendURL st
 	http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
 }
 
+// startWebSession mints a web session for userID and sets the session cookie
+// (HttpOnly, SameSite=Lax, Secure unless INSECURE_DEV_MODE, SessionDuration
+// expiry). Shared by the password login and the three OAuth callbacks. On
+// failure it writes the 500 response itself and returns false.
+func startWebSession(ctx context.Context, w http.ResponseWriter, authStore *dbauth.Store, userID int64) bool {
+	sessionID, err := generateRandomString(32)
+	if err != nil {
+		http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		return false
+	}
+
+	expiresAt := time.Now().UTC().Add(SessionDuration)
+	if err := authStore.CreateWebSession(ctx, sessionID, userID, expiresAt); err != nil {
+		http.Error(w, "Failed to save session", http.StatusInternalServerError)
+		return false
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    sessionID,
+		Path:     "/",
+		Expires:  expiresAt,
+		HttpOnly: true,
+		Secure:   cookieSecure(), // HTTPS-only (set INSECURE_DEV_MODE=true to disable for local dev)
+		SameSite: http.SameSiteLaxMode,
+	})
+	return true
+}
+
 // oauthHTTPClient returns an HTTP client with timeout for OAuth API calls
 func oauthHTTPClient() *http.Client {
 	return &http.Client{
-		Timeout: OAuthAPITimeout,
+		Timeout: oauthAPITimeout,
 	}
 }
 
@@ -430,7 +460,7 @@ type OAuthConfig struct {
 	DemoIdentityEmail string
 	CSRFSecretKey     string
 
-	oidcEndpoints *OIDCEndpoints // lazily populated, cached on success only
+	oidcEndpoints *oidcEndpoints // lazily populated, cached on success only
 	oidcMu        sync.Mutex     // protects lazy discovery
 }
 
@@ -485,13 +515,13 @@ func HandleLogout(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 type sessionAuthResult struct {
 	userID       int64
 	userEmail    string
-	userReadOnly bool // CF-483: stashed in request ctx for EnforceReadOnly
+	userReadOnly bool // CF-483: stashed in request ctx for enforceReadOnly
 }
 
-// TrySessionAuth attempts to authenticate using a session cookie.
+// trySessionAuth attempts to authenticate using a session cookie.
 // Returns the auth result if successful, nil otherwise.
 // Does not reject - callers decide whether to require auth.
-func TrySessionAuth(r *http.Request, database *db.DB) *sessionAuthResult {
+func trySessionAuth(r *http.Request, database *db.DB) *sessionAuthResult {
 	cookie, err := r.Cookie(SessionCookieName)
 	if err != nil {
 		return nil
@@ -522,19 +552,19 @@ func TrySessionAuth(r *http.Request, database *db.DB) *sessionAuthResult {
 
 // RequireSession returns an HTTP middleware that requires session cookie authentication.
 // If allowedDomains is non-empty, the user's email domain must match.
-// Use TrySessionAuth for optional authentication.
+// Use trySessionAuth for optional authentication.
 //
 // CF-483: when config.DemoIdentityEmail is set and no real session is
 // present, falls back to AutoImpersonateIfDemo so anonymous browser
-// visitors are seen as the read-only demo user. Chains EnforceReadOnly
+// visitors are seen as the read-only demo user. Chains enforceReadOnly
 // internally so mutating requests from the demo identity get the
 // documented 403. Both are inert when DemoIdentityEmail is empty.
 func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	enforceReadOnly := EnforceReadOnly(database)
+	readOnlyGate := enforceReadOnly(database)
 	return func(next http.Handler) http.Handler {
-		next = enforceReadOnly(next)
+		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authResult := TrySessionAuth(r, database)
+			authResult := trySessionAuth(r, database)
 			if authResult == nil {
 				authResult = AutoImpersonateIfDemo(w, r, database, config.DemoIdentityEmail, config.CSRFSecretKey)
 			}
@@ -560,17 +590,7 @@ func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) htt
 				return
 			}
 
-			// Set user ID on logger's response writer
-			setLogUserID(w, authResult.userID)
-
-			// Enrich request-scoped logger with user_id
-			log := logger.Ctx(r.Context()).With("user_id", authResult.userID)
-			ctx := logger.WithLogger(r.Context(), log)
-
-			// Add user ID + read-only flag (CF-483) to context
-			ctx = context.WithValue(ctx, userIDContextKey, authResult.userID)
-			ctx = WithReadOnly(ctx, authResult.userReadOnly)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			serveAuthenticated(w, r, next, authResult.userID, authResult.userReadOnly)
 		})
 	}
 }
@@ -581,22 +601,22 @@ func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) htt
 //
 // CF-483: when config.DemoIdentityEmail is set and neither real auth path
 // succeeds, falls back to auto-impersonate as the read-only demo user.
-// Chains EnforceReadOnly internally.
+// Chains enforceReadOnly internally.
 func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	enforceReadOnly := EnforceReadOnly(database)
+	readOnlyGate := enforceReadOnly(database)
 	return func(next http.Handler) http.Handler {
-		next = enforceReadOnly(next)
+		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var userID int64
 			var userEmail string
 			var userReadOnly bool
 
 			// Try session cookie first
-			if sessionAuth := TrySessionAuth(r, database); sessionAuth != nil {
+			if sessionAuth := trySessionAuth(r, database); sessionAuth != nil {
 				userID = sessionAuth.userID
 				userEmail = sessionAuth.userEmail
 				userReadOnly = sessionAuth.userReadOnly
-			} else if apiKeyAuth := TryAPIKeyAuth(r, database); apiKeyAuth != nil {
+			} else if apiKeyAuth := tryAPIKeyAuth(r, database); apiKeyAuth != nil {
 				// Fall back to API key
 				userID = apiKeyAuth.userID
 				userEmail = apiKeyAuth.userEmail
@@ -616,17 +636,7 @@ func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Hand
 				return
 			}
 
-			// Set user ID on logger's response writer
-			setLogUserID(w, userID)
-
-			// Enrich request-scoped logger with user_id
-			log := logger.Ctx(r.Context()).With("user_id", userID)
-			ctx := logger.WithLogger(r.Context(), log)
-
-			// Add user ID + read-only flag (CF-483) to context
-			ctx = context.WithValue(ctx, userIDContextKey, userID)
-			ctx = WithReadOnly(ctx, userReadOnly)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			serveAuthenticated(w, r, next, userID, userReadOnly)
 		})
 	}
 }
@@ -639,24 +649,24 @@ func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Hand
 //
 // CF-483: when config.DemoIdentityEmail is set, anonymous requests are
 // auto-impersonated as the read-only demo user (rather than continuing
-// without a user ID). Chains EnforceReadOnly internally. This is what
+// without a user ID). Chains enforceReadOnly internally. This is what
 // makes the read-only demo flow work for "canonical access" endpoints
 // like GET /sessions/{id}.
 func OptionalAuth(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	enforceReadOnly := EnforceReadOnly(database)
+	readOnlyGate := enforceReadOnly(database)
 	return func(next http.Handler) http.Handler {
-		next = enforceReadOnly(next)
+		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var userID int64
 			var userEmail string
 			var userReadOnly bool
 
 			// Try API key first, then session cookie
-			if apiKeyAuth := TryAPIKeyAuth(r, database); apiKeyAuth != nil {
+			if apiKeyAuth := tryAPIKeyAuth(r, database); apiKeyAuth != nil {
 				userID = apiKeyAuth.userID
 				userEmail = apiKeyAuth.userEmail
 				userReadOnly = apiKeyAuth.userReadOnly
-			} else if sessionAuth := TrySessionAuth(r, database); sessionAuth != nil {
+			} else if sessionAuth := trySessionAuth(r, database); sessionAuth != nil {
 				userID = sessionAuth.userID
 				userEmail = sessionAuth.userEmail
 				userReadOnly = sessionAuth.userReadOnly
@@ -681,12 +691,7 @@ func OptionalAuth(database *db.DB, config *OAuthConfig) func(http.Handler) http.
 				return
 			}
 
-			setLogUserID(w, userID)
-			log := logger.Ctx(r.Context()).With("user_id", userID)
-			ctx := logger.WithLogger(r.Context(), log)
-			ctx = context.WithValue(ctx, userIDContextKey, userID)
-			ctx = WithReadOnly(ctx, userReadOnly)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			serveAuthenticated(w, r, next, userID, userReadOnly)
 		})
 	}
 }
@@ -694,7 +699,7 @@ func OptionalAuth(database *db.DB, config *OAuthConfig) func(http.Handler) http.
 // getOIDCEndpoints lazily discovers OIDC endpoints on first call.
 // Thread-safe via mutex. Only caches on success — retries on failure
 // so a temporary IdP outage doesn't permanently break OIDC.
-func (c *OAuthConfig) getOIDCEndpoints() (*OIDCEndpoints, error) {
+func (c *OAuthConfig) getOIDCEndpoints() (*oidcEndpoints, error) {
 	c.oidcMu.Lock()
 	defer c.oidcMu.Unlock()
 
@@ -702,7 +707,7 @@ func (c *OAuthConfig) getOIDCEndpoints() (*OIDCEndpoints, error) {
 		return c.oidcEndpoints, nil
 	}
 
-	endpoints, err := DiscoverOIDC(c.OIDCIssuerURL)
+	endpoints, err := discoverOIDC(c.OIDCIssuerURL)
 	if err != nil {
 		return nil, err
 	}
@@ -738,7 +743,7 @@ func redirectCLIToLogin(w http.ResponseWriter, r *http.Request) {
 // HandleCLIAuthorize handles CLI API key generation flow.
 //
 // The route has no credential middleware (it bootstraps a credential), so it
-// rechecks account eligibility itself before minting (dxys): TrySessionAuth
+// rechecks account eligibility itself before minting (dxys): trySessionAuth
 // treats an inactive account as logged out, read-only identities are denied,
 // and the email domain must pass allowedDomains (empty = no restriction).
 func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFunc {
@@ -754,7 +759,7 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 		// User must be logged in via web. A missing, expired, idle or inactive
 		// session all send the user to the login selector, then back here; a
 		// stale cookie is cleared first.
-		session := TrySessionAuth(r, database)
+		session := trySessionAuth(r, database)
 		if session == nil {
 			if _, err := r.Cookie(SessionCookieName); err == nil {
 				clearCookie(w, SessionCookieName)
@@ -871,11 +876,8 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 	}
 }
 
-// ============================================================================
-// Device Code Flow (for CLI authentication without browser on same machine)
-// ============================================================================
-
-// isLocalhostURL checks if URL is localhost
+// isLocalhostURL reports whether urlStr is a safe HandleCLIAuthorize callback:
+// http scheme, host localhost or 127.0.0.1, no userinfo, valid port if any.
 // Properly validates URL to prevent open redirect attacks
 func isLocalhostURL(urlStr string) bool {
 	if urlStr == "" {

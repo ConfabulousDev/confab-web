@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/anthropic"
+	"github.com/ConfabulousDev/confab-web/internal/db/dbadminsettings"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/recapquota"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -144,12 +147,13 @@ func setupGeneratorTestWithLLM(t *testing.T, email, externalID, provider string,
 // generateWithDefaults runs Generate with a standard single-line FileCollection and default settings.
 func (f *generatorTestFixture) generateWithDefaults(t *testing.T) *analytics.GenerateResult {
 	t.Helper()
-	fc := makeTestFileCollection(t)
+	transcript, idMap := analytics.PrepareTranscript(makeTestFileCollection(t))
 	input := analytics.GenerateInput{
-		SessionID:      f.sessionID,
-		UserID:         f.user.ID,
-		LineCount:      1,
-		FileCollection: fc,
+		SessionID:  f.sessionID,
+		UserID:     f.user.ID,
+		LineCount:  1,
+		Transcript: transcript,
+		IDMap:      idMap,
 	}
 	return f.generator.Generate(context.Background(), input, 60, false)
 }
@@ -333,5 +337,150 @@ func TestSmartRecapGenerator_ReturnsSuggestedTitle(t *testing.T) {
 	// The mock response includes "suggested_session_title": "Test Session"
 	if result.SuggestedTitle != "Test Session" {
 		t.Errorf("SuggestedTitle = %q, want %q", result.SuggestedTitle, "Test Session")
+	}
+}
+
+// TestSmartRecapGenerator_ResolvesSystemPromptFromAdminSettings pins the three
+// admin_settings states of the customizable instructions section, as resolved
+// at generation time: unset → the default instructions, a custom value → that
+// value in place of the default, and "" → no instructions section at all. The
+// fixed sections are sent in every case.
+func TestSmartRecapGenerator_ResolvesSystemPromptFromAdminSettings(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	const custom = "CUSTOM-RECAP-INSTRUCTIONS-7b"
+	defaultInstructions := analytics.DefaultSmartRecapInstructions()
+	inputFormat, outputSchema, example := analytics.SmartRecapFixedSections()
+
+	tests := []struct {
+		name        string
+		setting     *string // nil = leave the key unset
+		wantPresent []string
+		wantAbsent  []string
+	}{
+		{name: "unset uses default", setting: nil, wantPresent: []string{defaultInstructions}, wantAbsent: []string{custom}},
+		{name: "custom replaces default", setting: new(custom), wantPresent: []string{custom}, wantAbsent: []string{defaultInstructions}},
+		{name: "empty omits instructions", setting: new(""), wantAbsent: []string{defaultInstructions, custom}},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var (
+				mu     sync.Mutex
+				system string
+			)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req anthropic.MessagesRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Errorf("decode request: %v", err)
+				}
+				mu.Lock()
+				system = req.System
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(mockAnthropicResponse()); err != nil {
+					t.Errorf("encode response: %v", err)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			f := setupGeneratorTestWithLLM(t, "prompt"+string(rune('a'+i))+"@test.com", "test-session-prompt", analytics.LLMProviderAnthropic, server)
+			// CleanDB does not truncate admin_settings, so clear the key on
+			// both sides of the subtest.
+			settings := &dbadminsettings.Store{DB: f.env.DB}
+			resetSetting := func() {
+				if err := settings.Delete(context.Background(), "smart_recap_system_prompt"); err != nil {
+					t.Fatalf("delete admin setting: %v", err)
+				}
+			}
+			resetSetting()
+			t.Cleanup(resetSetting)
+			if tt.setting != nil {
+				if err := settings.Set(context.Background(), "smart_recap_system_prompt", *tt.setting); err != nil {
+					t.Fatalf("set admin setting: %v", err)
+				}
+			}
+
+			f.requireSuccessfulGeneration(t, f.generateWithDefaults(t))
+
+			mu.Lock()
+			got := system
+			mu.Unlock()
+			for _, fixed := range []string{inputFormat, outputSchema, example} {
+				if !strings.Contains(got, fixed) {
+					t.Errorf("system prompt is missing a fixed section: %.40q...", fixed)
+				}
+			}
+			for _, want := range tt.wantPresent {
+				if !strings.Contains(got, want) {
+					t.Errorf("system prompt is missing %.40q...", want)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(got, absent) {
+					t.Errorf("system prompt unexpectedly contains %.40q...", absent)
+				}
+			}
+		})
+	}
+}
+
+// TestSmartRecapGenerator_MessageIDResolutionAndClearing: Generate resolves the
+// LLM's integer message_id through the transcript's id map, while
+// GenerateWithMessageIDClearing (providers without stable anchors) persists
+// every annotated item with an empty message_id but keeps its text.
+func TestSmartRecapGenerator_MessageIDResolutionAndClearing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := mockAnthropicResponse()
+		resp.Content[0].Text = `{"suggested_session_title": "T", "recap": "Test recap content.", "went_well": [{"text": "anchored", "message_id": 1}], "went_bad": [{"text": "unmapped", "message_id": 9}], "human_suggestions": [], "environment_suggestions": [], "default_context_suggestions": []}`
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(resp); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	for _, tc := range []struct {
+		name     string
+		clear    bool
+		wantWell string
+	}{
+		{name: "resolved", clear: false, wantWell: "uuid-1"},
+		{name: "cleared", clear: true, wantWell: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupGeneratorTestWithLLM(t, "msgid-"+tc.name+"@test.com", "test-session-msgid", analytics.LLMProviderAnthropic, server)
+			input := analytics.GenerateInput{
+				SessionID:  f.sessionID,
+				UserID:     f.user.ID,
+				LineCount:  1,
+				Transcript: `<transcript><user id="1">hi</user></transcript>`,
+				IDMap:      map[int]string{1: "uuid-1"},
+			}
+			var result *analytics.GenerateResult
+			if tc.clear {
+				result = f.generator.GenerateWithMessageIDClearing(context.Background(), input, 60, false)
+			} else {
+				result = f.generator.Generate(context.Background(), input, 60, false)
+			}
+			f.requireSuccessfulGeneration(t, result)
+
+			card, err := f.store.GetSmartRecapCard(context.Background(), f.sessionID)
+			if err != nil {
+				t.Fatalf("GetSmartRecapCard: %v", err)
+			}
+			if len(card.WentWell) != 1 || card.WentWell[0].Text != "anchored" || card.WentWell[0].MessageID != tc.wantWell {
+				t.Errorf("went_well = %+v, want [{anchored %q}]", card.WentWell, tc.wantWell)
+			}
+			// An id the transcript never emitted is dropped either way.
+			if len(card.WentBad) != 1 || card.WentBad[0].Text != "unmapped" || card.WentBad[0].MessageID != "" {
+				t.Errorf("went_bad = %+v, want [{unmapped \"\"}]", card.WentBad)
+			}
+		})
 	}
 }

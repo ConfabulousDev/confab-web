@@ -55,7 +55,7 @@ func main() {
 
 	// Validate SUPER_ADMIN_EMAILS once at startup and cache the normalized set so
 	// a typo is surfaced loudly (a malformed entry silently fails to match
-	// otherwise) and IsSuperAdmin avoids re-parsing on every request (g0bq).
+	// otherwise) and the admin check avoids re-parsing on every request (g0bq).
 	superAdmins, superAdminWarnings := admin.ParseSuperAdminEmails(os.Getenv("SUPER_ADMIN_EMAILS"))
 	for _, w := range superAdminWarnings {
 		logger.Warn(w)
@@ -207,7 +207,7 @@ func loadConfig() Config {
 	}
 
 	// Authentication configuration
-	// At least one auth method must be enabled: password, GitHub OAuth, or Google OAuth
+	// At least one auth method must be enabled: password, GitHub OAuth, Google OAuth, or OIDC
 	var oauthConfig auth.OAuthConfig
 
 	// Password authentication (optional)
