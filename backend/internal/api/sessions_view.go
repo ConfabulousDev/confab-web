@@ -137,6 +137,10 @@ func HandleListSessions(database *db.DB) http.HandlerFunc {
 
 		// Get cursor-paginated sessions with filter options
 		result, err := sessionStore.ListUserSessionsPaginated(ctx, userID, params)
+		if errors.Is(err, dbsession.ErrInvalidCursor) {
+			respondError(w, http.StatusBadRequest, "Invalid cursor")
+			return
+		}
 		if err != nil {
 			log.Error("Failed to list sessions", "error", err)
 			respondError(w, http.StatusInternalServerError, "Failed to list sessions")

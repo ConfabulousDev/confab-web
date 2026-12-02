@@ -1,12 +1,18 @@
 package auth_test
 
 import (
-	"github.com/ConfabulousDev/confab-web/internal/api"
+	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
+	"github.com/ConfabulousDev/confab-web/internal/api"
+	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -428,5 +434,59 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 		// filippo.io/csrf uses Fetch metadata headers for CSRF validation,
 		// so browser-like requests pass CSRF and fail at auth middleware
 		testutil.RequireStatus(t, resp, http.StatusUnauthorized)
+	})
+}
+
+// TestDeleteAPIKey_NotFound404_DBError500: only a missing key is a 404; any
+// other store failure is a 500 so real database errors aren't hidden.
+func TestDeleteAPIKey_NotFound404_DBError500(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping HTTP integration test in short mode")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	user := testutil.CreateTestUser(t, env, "keys-500@example.com", "Keys User")
+	keyID := testutil.CreateTestAPIKey(t, env, user.ID, "hash-500", "Key")
+
+	deleteKey := func(ctx context.Context, id int64) *httptest.ResponseRecorder {
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("id", strconv.FormatInt(id, 10))
+		ctx = auth.SetUserIDForTest(context.WithValue(ctx, chi.RouteCtxKey, rctx), user.ID)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/keys/"+strconv.FormatInt(id, 10), nil).WithContext(ctx)
+		rr := httptest.NewRecorder()
+		api.HandleDeleteAPIKey(env.DB)(rr, req)
+		return rr
+	}
+	errorOf := func(rr *httptest.ResponseRecorder) string {
+		var body struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(rr.Body.Bytes(), &body)
+		return body.Error
+	}
+
+	t.Run("unknown key → 404", func(t *testing.T) {
+		rr := deleteKey(context.Background(), keyID+1000)
+		if rr.Code != http.StatusNotFound || errorOf(rr) != "API key not found" {
+			t.Fatalf("must return 404 \"API key not found\" for a missing key, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("database error → 500", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		rr := deleteKey(ctx, keyID)
+		if rr.Code != http.StatusInternalServerError || errorOf(rr) != "Failed to delete API key" {
+			t.Fatalf("must return 500 \"Failed to delete API key\" on a database error, got %d: %s", rr.Code, rr.Body.String())
+		}
+
+		var count int
+		if err := env.DB.QueryRow(env.Ctx, "SELECT COUNT(*) FROM api_keys WHERE id = $1", keyID).Scan(&count); err != nil {
+			t.Fatalf("failed to query api_keys: %v", err)
+		}
+		if count != 1 {
+			t.Error("key must survive a failed delete")
+		}
 	})
 }

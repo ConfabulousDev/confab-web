@@ -164,8 +164,12 @@ func HandleDeleteAPIKey(database *db.DB) http.HandlerFunc {
 
 		// Delete key
 		if err := authStore.DeleteAPIKey(ctx, userID, keyID); err != nil {
+			if errors.Is(err, db.ErrAPIKeyNotFound) {
+				respondError(w, http.StatusNotFound, "API key not found")
+				return
+			}
 			log.Error("Failed to delete API key", "error", err, "key_id", keyID)
-			respondError(w, http.StatusNotFound, "API key not found")
+			respondError(w, http.StatusInternalServerError, "Failed to delete API key")
 			return
 		}
 
