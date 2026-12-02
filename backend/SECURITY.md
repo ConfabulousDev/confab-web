@@ -266,7 +266,7 @@ All state-changing endpoints behind `csrfMiddleware`:
 
 **Cross-origin guard on browser auth routes (56mw):**
 
-`GET /auth/cli/authorize` (mints an API key) and `POST /auth/device/verify` (binds a device code from a session cookie) are session-cookie-authenticated and state-changing, but they are registered *outside* the `csrfMiddleware` group (they are top-level browser navigations / device-page form posts, not `/api/v1` SPA calls). Because `filippo.io/csrf` — like the Fetch-Metadata standard — treats `GET`/`HEAD`/`OPTIONS` as always-safe, it would not protect the state-changing GET even if those routes were moved under it. Both routes are therefore wrapped in `crossOriginGuard` (`internal/api/fetch_metadata.go`), which applies the same `Sec-Fetch-Site`/`Origin` check to **all** methods, reusing the same `trustedOrigins` allowlist, and fails closed when neither header is present. Same-origin requests and top-level navigations (`Sec-Fetch-Site: same-origin` / `none`) pass; `cross-site` / `same-site` are rejected with 403.
+`GET /auth/cli/authorize` (mints an API key) and `POST /auth/device/verify` (binds a device code from a session cookie) are session-cookie-authenticated and state-changing, but they are registered *outside* the `csrfMiddleware` group (they are top-level browser navigations / device-page form posts, not `/api/v1` SPA calls). Because `filippo.io/csrf` — like the Fetch-Metadata standard — treats `GET`/`HEAD`/`OPTIONS` as always-safe, it would not protect the state-changing GET even if those routes were moved under it. Both routes are therefore wrapped in `crossOriginGuard` (`internal/api/fetch_metadata.go`), which applies the same `Sec-Fetch-Site`/`Origin` check to **all** methods, reusing the same `ALLOWED_ORIGINS` allowlist, and fails closed when neither header is present. Same-origin requests and top-level navigations (`Sec-Fetch-Site: same-origin` / `none`) pass; `cross-site` / `same-site` are rejected with 403.
 
 **Attack Prevented:**
 
@@ -282,7 +282,7 @@ All state-changing endpoints behind `csrfMiddleware`:
 **Settings:**
 - `Secure: true` - HTTPS only (except `INSECURE_DEV_MODE=true`)
 - `SameSite: Lax` - Compatible with OAuth redirects
-- `TrustedOrigins: <from ALLOWED_ORIGINS>` - Match CORS
+- `TrustedOrigins: <from ALLOWED_ORIGINS>` - Match CORS. `parseAllowedOrigins` (`internal/api/server.go`) normalizes each entry once to a full serialized origin (`scheme://host[:port]`: lower-cased, path dropped, default `:443`/`:80` port dropped) and skips entries without a scheme or host. That one list feeds CORS, `csrf.TrustedOrigins` and `crossOriginGuard`, so a trusted origin matches the browser's `Origin` header verbatim and an `http://` entry stays `http://` (the gorilla shim would turn a schemeless entry into `https://`) (h25b).
 
 ---
 
