@@ -92,9 +92,10 @@ primary_region = 'sjc'
   cpus = 1
   processes = ['app']
 
-# Worker VM - always running singleton for background precompute
+# Worker VM - always running singleton for background precompute.
+# 256mb: peak RSS observed ~100MB across precompute cycles (2026-12-02).
 [[vm]]
-  memory = '512mb'
+  memory = '256mb'
   cpu_kind = 'shared'
   cpus = 1
   processes = ['worker']
