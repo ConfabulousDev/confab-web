@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"github.com/ConfabulousDev/confab-web/internal/codex"
+	"github.com/ConfabulousDev/confab-web/internal/validation"
 )
 
 // codexToolArgPreviewBytes caps how many bytes of a Codex tool-call argument
@@ -32,10 +33,7 @@ func ExtractCodexUserMessagesText(rollouts []*codex.ParsedRollout) string {
 				}
 			}
 			for _, tc := range turn.ToolCalls {
-				args := tc.Arguments
-				if len(args) > codexToolArgPreviewBytes {
-					args = args[:codexToolArgPreviewBytes]
-				}
+				args := validation.TruncateToByteLimit(tc.Arguments, codexToolArgPreviewBytes)
 				b.Add(tc.Name + " " + args)
 			}
 			// <=0.130.0 rollouts reach edited paths through the apply_patch

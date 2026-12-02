@@ -20,9 +20,13 @@ func TestSearchTextBuilder(t *testing.T) {
 		{name: "writes after full are dropped", maxBytes: 6, adds: []string{"ab", "cdefg", "h"}, want: "ab\ncde"},
 		{name: "first chunk over cap is truncated without separator", maxBytes: 3, adds: []string{"abcdef"}, want: "abc"},
 		{name: "first chunk exactly at cap", maxBytes: 3, adds: []string{"abc"}, want: "abc"},
-		// used=2, 2+1+2 > 3, remaining = 1: no separator (it needs remaining
-		// > 1), and one byte of text fits.
-		{name: "one byte left drops separator and keeps one byte", maxBytes: 3, adds: []string{"ab", "cd"}, want: "abc"},
+		// used=2, 2+1+2 > 3, remaining = 1: only the separator would fit, so
+		// nothing is written and the next text is never glued onto "ab".
+		{name: "one byte left writes nothing rather than gluing", maxBytes: 3, adds: []string{"ab", "cd"}, want: "ab"},
+		{name: "one byte left before a one-byte text writes nothing", maxBytes: 3, adds: []string{"ab", "c"}, want: "ab"},
+		// used=1, remaining = 2: the separator plus one byte of text.
+		{name: "two bytes left writes separator and one byte", maxBytes: 3, adds: []string{"a", "bcd"}, want: "a\nb"},
+		{name: "first chunk one byte over cap", maxBytes: 3, adds: []string{"abcd"}, want: "abc"},
 		// used=3 == cap: remaining 0, nothing more is written.
 		{name: "full after exact fill", maxBytes: 3, adds: []string{"abc", "d"}, want: "abc"},
 		// "é" is 2 bytes: cutting at byte 3 would split it, so the cut backs

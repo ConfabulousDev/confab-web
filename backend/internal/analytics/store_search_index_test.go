@@ -75,6 +75,44 @@ func TestUpsertSearchIndex_InsertAndGet(t *testing.T) {
 	}
 }
 
+// TestUpsertSearchIndex_AcceptsTextThatWasNULBearing: Postgres text rejects
+// NUL and invalid UTF-8 (SQLSTATE 22021). Text built by ExtractSearchContent
+// must be sanitized so the write succeeds and the rest stays searchable.
+func TestUpsertSearchIndex_AcceptsTextThatWasNULBearing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "searchidx-nul@test.com", "SearchIdx NUL")
+	sessionID := testutil.CreateTestSession(t, env, user.ID, "test-search-idx-nul")
+	ctx := context.Background()
+
+	content, err := analytics.ExtractSearchContent(ctx, env.DB.Conn(), sessionID, "binary\x00output zebrafish \xff tail")
+	if err != nil {
+		t.Fatalf("ExtractSearchContent: %v", err)
+	}
+
+	store := analytics.NewStore(env.DB.Conn())
+	record := &analytics.SearchIndexRecord{SessionID: sessionID, Version: analytics.SearchIndexVersion, IndexedUpToLine: 1}
+	if err := store.UpsertSearchIndex(ctx, record, content); err != nil {
+		t.Fatalf("UpsertSearchIndex must accept sanitized text, got: %v", err)
+	}
+
+	var matches bool
+	err = env.DB.QueryRow(env.Ctx,
+		`SELECT search_vector @@ plainto_tsquery('english', 'zebrafish') FROM session_search_index WHERE session_id = $1`,
+		sessionID).Scan(&matches)
+	if err != nil {
+		t.Fatalf("query search vector: %v", err)
+	}
+	if !matches {
+		t.Error("text around the stripped bytes must stay searchable")
+	}
+}
+
 func TestUpsertSearchIndex_Upsert(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")

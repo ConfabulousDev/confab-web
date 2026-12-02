@@ -2678,6 +2678,32 @@ func TestFindStaleSearchIndexSessions_VersionMismatch_Found(t *testing.T) {
 // ExtractSearchContent Integration Tests
 // =============================================================================
 
+func TestExtractSearchContent_SanitizesNULAndInvalidUTF8(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "extractsanitize@test.com", "ExtractSanitize User")
+	sessionID := testutil.CreateTestSession(t, env, user.ID, "extractsanitize-external-id")
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE sessions SET summary = $2 WHERE id = $1`, sessionID, "Clean summary"); err != nil {
+		t.Fatalf("failed to update session metadata: %v", err)
+	}
+
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "a\x00b\xffc")
+	if err != nil {
+		t.Fatalf("ExtractSearchContent failed: %v", err)
+	}
+	if content.UserMessagesText != "ab\uFFFDc" {
+		t.Errorf("UserMessagesText = %q, want NUL stripped and the invalid byte replaced", content.UserMessagesText)
+	}
+	if content.MetadataText != "Clean summary" {
+		t.Errorf("MetadataText = %q, want valid metadata unchanged", content.MetadataText)
+	}
+}
+
 func TestExtractSearchContent_MetadataAndRecap(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")

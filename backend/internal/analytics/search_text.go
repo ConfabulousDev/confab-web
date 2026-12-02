@@ -2,7 +2,8 @@ package analytics
 
 import (
 	"strings"
-	"unicode/utf8"
+
+	"github.com/ConfabulousDev/confab-web/internal/validation"
 )
 
 // searchTextBuilder accumulates newline-separated strings up to maxBytes
@@ -22,8 +23,10 @@ func newSearchTextBuilder(maxBytes int) *searchTextBuilder {
 }
 
 // Add appends text after a single '\n' separator (skipped before the first
-// chunk). If the addition would exceed the cap, it truncates the tail on a
-// UTF-8 rune boundary and marks the builder full.
+// chunk). If the addition would exceed the cap, it writes the separator and a
+// prefix of text cut on a UTF-8 rune boundary, then marks the builder full.
+// When only the separator would fit, nothing is written: text is never glued
+// onto the previous chunk, so the result may end up to 1 byte under the cap.
 func (s *searchTextBuilder) Add(text string) {
 	if s.full || text == "" {
 		return
@@ -32,22 +35,16 @@ func (s *searchTextBuilder) Add(text string) {
 	if s.b.Len() > 0 {
 		sep = 1
 	}
-	if s.used+sep+len(text) > s.maxBytes {
-		remaining := s.maxBytes - s.used
-		if remaining > 1 && s.b.Len() > 0 {
-			s.b.WriteByte('\n')
-			remaining--
-		}
-		if remaining > 0 && remaining < len(text) {
-			for remaining > 0 && !utf8.RuneStart(text[remaining]) {
-				remaining--
-			}
-			s.b.WriteString(text[:remaining])
-		} else if remaining > 0 {
-			s.b.WriteString(text)
-		}
+	if room := s.maxBytes - s.used - sep; len(text) > room {
 		s.full = true
-		return
+		// TruncateToByteLimit treats a limit <= 0 as "no limit".
+		if room <= 0 {
+			return
+		}
+		text = validation.TruncateToByteLimit(text, room)
+		if text == "" {
+			return
+		}
 	}
 	if sep > 0 {
 		s.b.WriteByte('\n')

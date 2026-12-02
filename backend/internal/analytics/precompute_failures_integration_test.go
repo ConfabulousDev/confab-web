@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/db/migrations"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
@@ -493,4 +494,52 @@ func TestPrecomputeFailures_DeletedSessionCascades(t *testing.T) {
 	if row := readFailureRow(t, env, sessionID, analytics.BucketRegularCards); row.exists {
 		t.Error("deleting a session must cascade to its failure rows")
 	}
+}
+
+// runMigrationFile executes one embedded migration file against the test DB.
+func runMigrationFile(t *testing.T, env *testutil.TestEnvironment, name string) {
+	t.Helper()
+	sqlText, err := migrations.FS.ReadFile(name)
+	if err != nil {
+		t.Fatalf("read migration %s: %v", name, err)
+	}
+	if _, err := env.DB.Exec(env.Ctx, string(sqlText)); err != nil {
+		t.Fatalf("apply migration %s: %v", name, err)
+	}
+}
+
+// TestMigration000060_ReleasesSearchIndexQuarantine: 0tx3 released every
+// search_index failure row (the cap panic and 22021 quarantines) so those
+// sessions retry once; other buckets are untouched.
+func TestMigration000060_ReleasesSearchIndexQuarantine(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	user := testutil.CreateTestUser(t, env, "m60@test.com", "M60")
+	quarantined := newStaleSession(t, env, user.ID, "m60-quarantined")
+	failing := newStaleSession(t, env, user.ID, "m60-failing")
+
+	store := analytics.NewStore(env.DB.Conn())
+	failAttempts(t, store, quarantined, analytics.BucketSearchIndex, analytics.QuarantineAfterAttempts)
+	failAttempts(t, store, failing, analytics.BucketSearchIndex, 2)
+	failAttempts(t, store, quarantined, analytics.BucketRegularCards, analytics.QuarantineAfterAttempts)
+	failAttempts(t, store, failing, analytics.BucketSmartRecap, 1)
+
+	runMigrationFile(t, env, "000060_release_search_index_quarantine.up.sql")
+
+	for _, id := range []string{quarantined, failing} {
+		if readFailureRow(t, env, id, analytics.BucketSearchIndex).exists {
+			t.Errorf("session %s: search_index failure row must be deleted by 000060", id)
+		}
+	}
+	if row := readFailureRow(t, env, quarantined, analytics.BucketRegularCards); !row.exists || !row.quarantined {
+		t.Error("regular_cards quarantine must survive 000060")
+	}
+	if !readFailureRow(t, env, failing, analytics.BucketSmartRecap).exists {
+		t.Error("smart_recap failure row must survive 000060")
+	}
+
+	runMigrationFile(t, env, "000060_release_search_index_quarantine.down.sql")
 }
