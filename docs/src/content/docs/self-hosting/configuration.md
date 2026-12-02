@@ -15,7 +15,7 @@ See [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/m
 |----------|---------|----------|-------------|
 | `PORT` | `8080` | No | HTTP server port |
 | `BACKEND_URL` | `http://localhost:8080` | No | Public URL of the backend; used for CLI device-code authorization flow |
-| `FRONTEND_URL` | `http://localhost:5173` | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL |
+| `FRONTEND_URL` | `http://localhost:5173` | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL. A trailing slash is ignored |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Yes | Comma-separated list of allowed CORS origins |
 | `STATIC_FILES_DIR` | `/app/static` | No | Directory for serving the built frontend |
 | `CSRF_SECRET_KEY` | *(none)* | Yes | CSRF protection secret; must be at least 32 characters |
@@ -95,7 +95,7 @@ Works with Okta, Auth0, Azure AD, Keycloak, etc. All four variables must be set.
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
-| `ALLOWED_EMAIL_DOMAINS` | *(all domains)* | No | Comma-separated list of allowed email domains; applies to all auth methods |
+| `ALLOWED_EMAIL_DOMAINS` | *(all domains)* | No | Comma-separated list of allowed email domains; applies to all auth methods. A value with no domains (only commas or spaces) fails startup; leave the variable unset to allow all domains |
 | `OAUTH_AUTO_LINK_EMAIL` | `false` | No | When `true`, a first-time OAuth login whose email matches an existing account (password or another provider) is automatically linked to it. **Default `false`** rejects the login (`/login?error=account_exists`) instead, preventing account takeover via an attacker-controlled IdP email. Only enable if you trust every configured IdP to strictly verify email ownership. Returning users and brand-new emails are unaffected. |
 
 ### Demo mode

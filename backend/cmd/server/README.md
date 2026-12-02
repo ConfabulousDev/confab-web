@@ -27,7 +27,7 @@ This package is intentionally thin. Request handlers live in [`internal/api`](..
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URL` | All three required to enable Google OAuth. |
 | `OIDC_ISSUER_URL` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` / `OIDC_REDIRECT_URL` | All four required to enable generic OIDC (Okta, Auth0, Azure AD, Keycloak, …). |
 | `OIDC_DISPLAY_NAME` | Optional label shown on the SSO button. Defaults to `"SSO"`. |
-| `ALLOWED_EMAIL_DOMAINS` | Comma-separated list (e.g. `acme.com,acme.co.uk`). Whitespace and case are normalized. Invalid entries fail loudly at startup. |
+| `ALLOWED_EMAIL_DOMAINS` | Comma-separated list (e.g. `acme.com,acme.co.uk`). Whitespace and case are normalized. Invalid entries, or a non-empty value with no domains (e.g. `,` or spaces), fail loudly at startup. |
 | `OAUTH_AUTO_LINK_EMAIL` | `"true"` auto-links a first-time OAuth login to an existing account with the same email. Off by default (cm4f). |
 | `DEMO_IDENTITY_EMAIL` | Optional read-only demo identity (CF-483). Trimmed and lowercased; an invalid address fails startup. `main()` provisions it via `auth.BootstrapDemoIdentity`. |
 | `SUPER_ADMIN_EMAILS` | Comma-separated env super-admins. Parsed once at startup by `admin.ParseSuperAdminEmails`; malformed entries are logged as warnings, not fatal. |
@@ -37,7 +37,7 @@ This package is intentionally thin. Request handlers live in [`internal/api`](..
 |---|---|---|
 | `CSRF_SECRET_KEY` | (required, ≥ 32 chars) | Signing secret for CSRF tokens. |
 | `DATABASE_URL` | (required) | Postgres DSN. |
-| `FRONTEND_URL` | (required) | Public origin of the frontend, used in emails, CORS and the absolute `og:image` URL. |
+| `FRONTEND_URL` | (required) | Public origin of the frontend, used in emails, CORS and the absolute `og:image` URL. `loadConfig` strips trailing slashes and writes the result back to the environment, so every later reader can append `/path`; a value of only slashes is fatal. |
 | `ALLOWED_ORIGINS` | (required) | Comma-separated CORS allow-list. A `*` entry fails startup (credentials are allowed, so origins must be explicit). |
 
 ### Startup safety guard (`security_guard.go`)

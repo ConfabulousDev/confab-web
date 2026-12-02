@@ -718,8 +718,9 @@ func (s *Server) serveSPA(staticDir string) http.HandlerFunc {
 		processed := string(raw)
 		// og:image / twitter:image must be absolute for link-preview crawlers;
 		// index.html ships the relative path, so prefix it with FRONTEND_URL.
-		if base := strings.TrimRight(s.frontendURL, "/"); base != "" {
-			processed = strings.ReplaceAll(processed, `content="/og-image.png"`, `content="`+html.EscapeString(base)+`/og-image.png"`)
+		// FRONTEND_URL arrives without a trailing slash (loadConfig normalizes it).
+		if s.frontendURL != "" {
+			processed = strings.ReplaceAll(processed, `content="/og-image.png"`, `content="`+html.EscapeString(s.frontendURL)+`/og-image.png"`)
 		}
 		// CF-483: RenderDemoBannerScriptTag returns "" when DemoIdentityEmail
 		// is unset, so this is a no-op in non-demo deployments.
