@@ -2018,6 +2018,7 @@ When `ALLOWED_EMAIL_DOMAINS` is set (comma-separated list of domains), only user
 - Strict domain match: `company.com` matches `@company.com` but NOT `@eng.company.com`
 - Case-insensitive comparison
 - Invalid domain entries cause fatal startup error
+- A non-empty value that contains no domains (only commas or whitespace) causes a fatal startup error rather than silently allowing all domains
 - `/api/v1/auth/config` does NOT expose domain restrictions
 
 ---

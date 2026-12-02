@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -303,6 +304,39 @@ func TestLoadConfig_FatalsWhenAllowedEmailDomainsInvalid(t *testing.T) {
 	}
 	if !strings.Contains(got.msg, "invalid ALLOWED_EMAIL_DOMAINS") {
 		t.Errorf("fatal msg: got %q", got.msg)
+	}
+}
+
+// A set value that parses to zero domains must not silently mean "allow all".
+func TestLoadConfig_FatalsWhenAllowedEmailDomainsHasNoDomains(t *testing.T) {
+	for _, value := range []string{",", " , ,", "   "} {
+		t.Run(fmt.Sprintf("%q", value), func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("ALLOWED_EMAIL_DOMAINS", value)
+
+			got := withFatalRecover(t, func() { loadConfig() })
+			if got == nil {
+				t.Fatalf("ALLOWED_EMAIL_DOMAINS=%q with no domains must fail startup, but loadConfig returned", value)
+			}
+			if !strings.Contains(got.msg, "invalid ALLOWED_EMAIL_DOMAINS") {
+				t.Errorf("fatal msg: want it to contain %q, got %q", "invalid ALLOWED_EMAIL_DOMAINS", got.msg)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_EmptyAllowedEmailDomainsMeansUnrestricted(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("ALLOWED_EMAIL_DOMAINS", "")
+
+	var cfg Config
+	if got := withFatalRecover(t, func() { cfg = loadConfig() }); got != nil {
+		t.Fatalf("empty ALLOWED_EMAIL_DOMAINS must be treated as unset, got fatal %q", got.msg)
+	}
+	if cfg.OAuthConfig.AllowedEmailDomains != nil {
+		t.Errorf("AllowedEmailDomains: want nil (unrestricted), got %v", cfg.OAuthConfig.AllowedEmailDomains)
 	}
 }
 

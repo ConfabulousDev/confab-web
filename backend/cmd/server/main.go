@@ -276,6 +276,11 @@ func loadConfig() Config {
 				domains = append(domains, d)
 			}
 		}
+		// A set value that parses to nothing (e.g. "," or "   ") would
+		// otherwise leave the list empty, which consumers treat as "allow all".
+		if len(domains) == 0 {
+			logFatal("invalid ALLOWED_EMAIL_DOMAINS", "error", "no domains after parsing; unset the variable to allow all domains")
+		}
 		if err := validation.ValidateDomainList(domains); err != nil {
 			logFatal("invalid ALLOWED_EMAIL_DOMAINS", "error", err)
 		}
