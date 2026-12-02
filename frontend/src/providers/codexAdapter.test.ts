@@ -208,11 +208,11 @@ describe('codexAdapter.calculateMessageCost', () => {
   });
 
   it('bills cache writes at the table cacheWrite rate on GPT-5.6+ families (md0z)', () => {
-    // gpt-5.6-sol fixture: input=$4/M, cacheWrite=$5/M, cacheRead=$0.4/M →
-    // 100k*$4 + 300k*$5 + 600k*$0.4 = $0.4 + $1.5 + $0.24 = $2.14
+    // gpt-5.6-sol fixture: input=$5/M, cacheWrite=$6.25/M, cacheRead=$0.5/M →
+    // 100k*$5 + 300k*$6.25 + 600k*$0.5 = $0.5 + $1.875 + $0.3 = $2.675
     const it = item('gpt-5.6-sol', usage({ input: 100_000, cacheWrite: 300_000, cacheRead: 600_000 }));
     expect(codexAdapter.calculateMessageCost(it.model, it.usage!, it))
-      .toBeCloseTo(2.14, 6);
+      .toBeCloseTo(2.675, 6);
   });
 
   it('returns 0 for zero usage', () => {
