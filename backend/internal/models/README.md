@@ -77,4 +77,4 @@ go test ./internal/models/...
 
 **Uses:** (standard library only: `database/sql`, `time`)
 
-**Used by:** `internal/admin`, `internal/analytics`, `internal/api`, `internal/auth`, `internal/db/*`, `internal/testutil`, `internal/validation`, `scripts/backfill-chunk-counts`
+**Used by:** `internal/admin`, `internal/analytics`, `internal/api`, `internal/auth`, `internal/db/*`, `internal/testutil`, `internal/validation`
