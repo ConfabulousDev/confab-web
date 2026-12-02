@@ -658,3 +658,82 @@ func TestFindOrCreateUserByOAuth_AutoLinkDisabled_ExistingIdentityUnaffected(t *
 		t.Errorf("expected same user on return, got %d then %d", first.ID, second.ID)
 	}
 }
+
+// identityUsername returns provider_username for one identity, keyed the same
+// way FindOrCreateUserByOAuth looks it up: (provider, provider_id). A NULL
+// username reads as "<NULL>".
+func identityUsername(t *testing.T, env *testutil.TestEnvironment, provider models.OAuthProvider, providerID string) string {
+	t.Helper()
+	var username *string
+	if err := env.DB.QueryRow(context.Background(),
+		`SELECT provider_username FROM user_identities WHERE provider = $1 AND provider_id = $2`,
+		provider, providerID).Scan(&username); err != nil {
+		t.Fatalf("read provider_username for %s/%s: %v", provider, providerID, err)
+	}
+	if username == nil {
+		return "<NULL>"
+	}
+	return *username
+}
+
+// TestFindOrCreateUserByOAuth_UpdatesOnlyLoggedInIdentityUsername (z9sc): a
+// user with two identities from the same provider must have only the identity
+// that logged in get its provider_username refreshed. The other identity's
+// username must survive untouched.
+func TestFindOrCreateUserByOAuth_UpdatesOnlyLoggedInIdentityUsername(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping database test in short mode")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	infoA := models.OAuthUserInfo{
+		Provider:         models.ProviderGitHub,
+		ProviderID:       "1",
+		ProviderUsername: "alice-a",
+		Email:            "alice@example.com",
+		Name:             "Alice",
+	}
+	user, err := store.FindOrCreateUserByOAuth(ctx, infoA, false)
+	if err != nil {
+		t.Fatalf("create user via identity A: %v", err)
+	}
+
+	// Identity B: a second GitHub account on the same user.
+	if _, err := env.DB.Exec(ctx,
+		`INSERT INTO user_identities (user_id, provider, provider_id, provider_username, created_at)
+		 VALUES ($1, $2, '2', 'alice-b', NOW())`, user.ID, models.ProviderGitHub); err != nil {
+		t.Fatalf("insert identity B: %v", err)
+	}
+
+	infoA.ProviderUsername = "alice-a2"
+	again, err := store.FindOrCreateUserByOAuth(ctx, infoA, false)
+	if err != nil {
+		t.Fatalf("log in as identity A: %v", err)
+	}
+	if again.ID != user.ID {
+		t.Fatalf("login as identity A resolved to user %d, want %d", again.ID, user.ID)
+	}
+
+	if got := identityUsername(t, env, models.ProviderGitHub, "1"); got != "alice-a2" {
+		t.Errorf("identity A provider_username = %q, want %q (the logged-in identity must be refreshed)", got, "alice-a2")
+	}
+	if got := identityUsername(t, env, models.ProviderGitHub, "2"); got != "alice-b" {
+		t.Errorf("identity B provider_username = %q, want %q (another identity of the same provider must not be overwritten)", got, "alice-b")
+	}
+
+	// An empty username from the provider leaves the stored one unchanged.
+	infoA.ProviderUsername = ""
+	if _, err := store.FindOrCreateUserByOAuth(ctx, infoA, false); err != nil {
+		t.Fatalf("log in as identity A with empty username: %v", err)
+	}
+	if got := identityUsername(t, env, models.ProviderGitHub, "1"); got != "alice-a2" {
+		t.Errorf("identity A provider_username after empty-username login = %q, want %q (empty must not clear it)", got, "alice-a2")
+	}
+	if got := identityUsername(t, env, models.ProviderGitHub, "2"); got != "alice-b" {
+		t.Errorf("identity B provider_username after empty-username login = %q, want %q", got, "alice-b")
+	}
+}
