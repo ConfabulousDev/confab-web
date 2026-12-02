@@ -196,8 +196,7 @@ func buildCondensedMetadata(session *db.SessionDetail, totalLines int64) Condens
 	// Extract repo and branch from git_info
 	if gitInfo, ok := session.GitInfo.(map[string]any); ok {
 		if repoURL, ok := gitInfo["repo_url"].(string); ok && repoURL != "" {
-			repo := extractRepoName(repoURL)
-			meta.Repo = &repo
+			meta.Repo = db.ExtractRepoName(repoURL)
 		}
 		if branch, ok := gitInfo["branch"].(string); ok && branch != "" {
 			meta.Branch = &branch
@@ -205,18 +204,6 @@ func buildCondensedMetadata(session *db.SessionDetail, totalLines int64) Condens
 	}
 
 	return meta
-}
-
-// extractRepoName extracts "org/repo" from a full repo URL.
-func extractRepoName(repoURL string) string {
-	// Strip .git suffix
-	repoURL = strings.TrimSuffix(repoURL, ".git")
-	// Find the last two path segments (org/repo)
-	parts := strings.Split(repoURL, "/")
-	if len(parts) >= 2 {
-		return parts[len(parts)-2] + "/" + parts[len(parts)-1]
-	}
-	return repoURL
 }
 
 // convertSmartRecap converts a SmartRecapCardRecord to a SmartRecapExport.

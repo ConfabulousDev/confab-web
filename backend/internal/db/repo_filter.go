@@ -18,19 +18,22 @@ import "fmt"
 
 // repoExtractFromURL extracts `owner/repo` from a git URL SQL expression.
 // Strips trailing slashes (CF-509) and a `.git` suffix, then takes the final
-// `owner/repo` after the last `/` or `:`. Returns the input unchanged when it
-// doesn't match (e.g. a bare string), mirroring Go's ExtractRepoName.
+// `owner/repo` after the last `/` or `:`. Returns the stripped input when it
+// doesn't match (e.g. a bare string). Byte-identical to Go's RepoNameFromURL
+// (helpers.go); TestRepoExtractExpr_MatchesGoExtractor pins the parity.
 func repoExtractFromURL(urlExpr string) string {
 	return fmt.Sprintf(
 		`regexp_replace(regexp_replace(regexp_replace(%s, '/+$', ''), '\.git$', ''), '^.*[/:]([^/:]+/[^/:]+)$', '\1')`,
 		urlExpr)
 }
 
-// repoExtractExpr extracts `owner/repo` from a session row's
-// git_info->>'repo_url'. The alias is the SQL alias of the sessions table in
-// the surrounding query (e.g. "s"). This is the "fork" — the repo the session
-// was actually working in, before any upstream resolution.
-func repoExtractExpr(alias string) string {
+// RepoExtractExpr extracts `owner/repo` from a session row's
+// git_info->>'repo_url' (NULL when repo_url is absent). The alias is the SQL
+// alias of the sessions table in the surrounding query (e.g. "s"). This is the
+// "fork" — the repo the session was actually working in, before any upstream
+// resolution. Use it wherever a session's own repo is displayed (e.g. trends
+// Costliest Sessions); use RepoRootExpr for filter options and matching.
+func RepoExtractExpr(alias string) string {
 	return repoExtractFromURL(alias + ".git_info->>'repo_url'")
 }
 
@@ -48,7 +51,7 @@ func repoExtractExpr(alias string) string {
 // both SELECT projections and WHERE clauses. The jsonb_typeof guard keeps
 // jsonb_array_elements from erroring on a missing or non-array `remotes`.
 func RepoRootExpr(alias string) string {
-	fork := repoExtractExpr(alias)
+	fork := RepoExtractExpr(alias)
 	root := repoExtractFromURL(`COALESCE(NULLIF(r->>'fetch_url', ''), r->>'push_url')`)
 	return fmt.Sprintf(`CASE
 		WHEN NULLIF(%[1]s.git_info->>'tracking_remote', '') IS NULL THEN %[2]s

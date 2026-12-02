@@ -151,6 +151,38 @@ describe('formatRepoName', () => {
     expect(formatRepoName('https://github.com/user/repo')).toBe('user/repo');
   });
 
+  // h5c5: same algorithm as the backend's db.RepoNameFromURL / SQL fragment.
+  it('strips trailing slashes', () => {
+    expect(formatRepoName('https://github.com/user/repo/')).toBe('user/repo');
+    expect(formatRepoName('https://github.com/user/repo//')).toBe('user/repo');
+    expect(formatRepoName('git@github.com:user/repo/')).toBe('user/repo');
+  });
+
+  it('strips a .git suffix followed by a trailing slash', () => {
+    expect(formatRepoName('https://github.com/user/repo.git/')).toBe('user/repo');
+  });
+
+  it('extracts owner/repo from self-hosted SSH remotes', () => {
+    expect(formatRepoName('git@git.corp.example:team/repo.git')).toBe('team/repo');
+    expect(formatRepoName('github.com:org/repo.git')).toBe('org/repo');
+    expect(formatRepoName('ssh://git@github.com:2222/org/repo.git')).toBe('org/repo');
+  });
+
+  it('keeps the last two segments of nested groups', () => {
+    expect(formatRepoName('https://gitlab.com/group/subgroup/repo.git')).toBe('subgroup/repo');
+  });
+
+  it('strips only one .git suffix', () => {
+    expect(formatRepoName('https://github.com/org/repo.git.git')).toBe('org/repo.git');
+  });
+
+  it('returns the trimmed input when there is no owner/repo', () => {
+    expect(formatRepoName('repo')).toBe('repo');
+    expect(formatRepoName('repo/')).toBe('repo');
+    expect(formatRepoName('org/repo')).toBe('org/repo');
+    expect(formatRepoName('')).toBe('');
+  });
+
   it('returns fallback for unknown formats', () => {
     expect(formatRepoName('/local/path/to/repo')).toBe('to/repo');
     expect(formatRepoName('repo')).toBe('repo');

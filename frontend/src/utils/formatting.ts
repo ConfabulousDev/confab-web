@@ -230,21 +230,18 @@ export function formatModelKey(key: string): string {
 }
 
 /**
- * Extract repo name from URL
- * e.g., "https://github.com/user/repo.git" -> "user/repo"
+ * Extract "owner/repo" from a git remote URL (HTTPS, ssh:// or scp-style
+ * `git@host:owner/repo.git`, with or without `.git` and trailing slashes).
+ * Same algorithm as the backend's db.RepoNameFromURL and its SQL fragment:
+ * strip trailing slashes, strip one `.git` suffix, then take the final
+ * `owner/repo` after the last `/` or `:`; otherwise return the stripped input.
+ * e.g., "git@github.com:user/repo.git" -> "user/repo",
+ * "/home/me/repos/repo" -> "repos/repo"
  */
 export function formatRepoName(repoUrl: string): string {
-  // Handle GitHub/GitLab URLs
-  const match = repoUrl.match(/(?:github\.com|gitlab\.com)[/:]([^/]+\/[^/]+?)(?:\.git)?$/i);
-  if (match?.[1]) {
-    return match[1];
-  }
-  // Fallback: just show last two path segments
-  const parts = repoUrl.replace(/\.git$/, '').split('/');
-  if (parts.length >= 2) {
-    return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
-  }
-  return repoUrl;
+  const stripped = repoUrl.replace(/\/+$/, '').replace(/\.git$/, '');
+  const match = stripped.match(/^[\s\S]*[/:]([^/:]+\/[^/:]+)$/);
+  return match?.[1] ?? stripped;
 }
 
 /**

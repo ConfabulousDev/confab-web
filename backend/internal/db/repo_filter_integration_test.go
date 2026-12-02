@@ -143,3 +143,35 @@ func TestRepoRootExpr_ResolvesUpstreamFromGitInfo(t *testing.T) {
 		})
 	}
 }
+
+// h5c5 — the SQL owner/repo extractor (db.RepoExtractExpr) and the Go one
+// (db.RepoNameFromURL) must agree byte-for-byte. Both run the shared
+// db.RepoNameCases table, so a change to either side fails here.
+func TestRepoExtractExpr_MatchesGoExtractor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+
+	// RepoExtractExpr reads <alias>.git_info->>'repo_url'; feed it a one-row
+	// derived table so each case is a single parameterized query.
+	query := fmt.Sprintf(
+		"SELECT %s FROM (SELECT jsonb_build_object('repo_url', $1::text) AS git_info) s",
+		db.RepoExtractExpr("s"))
+
+	for _, c := range db.RepoNameCases {
+		t.Run(c.Name, func(t *testing.T) {
+			var got string
+			if err := env.DB.Conn().QueryRowContext(env.Ctx, query, c.Input).Scan(&got); err != nil {
+				t.Fatalf("query: %v", err)
+			}
+			if got != c.Want {
+				t.Errorf("SQL extract(%q) = %q, want %q", c.Input, got, c.Want)
+			}
+			if goGot := db.RepoNameFromURL(c.Input); goGot != got {
+				t.Errorf("Go RepoNameFromURL(%q) = %q, SQL = %q: extractors drifted", c.Input, goGot, got)
+			}
+		})
+	}
+}

@@ -701,7 +701,7 @@ func (s *Store) aggregateTopSessions(ctx context.Context, tq trendsQuery, limit 
 			s.external_id,
 			fs.session_type,
 			` + db.SessionTitleExpr("s") + ` AS title,
-			NULLIF(regexp_replace(regexp_replace(COALESCE(s.git_info->>'repo_url', ''), '\.git$', ''), '^.*[/:]([^/:]+/[^/:]+)$', '\1'), '') AS git_repo,
+			NULLIF(` + db.RepoExtractExpr("s") + `, '') AS git_repo,
 			` + costExpr + `,
 			sess.duration_ms
 		FROM filtered_sessions fs

@@ -34,22 +34,31 @@ func TestSanitizeContentDispositionFilename(t *testing.T) {
 	}
 }
 
-func TestExtractRepoName(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
+// TestBuildCondensedMetadata_RepoFromAnyRemoteShape: metadata.repo is the
+// owner/repo of the remote for HTTPS, SSH (scp-style) and ssh:// remotes,
+// with or without .git and trailing slashes (h5c5; extraction is the shared
+// db.RepoNameFromURL, whose full table lives in package db).
+func TestBuildCondensedMetadata_RepoFromAnyRemoteShape(t *testing.T) {
+	cases := []struct {
+		repoURL string
+		want    string
 	}{
 		{"https://github.com/org/repo.git", "org/repo"},
 		{"https://github.com/org/repo", "org/repo"},
-		// SSH URLs use colon separator — extractRepoName splits on "/" only
-		{"git@github.com:org/repo.git", "git@github.com:org/repo"},
+		{"https://github.com/org/repo/", "org/repo"},
+		{"https://github.com/org/repo.git/", "org/repo"},
+		{"git@github.com:org/repo.git", "org/repo"},
+		{"git@github.com:org/repo/", "org/repo"},
+		{"git@git.corp.example:team/repo.git", "team/repo"},
+		{"ssh://git@github.com:2222/org/repo.git", "org/repo"},
 		{"repo", "repo"},
 	}
-
-	for _, tc := range tests {
-		result := extractRepoName(tc.input)
-		if result != tc.expected {
-			t.Errorf("extractRepoName(%q) = %q, want %q", tc.input, result, tc.expected)
+	for _, tc := range cases {
+		meta := buildCondensedMetadata(&db.SessionDetail{GitInfo: map[string]any{"repo_url": tc.repoURL}}, 0)
+		if meta.Repo == nil {
+			t.Errorf("repo_url %q: Repo = nil, want %q", tc.repoURL, tc.want)
+		} else if *meta.Repo != tc.want {
+			t.Errorf("repo_url %q: Repo = %q, want %q", tc.repoURL, *meta.Repo, tc.want)
 		}
 	}
 }
