@@ -45,9 +45,8 @@ Read these before adding or repricing a row.
   not write code that switches price on a timer. We shipped exactly that once —
   a Sonnet 5 increase encoded ahead of time, then cancelled by the vendor, which
   overcharged every Sonnet 5 session by 50% from the day the cutover fired.
-  Rates currently promotional: `gpt-5.6-sol` ($4/$20, through Nov 30 2026) and
-  `gemini-3.6/3.7/3.8-flash` ($0.75/$3.75 through Dec 31 2026, reverting to
-  $1.50/$7.50 with a $0.15 cache read).
+  Rates currently promotional: `gemini-3.6/3.7/3.8-flash` ($0.75/$3.75 through
+  Dec 31 2026, reverting to $1.50/$7.50 with a $0.15 cache read).
 - **Context-tiered models take the low/short-context tier.** Every Gemini Pro,
   every Grok model, the OpenAI long-context tiers, and Claude Haiku 5.5 bill
   more above a token threshold (200k for Gemini/Grok, 272k for OpenAI, 100k for
@@ -80,7 +79,7 @@ Read these before adding or repricing a row.
   families** — the 30-minute retention tier, stored in `cacheWrite`
   (`gpt-6.2-astra` $10.00, `gpt-6.2-sol` $2.50, `gpt-6-astra` $12.50,
   `gpt-6-cyber` $25.00, `gpt-6.1-sol` $2.50, `gpt-6.1-terra` $1.25,
-  `gpt-6-sol` $2.50, `gpt-6-luna` $0.125, `gpt-5.6-sol` $5.00, `gpt-5.6-terra` $2.50,
+  `gpt-6-sol` $2.50, `gpt-6-luna` $0.125, `gpt-5.6-sol` $6.25, `gpt-5.6-terra` $2.50,
   `gpt-5.6-luna` $0.25, `gpt-5.6-cyber` $15.625). Older OpenAI families publish
   no cache-write price and stay at 0 pending verification; the `-pro` models
   offer no caching at all, so both cache columns are 0 for them. `cacheWrite1h`
