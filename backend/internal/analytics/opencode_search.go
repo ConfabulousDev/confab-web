@@ -1,5 +1,7 @@
 package analytics
 
+import "github.com/ConfabulousDev/confab-web/internal/validation"
+
 // opencodeToolOutputPreviewBytes caps how much of any single tool output we
 // fold into the search index. Per-output bound; the overall index size is
 // further bounded by searchTextBuilder's maxUserMessagesBytes cap.
@@ -25,11 +27,7 @@ func extractOpenCodeSearchText(rollouts [][]*OpenCodeMessage) string {
 				case "tool":
 					b.Add(p.Tool)
 					if p.State != nil && p.State.Output != "" {
-						output := p.State.Output
-						if len(output) > opencodeToolOutputPreviewBytes {
-							output = output[:opencodeToolOutputPreviewBytes]
-						}
-						b.Add(output)
+						b.Add(validation.TruncateToByteLimit(p.State.Output, opencodeToolOutputPreviewBytes))
 					}
 				}
 			}

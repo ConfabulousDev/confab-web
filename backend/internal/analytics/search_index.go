@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 )
 
 const maxUserMessagesBytes = 500 * 1024 // 500KB
@@ -45,7 +44,7 @@ func extractSearchContent(ctx context.Context, db *sql.DB, sessionID string, use
 	if err != nil {
 		return nil, fmt.Errorf("extracting metadata: %w", err)
 	}
-	content.MetadataText = metadataText
+	content.MetadataText = sanitizeSearchText(metadataText)
 	content.MetadataHash = metadataHash
 
 	// Weight B: recap from session_card_smart_recap
@@ -53,10 +52,10 @@ func extractSearchContent(ctx context.Context, db *sql.DB, sessionID string, use
 	if err != nil {
 		return nil, fmt.Errorf("extracting recap: %w", err)
 	}
-	content.RecapText = recapText
+	content.RecapText = sanitizeSearchText(recapText)
 
 	// Weight C: user messages from transcript
-	content.UserMessagesText = userMessagesText
+	content.UserMessagesText = sanitizeSearchText(userMessagesText)
 
 	return content, nil
 }
@@ -201,62 +200,41 @@ func splitJSONArray(s string) []string {
 
 // userMessagesBuilder accumulates the Claude Weight C search text (human
 // messages only; tool results, skill expansions, and command expansions are
-// skipped) incrementally across files, truncated at maxUserMessagesBytes.
-// Use ProcessFile for each transcript file, then call Finish to get the result.
+// skipped) incrementally across files, truncated at maxUserMessagesBytes by
+// the shared searchTextBuilder. The zero value is ready to use: call
+// ProcessFile for each transcript file, then Finish to get the result.
 type userMessagesBuilder struct {
-	b          strings.Builder
-	totalBytes int
-	full       bool // true once maxUserMessagesBytes reached
+	inner *searchTextBuilder // created on first use
 }
 
 // ProcessFile adds human messages from a transcript file.
 func (u *userMessagesBuilder) ProcessFile(tf *TranscriptFile) {
-	if u.full {
-		return
+	if u.inner == nil {
+		u.inner = newSearchTextBuilder(maxUserMessagesBytes)
 	}
-
 	for _, line := range tf.Lines {
-		if !line.IsHumanMessage() {
-			continue
-		}
-		if line.IsSkillExpansionMessage() {
-			continue
-		}
-		if line.IsCommandExpansionMessage() {
-			continue
-		}
-
-		text := getStringContent(line)
-		if text == "" {
-			continue
-		}
-
-		if u.totalBytes+len(text)+1 > maxUserMessagesBytes {
-			remaining := maxUserMessagesBytes - u.totalBytes
-			if remaining > 1 && u.b.Len() > 0 {
-				u.b.WriteByte('\n')
-				remaining--
-			}
-			if remaining > 0 {
-				for remaining > 0 && !utf8.RuneStart(text[remaining]) {
-					remaining--
-				}
-				u.b.WriteString(text[:remaining])
-			}
-			u.full = true
+		if u.inner.full {
 			return
 		}
-
-		if u.b.Len() > 0 {
-			u.b.WriteByte('\n')
-			u.totalBytes++
+		if !line.IsHumanMessage() || line.IsSkillExpansionMessage() || line.IsCommandExpansionMessage() {
+			continue
 		}
-		u.b.WriteString(text)
-		u.totalBytes += len(text)
+		u.inner.Add(getStringContent(line))
 	}
 }
 
 // Finish returns the accumulated user messages text.
 func (u *userMessagesBuilder) Finish() string {
-	return u.b.String()
+	if u.inner == nil {
+		return ""
+	}
+	return u.inner.String()
+}
+
+// sanitizeSearchText makes text storable in a Postgres text column, which
+// rejects invalid UTF-8 and NUL bytes (SQLSTATE 22021): invalid sequences
+// become U+FFFD and NUL bytes are dropped. A JSON "\u0000" in a transcript
+// decodes to a NUL that is valid UTF-8 to Go, so both steps are needed.
+func sanitizeSearchText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }

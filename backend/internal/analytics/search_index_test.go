@@ -120,8 +120,118 @@ func TestExtractUserMessagesText_TruncatesAt500KB(t *testing.T) {
 		Main: &TranscriptFile{Lines: lines},
 	}
 	result := extractUserMessagesText(fc)
-	if len(result) > maxUserMessagesBytes+1 {
+	if len(result) > maxUserMessagesBytes {
 		t.Errorf("expected result to be <= %d bytes, got %d", maxUserMessagesBytes, len(result))
+	}
+}
+
+// humanMessages builds a single-file collection of human messages.
+func humanMessages(texts ...string) *FileCollection {
+	lines := make([]*TranscriptLine, 0, len(texts))
+	for _, text := range texts {
+		lines = append(lines, &TranscriptLine{Type: "user", Message: &MessageContent{Content: text}})
+	}
+	return &FileCollection{Main: &TranscriptFile{Lines: lines}}
+}
+
+// assertWithinCap checks the Weight C invariants: at most
+// maxUserMessagesBytes bytes and valid UTF-8.
+func assertWithinCap(t *testing.T, got string) {
+	t.Helper()
+	if len(got) > maxUserMessagesBytes {
+		t.Errorf("len = %d exceeds cap %d", len(got), maxUserMessagesBytes)
+	}
+	if !utf8.ValidString(got) {
+		t.Error("result is not valid UTF-8")
+	}
+}
+
+func TestUserMessagesBuilder_FirstMessageExactlyCap_NoPanic(t *testing.T) {
+	msg := strings.Repeat("x", maxUserMessagesBytes)
+	got := extractUserMessagesText(humanMessages(msg))
+	if got != msg {
+		t.Errorf("a first message of exactly the cap must be kept whole: got %d bytes, want %d", len(got), len(msg))
+	}
+}
+
+func TestUserMessagesBuilder_CapMinusOne(t *testing.T) {
+	msg := strings.Repeat("x", maxUserMessagesBytes-1)
+	got := extractUserMessagesText(humanMessages(msg))
+	if got != msg {
+		t.Errorf("a first message one byte under the cap must be kept whole: got %d bytes", len(got))
+	}
+}
+
+func TestUserMessagesBuilder_CapPlusOne(t *testing.T) {
+	got := extractUserMessagesText(humanMessages(strings.Repeat("x", maxUserMessagesBytes+1)))
+	assertWithinCap(t, got)
+	if len(got) != maxUserMessagesBytes {
+		t.Errorf("a first message one byte over the cap must be cut to the cap: got %d bytes", len(got))
+	}
+}
+
+func TestUserMessagesBuilder_OneByteLeftThenOneByteMessage_NoPanic(t *testing.T) {
+	first := strings.Repeat("x", maxUserMessagesBytes-1)
+	got := extractUserMessagesText(humanMessages(first, "y", "z"))
+	assertWithinCap(t, got)
+	if got != first {
+		t.Errorf("with one byte left only the separator fits, so nothing more may be written (no glue): got %d bytes ending %q",
+			len(got), got[max(0, len(got)-3):])
+	}
+}
+
+func TestUserMessagesBuilder_OneByteLeftThenTwoByteMessage_NoGlue(t *testing.T) {
+	first := strings.Repeat("x", maxUserMessagesBytes-1)
+	got := extractUserMessagesText(humanMessages(first, "yz"))
+	assertWithinCap(t, got)
+	if strings.HasSuffix(got, "y") {
+		t.Error("a byte of the next message must not be glued onto the previous one without a separator")
+	}
+}
+
+func TestUserMessagesBuilder_FourByteRuneStraddlesCap(t *testing.T) {
+	// 2 bytes before the cap, so the 4-byte rune straddles it.
+	got := extractUserMessagesText(humanMessages(strings.Repeat("x", maxUserMessagesBytes-2) + "🔥"))
+	assertWithinCap(t, got)
+	if len(got) != maxUserMessagesBytes-2 {
+		t.Errorf("the straddling rune must be dropped whole: got %d bytes, want %d", len(got), maxUserMessagesBytes-2)
+	}
+}
+
+func TestUserMessagesBuilder_StopsAcrossFilesOnceFull(t *testing.T) {
+	var umb userMessagesBuilder
+	umb.ProcessFile(humanMessages(strings.Repeat("x", maxUserMessagesBytes+10)).Main)
+	umb.ProcessFile(humanMessages("later").Main)
+	got := umb.Finish()
+	assertWithinCap(t, got)
+	if strings.Contains(got, "later") {
+		t.Error("files processed after the builder is full must be dropped")
+	}
+}
+
+func TestSanitizeSearchText(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "valid text unchanged", in: "héllo 🔥 world", want: "héllo 🔥 world"},
+		{name: "empty", in: "", want: ""},
+		{name: "NUL bytes removed", in: "a\x00b\x00", want: "ab"},
+		{name: "invalid byte replaced", in: "a\xffb", want: "a\uFFFDb"},
+		{name: "split rune replaced", in: "a\xc3", want: "a\uFFFD"},
+		{name: "NUL and invalid together", in: "\x00\xfe\x00z", want: "\uFFFDz"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := sanitizeSearchText(tt.in)
+			if got != tt.want {
+				t.Errorf("sanitizeSearchText(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+			if !utf8.ValidString(got) || strings.ContainsRune(got, 0) {
+				t.Errorf("sanitized text must be valid UTF-8 without NUL: %q", got)
+			}
+		})
 	}
 }
 

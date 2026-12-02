@@ -1114,6 +1114,52 @@ func TestWorkerProcessSessions_ErrorRecordsFailureWithMessage(t *testing.T) {
 	}
 }
 
+func TestWorkerProcessSessions_PanicIsCountedAsFailureAndLoopContinues(t *testing.T) {
+	ft := &fakeFailureTracker{}
+	w := newTestWorkerWithFailures(&fakePrecomputer{}, ft, WorkerConfig{MaxSessions: 10})
+
+	processed, errs := w.processSessions(context.Background(), []analytics.StaleSession{sess("a"), sess("b")},
+		analytics.BucketSearchIndex, "search index",
+		func(_ context.Context, s analytics.StaleSession) error {
+			if s.SessionID == "a" {
+				panic("index out of range [512000] with length 512000")
+			}
+			return nil
+		}, 0)
+
+	if errs != 1 || processed != 1 {
+		t.Fatalf("a panicking session must count as one failure and the loop must continue: processed=%d errors=%d, want 1/1", processed, errs)
+	}
+	if got := strings.Join(ft.ops("a"), ","); got != "claim,failure" {
+		t.Fatalf("panicking session ops = %s, want claim,failure", got)
+	}
+	if got := strings.Join(ft.ops("b"), ","); got != "claim,success" {
+		t.Errorf("next session ops = %s, want claim,success", got)
+	}
+	msg := ft.calls[1].errMsg
+	if !strings.Contains(msg, "panicked") || !strings.Contains(msg, "index out of range [512000]") {
+		t.Errorf("RecordFailure errMsg = %q, want a panicked message carrying the panic value", msg)
+	}
+	if ft.calls[1].bucket != analytics.BucketSearchIndex {
+		t.Errorf("failure recorded for bucket %q, want %q", ft.calls[1].bucket, analytics.BucketSearchIndex)
+	}
+}
+
+func TestWorkerProcessSessions_PanicWithErrorValueIsRecorded(t *testing.T) {
+	ft := &fakeFailureTracker{}
+	w := newTestWorkerWithFailures(&fakePrecomputer{}, ft, WorkerConfig{MaxSessions: 10})
+
+	_, errs := w.processSessions(context.Background(), []analytics.StaleSession{sess("a")}, analytics.BucketRegularCards, "test",
+		func(context.Context, analytics.StaleSession) error { panic(errors.New("nil map write")) }, 0)
+
+	if errs != 1 {
+		t.Fatalf("errors = %d, want 1", errs)
+	}
+	if msg := ft.calls[1].errMsg; !strings.Contains(msg, "panicked") || !strings.Contains(msg, "nil map write") {
+		t.Errorf("RecordFailure errMsg = %q, want the panic error in it", msg)
+	}
+}
+
 func TestWorkerProcessSessions_QuotaExceededReleasesAttemptWithoutCountingFailure(t *testing.T) {
 	ft := &fakeFailureTracker{}
 	w := newTestWorkerWithFailures(&fakePrecomputer{}, ft, WorkerConfig{MaxSessions: 10})

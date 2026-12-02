@@ -1709,7 +1709,7 @@ Per point: `title` uses the session list's precedence (custom title, suggested t
 GET /api/v1/admin/precompute-failures
 ```
 
-Returns every (session, bucket) the background worker has quarantined after `5` consecutive failed precompute attempts in that bucket (6kbe). A quarantined session is excluded from that bucket's stale-session query, so it stops using worker cycles and `WORKER_MAX_SESSIONS` slots. An attempt that crashes the worker process counts as a failure (`last_error` is then `worker exited during attempt`); a smart-recap quota skip or a shutdown does not. `bucket` is one of `regular_cards`, `smart_recap`, `search_index`, `session_title`. `provider` is the canonical session provider. `last_error` is the most recent error, truncated to 1 KB. Rows are ordered by `quarantined_at` descending.
+Returns every (session, bucket) the background worker has quarantined after `5` consecutive failed precompute attempts in that bucket (6kbe). A quarantined session is excluded from that bucket's stale-session query, so it stops using worker cycles and `WORKER_MAX_SESSIONS` slots. A panic during an attempt is recovered and counted as a failure with the panic in `last_error` (`precompute <label> panicked: …`); an attempt that crashes the worker process outright (OOM, kill) also counts (`last_error` is then `worker exited during attempt`); a smart-recap quota skip or a shutdown does not. `bucket` is one of `regular_cards`, `smart_recap`, `search_index`, `session_title`. `provider` is the canonical session provider. `last_error` is the most recent error, truncated to 1 KB. Rows are ordered by `quarantined_at` descending.
 
 **Response:**
 ```json

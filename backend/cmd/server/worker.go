@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"time"
@@ -336,7 +338,7 @@ func (w *Worker) processSessions(
 		}
 
 		w.claimAttempt(ctx, session, bucket)
-		err := process(ctx, session)
+		err := runRecovered(ctx, session, label, process)
 		w.settleAttempt(ctx, session, bucket, label, err)
 		if err != nil {
 			errCount++
@@ -360,6 +362,30 @@ func (w *Worker) processSessions(
 		}
 	}
 	return
+}
+
+// runRecovered runs one session's process call and turns a panic into an
+// error, so a bad session is counted as an ordinary failure (its message lands
+// in last_error) and the cycle moves on instead of crashing the worker.
+// Goroutines that process spawns are not covered; a panic there still kills
+// the process, and the startup crash sweep counts that attempt.
+func runRecovered(
+	ctx context.Context,
+	session analytics.StaleSession,
+	label string,
+	process func(context.Context, analytics.StaleSession) error,
+) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			logger.Error("precompute "+label+" panicked",
+				"session_id", session.SessionID,
+				"panic", p,
+				"stack", string(debug.Stack()),
+			)
+			err = fmt.Errorf("precompute %s panicked: %v", label, p)
+		}
+	}()
+	return process(ctx, session)
 }
 
 // precomputeFailureTracker is the failure-tracking surface the worker uses.
