@@ -2,15 +2,20 @@ package admin_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/api"
@@ -97,6 +102,28 @@ func TestAdminAPI_RejectsBadInput(t *testing.T) {
 		resp.Body.Close()
 	})
 
+	t.Run("activate/deactivate/delete on unknown user → 404", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, path string
+			body         any
+		}{
+			{http.MethodPost, "/api/v1/admin/users/999999999/activate", map[string]string{}},
+			// A confirmation that can't match must not mask the missing user.
+			{http.MethodPost, "/api/v1/admin/users/999999999/deactivate", map[string]string{"confirm": "x"}},
+			{http.MethodDelete, "/api/v1/admin/users/999999999?confirm=x", nil},
+		} {
+			resp, err := client.Request(tc.method, tc.path, tc.body)
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusNotFound {
+				t.Errorf("%s %s: must return 404 for an unknown user, got %d: %s", tc.method, tc.path, resp.StatusCode, body)
+			}
+		}
+	})
+
 	t.Run("malformed JSON body → 400 on every decoding endpoint", func(t *testing.T) {
 		for _, tc := range []struct{ method, path string }{
 			{http.MethodPost, "/api/v1/admin/users"},
@@ -124,6 +151,63 @@ func TestAdminAPI_RejectsBadInput(t *testing.T) {
 		testutil.RequireStatus(t, resp, http.StatusBadRequest)
 		resp.Body.Close()
 	})
+}
+
+// TestAdminUserHandlers_DBErrorIs500: a database failure loading the target
+// user is a 500 "Failed to load user" — never a 404 (delete), a 400
+// confirmation mismatch (deactivate) or an update with an empty audit email
+// (activate). The request context is already cancelled, so every DB call fails.
+func TestAdminUserHandlers_DBErrorIs500(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	target := testutil.CreateTestUser(t, env, "target@example.com", "Target")
+	h := admin.NewHandlers(env.DB, env.Storage, "http://localhost:3000", nil, true)
+
+	for _, tc := range []struct {
+		name    string
+		method  string
+		target  string
+		body    string
+		handler http.HandlerFunc
+	}{
+		{"deactivate", http.MethodPost, "/deactivate", `{"confirm":"target@example.com"}`, h.HandleDeactivateUserAPI},
+		{"activate", http.MethodPost, "/activate", `{}`, h.HandleActivateUserAPI},
+		{"delete", http.MethodDelete, "?confirm=target@example.com", "", h.HandleDeleteUserAPI},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rctx := chi.NewRouteContext()
+			rctx.URLParams.Add("id", strconv.FormatInt(target.ID, 10))
+			ctx, cancel := context.WithCancel(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+			cancel()
+			req := httptest.NewRequest(tc.method, "/api/v1/admin/users/"+strconv.FormatInt(target.ID, 10)+tc.target, strings.NewReader(tc.body)).WithContext(ctx)
+
+			rr := httptest.NewRecorder()
+			tc.handler(rr, req)
+
+			if rr.Code != http.StatusInternalServerError {
+				t.Fatalf("must return 500 on a database error, got %d: %s", rr.Code, rr.Body.String())
+			}
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body.Error != "Failed to load user" {
+				t.Errorf(`expected error "Failed to load user", got %q (decode err %v)`, rr.Body.String(), err)
+			}
+		})
+	}
+
+	// Nothing was mutated.
+	var status string
+	if err := env.DB.QueryRow(env.Ctx, "SELECT status FROM users WHERE id = $1", target.ID).Scan(&status); err != nil {
+		t.Fatalf("target user must still exist: %v", err)
+	}
+	if status != "active" {
+		t.Errorf("target status must be unchanged, got %q", status)
+	}
 }
 
 // ===================================================================

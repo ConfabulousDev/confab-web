@@ -2,18 +2,11 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
-
-	"github.com/google/uuid"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 )
-
-// ErrInvalidCursor is returned by ListOwnedSessions for a cursor it did not
-// issue (bad encoding, format, timestamp or session id).
-var ErrInvalidCursor = errors.New("invalid cursor")
 
 // ownedLastActivityExpr is the owned listing's order key — the same
 // COALESCE the web list orders by.
@@ -53,14 +46,11 @@ func (s *Store) ListOwnedSessions(ctx context.Context, userID int64, params db.O
 		AND ` + ownedLastActivityExpr + ` >= ` + sinceP
 	}
 	if params.Cursor != "" {
-		cursorTime, cursorID, err := decodeCursor(params.Cursor)
+		cursorTime, cursorID, err := parseCursor(params.Cursor)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidCursor, err)
+			return nil, err
 		}
-		if _, err := uuid.Parse(cursorID); err != nil {
-			return nil, fmt.Errorf("%w: bad session id", ErrInvalidCursor)
-		}
-		cursorTimeP := pb.add(cursorTime.UTC())
+		cursorTimeP := pb.add(cursorTime)
 		cursorIDP := pb.add(cursorID)
 		query += `
 		AND (` + ownedLastActivityExpr + `, s.id) < (` + cursorTimeP + `, ` + cursorIDP + `::uuid)`

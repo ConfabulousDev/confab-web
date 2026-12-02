@@ -210,21 +210,16 @@ func (s *S3Storage) ListChunks(ctx context.Context, userID int64, provider strin
 	prefix := chunkPrefix(userID, provider, externalID, fileName)
 
 	var keys []string
-	objectCh := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
-		Prefix:    prefix,
-		Recursive: true,
-	})
-
-	for obj := range objectCh {
-		if obj.Err != nil {
-			return nil, classifyStorageError(obj.Err, "list chunks")
-		}
-		keys = append(keys, obj.Key)
-
+	err := s.forEachObject(ctx, prefix, "list chunks", func(key string) error {
+		keys = append(keys, key)
 		// Sanity check to prevent unbounded memory usage
 		if len(keys) > MaxChunksPerFile {
-			return nil, fmt.Errorf("list chunks: %w (limit: %d)", ErrTooManyChunks, MaxChunksPerFile)
+			return fmt.Errorf("list chunks: %w (limit: %d)", ErrTooManyChunks, MaxChunksPerFile)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	// Keys are already sorted by ListObjects (lexicographic order)
@@ -244,40 +239,60 @@ func (s *S3Storage) DeleteAllSessionChunks(ctx context.Context, userID int64, pr
 	// this session's chunks/ subtree, scoped to the named provider.
 	prefix := sessionChunksPrefix(userID, provider, externalID)
 
-	objectCh := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
-		Prefix:    prefix,
-		Recursive: true,
+	return s.forEachObject(ctx, prefix, "list session chunks", func(key string) error {
+		if err := s.Delete(ctx, key); err != nil {
+			return fmt.Errorf("failed to delete chunk %s: %w", key, err)
+		}
+		return nil
 	})
-
-	for obj := range objectCh {
-		if obj.Err != nil {
-			return classifyStorageError(obj.Err, "list session chunks")
-		}
-		if err := s.Delete(ctx, obj.Key); err != nil {
-			return fmt.Errorf("failed to delete chunk %s: %w", obj.Key, err)
-		}
-	}
-
-	return nil
 }
 
 // DeleteAllUserData deletes all S3 objects for a user (prefix: {userID}/).
 func (s *S3Storage) DeleteAllUserData(ctx context.Context, userID int64) error {
 	prefix := fmt.Sprintf("%d/", userID)
 
-	objectCh := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+	return s.forEachObject(ctx, prefix, "list user objects", func(key string) error {
+		if err := s.Delete(ctx, key); err != nil {
+			return fmt.Errorf("failed to delete object %s: %w", key, err)
+		}
+		return nil
+	})
+}
+
+// forEachObject lists every object under prefix and calls fn with each key, in
+// listing order, stopping at the first error. A listing error is classified
+// under op; an error from fn is returned unchanged.
+//
+// Every ListObjects consumer must go through here. minio-go's producer
+// goroutine blocks forever on an unread channel, even after its context is
+// cancelled: on cancel it does an unconditional send of ctx.Err() into a
+// buffer that may already be full (minio-go v7.3.0 api-list.go:774-806). So
+// each return path cancels the listing and then drains the channel (cnze).
+func (s *S3Storage) forEachObject(ctx context.Context, prefix, op string, fn func(key string) error) error {
+	listCtx, cancel := context.WithCancel(ctx)
+	ch := s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{
 		Prefix:    prefix,
 		Recursive: true,
 	})
+	return consumeListing(cancel, ch, op, fn)
+}
 
-	for obj := range objectCh {
-		if obj.Err != nil {
-			return classifyStorageError(obj.Err, "list user objects")
+// consumeListing is forEachObject's loop, split out so a fake producer can
+// unit-test the cancel-and-drain. On return it cancels the listing and reads
+// ch until the producer closes it, so the producer goroutine always exits.
+func consumeListing(cancel context.CancelFunc, ch <-chan minio.ObjectInfo, op string, fn func(key string) error) error {
+	defer func() {
+		cancel()
+		for range ch {
 		}
-		if err := s.Delete(ctx, obj.Key); err != nil {
-			return fmt.Errorf("failed to delete object %s: %w", obj.Key, err)
+	}()
+	for obj := range ch {
+		if obj.Err != nil {
+			return classifyStorageError(obj.Err, op)
+		}
+		if err := fn(obj.Key); err != nil {
+			return err
 		}
 	}
-
 	return nil
 }

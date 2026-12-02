@@ -6,7 +6,7 @@ S3/MinIO object storage client for session file chunks: upload, download, list, 
 
 | File | Role |
 |------|------|
-| `s3.go` | `S3Storage` struct, `NewS3Storage` constructor, core operations (`Download`, `Delete`), provider-aware chunk operations (`UploadChunk`, `ListChunks`, `DeleteAllSessionChunks`), account-wide `DeleteAllUserData`, the shared key builders (`sessionChunksPrefix`, `chunkPrefix`), the `maxLineNumber` bound, error classification (`classifyStorageError`), sentinel errors, and safety constants (`MaxChunksPerFile`, `MaxAgentFiles`) |
+| `s3.go` | `S3Storage` struct, `NewS3Storage` constructor, core operations (`Download`, `Delete`), provider-aware chunk operations (`UploadChunk`, `ListChunks`, `DeleteAllSessionChunks`), account-wide `DeleteAllUserData`, the listing helper all three list through (`forEachObject`, with its cancel-and-drain loop `consumeListing`), the shared key builders (`sessionChunksPrefix`, `chunkPrefix`), the `maxLineNumber` bound, error classification (`classifyStorageError`), sentinel errors, and safety constants (`MaxChunksPerFile`, `MaxAgentFiles`) |
 | `chunks.go` | Chunk processing: `ParseChunkKey`, `DownloadAndMergeChunks`, `DownloadChunks` (parallel with bounded concurrency), `WriteMergedLines` (the merge streamed to an `io.Writer`), `ValidateMerge`, the `ChunkInfo` type, and internal helpers (`mergeChunks`, `buildLineIndex`, `writeLines`, `mergeMaxLine`, `splitLines`) |
 
 ## Key Types
@@ -44,6 +44,7 @@ All chunk methods take a `provider string` argument (one of `models.CanonicalPro
 - Chunk keys use zero-padded 8-digit line numbers to ensure lexicographic sort equals numeric sort; `UploadChunk` rejects ranges outside `1 <= firstLine <= lastLine <= maxLineNumber` (99,999,999).
 - `fileName` may itself contain slashes (e.g. the workflow subagent path `subagents/workflows/<runId>/agent-<id>.jsonl`, CF-532). Those slashes simply become extra S3 key segments; `chunkPrefix`/`UploadChunk`/`ListChunks`/`DownloadAndMergeChunks` round-trip them unchanged.
 - `ListChunks` enforces `MaxChunksPerFile` as a hard limit to prevent unbounded memory from listing.
+- Every `ListObjects` consumer goes through `forEachObject`; never range minio's channel directly. minio-go's producer goroutine blocks forever on an unread channel, even after cancel (it sends `ctx.Err()` unconditionally), so `consumeListing` cancels the listing and drains the channel on every return path (cnze).
 - `mergeChunks`, `WriteMergedLines`, and `ValidateMerge` enforce `maxMergeLines` to prevent memory exhaustion from corrupted chunk filenames.
 - The bucket must exist before `NewS3Storage` is called; the server will not auto-create buckets.
 - Error classification maps MinIO errors to sentinel errors: `ErrObjectNotFound`, `ErrAccessDenied`, `ErrNetworkError`, `ErrTooManyChunks`.
@@ -59,7 +60,7 @@ All chunk methods take a `provider string` argument (one of `models.CanonicalPro
 
 ## Testing
 
-- Unit tests: `chunks_test.go` (ParseChunkKey, mergeChunks, and WriteMergedLines: byte parity with the pre-x4ry merge output, `afterLine` boundaries including gaps, write-error propagation, the `maxMergeLines` check before any write, and an allocation guard against a merged copy), `s3_test.go` (`containsAny`, `classifyStorageError`, sentinel errors, `UploadChunk` bounds and provider validation).
+- Unit tests: `chunks_test.go` (ParseChunkKey, mergeChunks, and WriteMergedLines: byte parity with the pre-x4ry merge output, `afterLine` boundaries including gaps, write-error propagation, the `maxMergeLines` check before any write, and an allocation guard against a merged copy), `s3_test.go` (`containsAny`, `classifyStorageError`, sentinel errors, `UploadChunk` bounds and provider validation), `s3_listing_test.go` (`consumeListing` against a fake producer that copies minio-go v7.3.0's send behaviour: the producer goroutine exits after an early return from `fn`, after the `ErrTooManyChunks` cap, after a classified listing error, and when the context was cancelled before listing; full and empty listings).
 - Integration tests: `s3_integration_test.go` exercises real S3 round-trips through `testutil`'s MinIO container — `UploadChunk`/`Download`, missing-key classification, `ListChunks` ordering, `DownloadChunks` (unparseable-key skipping, input order, missing-key failure, empty input), `DownloadAndMergeChunks` with no chunks, `Delete`, `DeleteAllSessionChunks` (session-scoped, cross-provider scoping, and empty-prefix no-op), `DeleteAllUserData` (cross-user `{userID}/` substring-boundary scoping and empty-prefix no-op), and `NewS3Storage` with a missing bucket.
 
 ## Dependencies

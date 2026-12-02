@@ -87,14 +87,14 @@ const testOGIndexHTML = "<!doctype html>\n<html>\n  <head>\n" +
 	"  </head>\n  <body><div id=\"root\"></div></body>\n</html>\n"
 
 // wantAbsoluteOGImage is the rewritten og:image / twitter:image attribute for
-// FRONTEND_URL https://x.example (with or without a trailing slash).
+// FRONTEND_URL https://x.example.
 const wantAbsoluteOGImage = `content="https://x.example/og-image.png"`
 
 // Link-preview crawlers need an absolute og:image / twitter:image URL, so
-// serveSPA rewrites the relative /og-image.png to FRONTEND_URL (trailing
-// slash trimmed) + /og-image.png at startup.
+// serveSPA rewrites the relative /og-image.png to FRONTEND_URL + /og-image.png
+// at startup. A trailing slash is stripped earlier, by loadConfig.
 func TestServeSPAInjectsAbsoluteOGImageURL(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "https://x.example/")
+	t.Setenv("FRONTEND_URL", "https://x.example")
 	h := newSPAServerWithIndex(t, "", testOGIndexHTML)
 	for _, path := range []string{"/", "/sessions/abc"} {
 		body := getBody(t, h, path)
@@ -130,7 +130,7 @@ func TestServeSPALeavesOGImageRelativeWithoutFrontendURL(t *testing.T) {
 // The OG rewrite composes with the demo banner: both apply, and the banner is
 // still injected exactly once before </head>.
 func TestServeSPAOGImageInjectionKeepsDemoBanner(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "https://x.example/")
+	t.Setenv("FRONTEND_URL", "https://x.example")
 	body := getBody(t, newSPAServerWithIndex(t, "demo@confabulous.dev", testOGIndexHTML), "/")
 	want := `<script>window.__DEMO_IDENTITY__ = "demo@confabulous.dev";</script>`
 	if n := strings.Count(body, want); n != 1 {

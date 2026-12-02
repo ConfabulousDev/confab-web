@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -263,14 +262,13 @@ func renderHTMLTemplate(params ShareInvitationParams, frontendURL string) (strin
 // provider phrase so SendShareInvitation logs unknown-provider errors only
 // once per send.
 func renderHTMLTemplateWithPhrase(params ShareInvitationParams, phrase, frontendURL string) (string, error) {
-	base := strings.TrimRight(frontendURL, "/")
 	data := templateData{
 		SharerName:     params.SharerName,
 		SharerEmail:    params.SharerEmail,
 		SessionTitle:   params.SessionTitle,
 		ShareURL:       params.ShareURL,
-		UnsubscribeURL: base + "/unsubscribe",
-		WordmarkURL:    base + "/email-wordmark.png",
+		UnsubscribeURL: frontendURL + "/unsubscribe",
+		WordmarkURL:    frontendURL + "/email-wordmark.png",
 		ProviderPhrase: phrase,
 	}
 

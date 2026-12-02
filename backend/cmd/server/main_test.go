@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -303,6 +305,84 @@ func TestLoadConfig_FatalsWhenAllowedEmailDomainsInvalid(t *testing.T) {
 	}
 	if !strings.Contains(got.msg, "invalid ALLOWED_EMAIL_DOMAINS") {
 		t.Errorf("fatal msg: got %q", got.msg)
+	}
+}
+
+// A set value that parses to zero domains must not silently mean "allow all".
+func TestLoadConfig_FatalsWhenAllowedEmailDomainsHasNoDomains(t *testing.T) {
+	for _, value := range []string{",", " , ,", "   "} {
+		t.Run(fmt.Sprintf("%q", value), func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("ALLOWED_EMAIL_DOMAINS", value)
+
+			got := withFatalRecover(t, func() { loadConfig() })
+			if got == nil {
+				t.Fatalf("ALLOWED_EMAIL_DOMAINS=%q with no domains must fail startup, but loadConfig returned", value)
+			}
+			if !strings.Contains(got.msg, "invalid ALLOWED_EMAIL_DOMAINS") {
+				t.Errorf("fatal msg: want it to contain %q, got %q", "invalid ALLOWED_EMAIL_DOMAINS", got.msg)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_EmptyAllowedEmailDomainsMeansUnrestricted(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("ALLOWED_EMAIL_DOMAINS", "")
+
+	var cfg Config
+	if got := withFatalRecover(t, func() { cfg = loadConfig() }); got != nil {
+		t.Fatalf("empty ALLOWED_EMAIL_DOMAINS must be treated as unset, got fatal %q", got.msg)
+	}
+	if cfg.OAuthConfig.AllowedEmailDomains != nil {
+		t.Errorf("AllowedEmailDomains: want nil (unrestricted), got %v", cfg.OAuthConfig.AllowedEmailDomains)
+	}
+}
+
+// FRONTEND_URL is normalized once at startup so every "<FRONTEND_URL>/path"
+// join (email links, share URLs, login redirects) avoids a "//path" (q0nt).
+func TestLoadConfig_TrimsFrontendURLTrailingSlash(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"https://x.com/", "https://x.com"},
+		{"https://x.com//", "https://x.com"},
+		{"https://x.com/confab/", "https://x.com/confab"},
+		{"https://x.com", "https://x.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("FRONTEND_URL", tt.in)
+
+			if got := withFatalRecover(t, func() { loadConfig() }); got != nil {
+				t.Fatalf("FRONTEND_URL=%q must be accepted, got fatal %q", tt.in, got.msg)
+			}
+			if got := os.Getenv("FRONTEND_URL"); got != tt.want {
+				t.Errorf("FRONTEND_URL after loadConfig: want %q, got %q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_FatalsWhenFrontendURLIsOnlySlashes(t *testing.T) {
+	for _, value := range []string{"/", "///"} {
+		t.Run(value, func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("FRONTEND_URL", value)
+
+			got := withFatalRecover(t, func() { loadConfig() })
+			if got == nil {
+				t.Fatalf("FRONTEND_URL=%q is empty once trimmed and must fail startup, but loadConfig returned", value)
+			}
+			if !strings.Contains(got.msg, "missing required env var") {
+				t.Errorf("fatal msg: want it to contain %q, got %q", "missing required env var", got.msg)
+			}
+		})
 	}
 }
 

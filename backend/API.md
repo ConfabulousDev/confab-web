@@ -552,8 +552,8 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 | `GET` | `/api/v1/me` | Session | Current user, plus onboarding flags `has_own_sessions` and `has_api_keys`, and `is_admin` (`SUPER_ADMIN_EMAILS` or `users.is_admin`). |
 | `POST` | `/api/v1/keys` | Session | Create an API key from `{"name": "..."}` (default `"API Key"`). The raw `key` appears only in this response. `409` on a duplicate name or the per-user key limit. |
 | `GET` | `/api/v1/keys` | Session | List the caller's API keys (`id`, `user_id`, `name`, `created_at`, `last_used_at`; never the key). |
-| `DELETE` | `/api/v1/keys/{id}` | Session | Delete one of the caller's API keys. `204`; `404` if not found. |
-| `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller (owned, recipient-shared, system-shared, or all sessions with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`), plus filter options. Query: `repo`, `branch`, `owner`, `pr`, `provider` (comma-separated), `q`, `cursor`, `scope`. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). A non-admin `scope=all` returns `403`, any other `scope` value `400`. With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true` it changes nothing. |
+| `DELETE` | `/api/v1/keys/{id}` | Session | Delete one of the caller's API keys. `204`; `404` if not found; `500` on a database error. |
+| `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller (owned, recipient-shared, system-shared, or all sessions with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`), plus filter options. Query: `repo`, `branch`, `owner`, `pr`, `provider` (comma-separated), `q`, `cursor`, `scope`. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). A non-admin `scope=all` returns `403`, any other `scope` value `400`. `400` on an invalid `cursor` (one the server did not issue: undecodable, or a non-UUID session id); an empty `cursor` means the first page. With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true` it changes nothing. |
 | `PATCH` | `/api/v1/sessions/{id}/title` | Session, owner | Set `custom_title` (max 255 chars), or `null` to revert to the derived title. Returns the updated session detail. |
 | `DELETE` | `/api/v1/sessions/{id}` | Session, owner | Delete a session, its stored transcript chunks, and dependent rows (sync files, shares). |
 | `POST` | `/api/v1/sessions/{id}/share` | Session, owner | Create a share from `is_public`, `recipients` (required unless public), `expires_in_days`, `skip_notifications`. Emails recipients unless skipped. `403` when `ENABLE_SHARE_CREATION` is off; `429` on the daily share or email quota. |
@@ -1288,13 +1288,14 @@ POST /api/v1/admin/users/{id}/deactivate
 ```
 **Request:** `{ "confirm": "<target user email>" }` — typed-confirmation echo (kyrr). The server compares it (trim + case-insensitive) to the target's email and rejects on mismatch **before** mutating. Checked after the last-admin guard.
 **Response:** `{ "id": 1, "status": "inactive" }`
-**Errors:** 400 (`confirm` missing or doesn't match the target email), 409 (Conflict — would deactivate the last effective admin; g0bq)
+**Errors:** 400 (`confirm` missing or doesn't match the target email), 404 (user not found; checked before the guard and the confirmation), 409 (Conflict — would deactivate the last effective admin; g0bq)
 
 ### Activate User
 ```
 POST /api/v1/admin/users/{id}/activate
 ```
 **Response:** `{ "id": 1, "status": "active" }`
+**Errors:** 404 (user not found)
 
 ### Grant / Revoke Admin (5k4v)
 ```
@@ -1315,7 +1316,7 @@ Deletes S3 data first, then DB record (CASCADE). Uses 60s timeout. The last-effe
 
 `confirm` is a typed-confirmation echo (kyrr) carried as a **query param** (DELETE has no body); the server compares it (trim + case-insensitive) to the target's email and rejects on mismatch, after the last-admin guard and before the wipe.
 **Response:** 204 No Content
-**Errors:** 400 (`confirm` missing or doesn't match the target email), 404 (not found), 409 (would delete the last effective admin; g0bq)
+**Errors:** 400 (`confirm` missing or doesn't match the target email), 404 (user not found), 409 (would delete the last effective admin; g0bq)
 
 ### List System Shares
 ```
@@ -2018,6 +2019,7 @@ When `ALLOWED_EMAIL_DOMAINS` is set (comma-separated list of domains), only user
 - Strict domain match: `company.com` matches `@company.com` but NOT `@eng.company.com`
 - Case-insensitive comparison
 - Invalid domain entries cause fatal startup error
+- A non-empty value that contains no domains (only commas or whitespace) causes a fatal startup error rather than silently allowing all domains
 - `/api/v1/auth/config` does NOT expose domain restrictions
 
 ---

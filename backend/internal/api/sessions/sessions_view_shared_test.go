@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -543,4 +544,41 @@ func TestListSessionsWithCursor_API(t *testing.T) {
 			t.Fatalf("Expected 200, got %d: %s", rr.Code, rr.Body.String())
 		}
 	})
+}
+
+// TestListSessions_InvalidCursorReturns400: GET /api/v1/sessions answers 400
+// "Invalid cursor" for a cursor the server did not issue — a non-UUID session
+// id (was a 500 from the failed uuid cast) or an undecodable cursor (was
+// silently ignored, serving the first page).
+func TestListSessions_InvalidCursorReturns400(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	user := testutil.CreateTestUser(t, env, "badcursor-http@test.com", "Bad Cursor")
+
+	for _, tc := range []struct{ name, cursor string }{
+		{"non-UUID session id", base64.RawURLEncoding.EncodeToString([]byte("2026-01-01T00:00:00Z|not-a-uuid"))},
+		{"garbage base64", "!!!garbage!!!"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/api/v1/sessions?cursor="+tc.cursor, nil)
+			req = req.WithContext(context.WithValue(context.Background(), auth.GetUserIDContextKey(), user.ID))
+
+			rr := httptest.NewRecorder()
+			api.HandleListSessions(env.DB).ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusBadRequest {
+				t.Fatalf("must return 400 for an invalid cursor, got %d: %s", rr.Code, rr.Body.String())
+			}
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body.Error != "Invalid cursor" {
+				t.Errorf(`expected error "Invalid cursor", got %q (decode err %v)`, rr.Body.String(), err)
+			}
+		})
+	}
 }

@@ -7,63 +7,119 @@ import (
 	"strings"
 	"testing"
 
+	csrf "filippo.io/csrf/gorilla"
+
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
 
-// TestParseAllowedOrigins covers the CORS allowlist parser, including the
-// CF-425 guard that drops a wildcard "*" entry. Startup validation in
-// cmd/server/main.go refuses ALLOWED_ORIGINS=* outright; this parser is the
-// in-process defense-in-depth: even if a "*" somehow leaks into the env var,
-// it must never reach the chi CORS middleware (which would otherwise pair
-// AllowCredentials=true with Access-Control-Allow-Origin: *).
+// TestParseAllowedOrigins covers the ALLOWED_ORIGINS parser, which yields ONE
+// normalized list of full serialized origins (scheme://host[:port]) shared by
+// the CORS middleware, the CSRF library's TrustedOrigins and crossOriginGuard
+// (h25b). It includes the CF-425 guard that drops a wildcard "*" entry.
+// Startup validation in cmd/server/main.go refuses ALLOWED_ORIGINS=* outright;
+// this parser is the in-process defense-in-depth: even if a "*" somehow leaks
+// into the env var, it must never reach the chi CORS middleware (which would
+// otherwise pair AllowCredentials=true with Access-Control-Allow-Origin: *).
 func TestParseAllowedOrigins(t *testing.T) {
 	cases := []struct {
-		name               string
-		env                string
-		wantCORS, wantCSRF []string
+		name string
+		env  string
+		want []string
 	}{
-		{
-			name:     "single origin",
-			env:      "https://confab.example.com",
-			wantCORS: []string{"https://confab.example.com"},
-			wantCSRF: []string{"confab.example.com"},
-		},
-		{
-			name:     "multiple with whitespace",
-			env:      "https://a.example.com, https://b.example.com",
-			wantCORS: []string{"https://a.example.com", "https://b.example.com"},
-			wantCSRF: []string{"a.example.com", "b.example.com"},
-		},
-		{
-			name:     "wildcard is dropped",
-			env:      "*",
-			wantCORS: nil,
-			wantCSRF: nil,
-		},
-		{
-			name:     "wildcard mixed with explicit origin is dropped",
-			env:      "https://confab.example.com,*",
-			wantCORS: []string{"https://confab.example.com"},
-			wantCSRF: []string{"confab.example.com"},
-		},
-		{
-			name:     "empty entries skipped",
-			env:      "https://confab.example.com,,",
-			wantCORS: []string{"https://confab.example.com"},
-			wantCSRF: []string{"confab.example.com"},
-		},
+		{"single origin", "https://confab.example.com", []string{"https://confab.example.com"}},
+		{"multiple with whitespace", "https://a.example.com, https://b.example.com", []string{"https://a.example.com", "https://b.example.com"}},
+		{"wildcard is dropped", "*", nil},
+		{"wildcard mixed with explicit origin is dropped", "https://confab.example.com,*", []string{"https://confab.example.com"}},
+		{"empty entries skipped", "https://confab.example.com,,", []string{"https://confab.example.com"}},
+
+		// Normalization: the result must equal what a browser sends in Origin.
+		{"http scheme kept with non-default port", "http://localhost:5173", []string{"http://localhost:5173"}},
+		{"host lower-cased and trailing slash dropped", "https://App.example.com/", []string{"https://app.example.com"}},
+		{"scheme lower-cased", "HTTPS://confab.example.com", []string{"https://confab.example.com"}},
+		{"default https port dropped", "https://x.example.com:443", []string{"https://x.example.com"}},
+		{"default http port dropped", "http://x.example.com:80", []string{"http://x.example.com"}},
+		{"non-default https port kept", "https://x.example.com:8443", []string{"https://x.example.com:8443"}},
+		{"path dropped", "https://x.example.com/app", []string{"https://x.example.com"}},
+		{"443 is not the http default port", "http://x.example.com:443", []string{"http://x.example.com:443"}},
+		{"IPv6 literal with port", "http://[::1]:5173", []string{"http://[::1]:5173"}},
+		{"IPv6 literal with default port", "https://[::1]:443", []string{"https://[::1]"}},
+
+		// Entries that are not origins are skipped, never passed through.
+		{"schemeless entry skipped", "confab.example.com,https://ok.example.com", []string{"https://ok.example.com"}},
+		{"unparseable entry skipped", "https://bad host.example.com", nil},
+		{"scheme without host skipped", "https://", nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ALLOWED_ORIGINS", tc.env)
-			gotCORS, gotCSRF := parseAllowedOrigins()
-			if !reflect.DeepEqual(gotCORS, tc.wantCORS) {
-				t.Errorf("CORS origins: got %v, want %v", gotCORS, tc.wantCORS)
+			if got := parseAllowedOrigins(); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("parseAllowedOrigins() = %v, want %v", got, tc.want)
 			}
-			if !reflect.DeepEqual(gotCSRF, tc.wantCSRF) {
-				t.Errorf("CSRF trusted origins: got %v, want %v", gotCSRF, tc.wantCSRF)
+		})
+	}
+}
+
+// TestCrossOriginGuard_TrustsParsedAllowedOrigins wires parseAllowedOrigins
+// straight into crossOriginGuard, the way SetupRoutes does, and exercises the
+// no-Sec-Fetch-Site Origin fallback (h25b). The trusted list used to be
+// scheme-stripped, so a trusted origin could never match the Origin header.
+func TestCrossOriginGuard_TrustsParsedAllowedOrigins(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com")
+	next := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
+	guard := crossOriginGuard(parseAllowedOrigins(), next)
+
+	cases := []struct {
+		name   string
+		origin string
+		want   int
+	}{
+		{"trusted origin must be allowed", "https://app.example.com", http.StatusOK},
+		{"untrusted origin must be rejected", "https://evil.example.com", http.StatusForbidden},
+		{"scheme mismatch must be rejected", "http://app.example.com", http.StatusForbidden},
+		{"opaque null origin must be rejected", "null", http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "https://confab.example.com/auth/device/verify", nil)
+			req.Header.Set("Origin", tc.origin)
+			rec := httptest.NewRecorder()
+			guard(rec, req)
+			if rec.Code != tc.want {
+				t.Errorf("Origin %q without Sec-Fetch-Site: status = %d, want %d", tc.origin, rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+// TestCSRFProtect_TrustsParsedHTTPOrigin wires parseAllowedOrigins into the
+// CSRF library the way SetupRoutes does. The gorilla shim re-prefixes any
+// schemeless entry with "https://", so the old scheme-stripped list silently
+// turned an http:// ALLOWED_ORIGINS entry into an https:// one (h25b).
+func TestCSRFProtect_TrustsParsedHTTPOrigin(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
+	protect := csrf.Protect([]byte("0123456789abcdef0123456789abcdef"), csrf.TrustedOrigins(parseAllowedOrigins()))
+	handler := protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+
+	cases := []struct {
+		name   string
+		origin string
+		want   int
+	}{
+		{"trusted http origin must be allowed", "http://localhost:5173", http.StatusOK},
+		{"https variant of an http entry must be rejected", "https://localhost:5173", http.StatusForbidden},
+		{"untrusted origin must be rejected", "http://evil.example.com", http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/keys", nil)
+			req.Header.Set("Sec-Fetch-Site", "same-site")
+			req.Header.Set("Origin", tc.origin)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Errorf("cross-origin POST from %q: status = %d, want %d", tc.origin, rec.Code, tc.want)
 			}
 		})
 	}

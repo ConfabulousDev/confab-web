@@ -266,9 +266,9 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 
 	userStore := &dbuser.Store{DB: h.db}
 
-	var targetEmail string
-	if targetUser, err := userStore.GetUserByID(ctx, userID); err == nil {
-		targetEmail = targetUser.Email
+	targetUser, ok := loadTargetUser(w, r, ctx, userStore, userID)
+	if !ok {
+		return
 	}
 
 	// Deactivating a user removes them from the effective-admin set; refuse if it
@@ -284,7 +284,7 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 			Confirm string `json:"confirm"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if !verifyConfirmation(targetEmail, body.Confirm) {
+		if !verifyConfirmation(targetUser.Email, body.Confirm) {
 			respondConfirmationMismatch(w)
 			return
 		}
@@ -292,6 +292,10 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 
 	modelStatus := models.UserStatus(status)
 	if err := userStore.UpdateUserStatus(ctx, userID, modelStatus); err != nil {
+		if errors.Is(err, db.ErrUserNotFound) { // deleted since loadTargetUser
+			httputil.RespondError(w, http.StatusNotFound, "User not found")
+			return
+		}
 		log.Error("Failed to update user status", "error", err, "user_id", userID, "status", status)
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to update user status")
 		return
@@ -299,7 +303,7 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 
 	auditLog(r, h.db, action, map[string]any{
 		"target_user_id":    userID,
-		"target_user_email": targetEmail,
+		"target_user_email": targetUser.Email,
 	})
 
 	httputil.RespondJSON(w, http.StatusOK, StatusChangeResponse{
@@ -345,14 +349,8 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 
 	userStore := &dbuser.Store{DB: h.db}
 
-	targetUser, err := userStore.GetUserByID(ctx, userID)
-	if err != nil {
-		if errors.Is(err, db.ErrUserNotFound) {
-			httputil.RespondError(w, http.StatusNotFound, "User not found")
-			return
-		}
-		log.Error("Failed to load target user", "error", err, "user_id", userID)
-		httputil.RespondError(w, http.StatusInternalServerError, "Failed to load user")
+	targetUser, ok := loadTargetUser(w, r, ctx, userStore, userID)
+	if !ok {
 		return
 	}
 
@@ -386,6 +384,24 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 		ID:      userID,
 		IsAdmin: isAdmin,
 	})
+}
+
+// loadTargetUser fetches the user a /users/{id} action targets, answering 404
+// "User not found" for an unknown id and 500 "Failed to load user" for any
+// other database error. Returns false when the request has been answered and
+// the caller must return.
+func loadTargetUser(w http.ResponseWriter, r *http.Request, ctx context.Context, userStore *dbuser.Store, userID int64) (*models.User, bool) {
+	user, err := userStore.GetUserByID(ctx, userID)
+	if err == nil {
+		return user, true
+	}
+	if errors.Is(err, db.ErrUserNotFound) {
+		httputil.RespondError(w, http.StatusNotFound, "User not found")
+		return nil, false
+	}
+	logger.Ctx(r.Context()).Error("Failed to load target user", "error", err, "user_id", userID)
+	httputil.RespondError(w, http.StatusInternalServerError, "Failed to load user")
+	return nil, false
 }
 
 // guardLastAdmin blocks (409 Conflict) an action that would leave the system
@@ -425,9 +441,8 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 
 	userStore := &dbuser.Store{DB: h.db}
 
-	targetUser, err := userStore.GetUserByID(ctx, userID)
-	if err != nil {
-		httputil.RespondError(w, http.StatusNotFound, "User not found")
+	targetUser, ok := loadTargetUser(w, r, ctx, userStore, userID)
+	if !ok {
 		return
 	}
 
@@ -454,6 +469,10 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := userStore.DeleteUser(ctx, userID); err != nil {
+		if errors.Is(err, db.ErrUserNotFound) { // deleted since loadTargetUser
+			httputil.RespondError(w, http.StatusNotFound, "User not found")
+			return
+		}
 		log.Error("Failed to delete user from database", "error", err, "user_id", userID)
 		httputil.RespondError(w, http.StatusInternalServerError, "Failed to delete user")
 		return

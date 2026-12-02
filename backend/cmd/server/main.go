@@ -276,6 +276,11 @@ func loadConfig() Config {
 				domains = append(domains, d)
 			}
 		}
+		// A set value that parses to nothing (e.g. "," or "   ") would
+		// otherwise leave the list empty, which consumers treat as "allow all".
+		if len(domains) == 0 {
+			logFatal("invalid ALLOWED_EMAIL_DOMAINS", "error", "no domains after parsing; unset the variable to allow all domains")
+		}
 		if err := validation.ValidateDomainList(domains); err != nil {
 			logFatal("invalid ALLOWED_EMAIL_DOMAINS", "error", err)
 		}
@@ -326,9 +331,15 @@ func loadConfig() Config {
 		logFatal("missing required env var", "var", "DATABASE_URL")
 	}
 
-	// Validate required frontend configuration
-	if os.Getenv("FRONTEND_URL") == "" {
+	// Validate required frontend configuration. Normalize once so every
+	// FRONTEND_URL join (email links, share URLs, login redirects) can append
+	// "/path" without producing "//path". All readers run after loadConfig.
+	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_URL"), "/")
+	if frontendURL == "" {
 		logFatal("missing required env var", "var", "FRONTEND_URL")
+	}
+	if err := os.Setenv("FRONTEND_URL", frontendURL); err != nil {
+		logFatal("failed to normalize FRONTEND_URL", "error", err)
 	}
 	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
 	if allowedOrigins == "" {

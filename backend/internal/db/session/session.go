@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -111,12 +113,23 @@ func (s *Store) ListUserSessionsPaginated(ctx context.Context, userID int64, par
 		params.PageSize = db.DefaultPageSize
 	}
 
+	// Validate the cursor before any query so a bad one is a cheap 400.
+	var cursorTime time.Time
+	var cursorID string
+	if params.Cursor != "" {
+		var err error
+		cursorTime, cursorID, err = parseCursor(params.Cursor)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	filterOptions, err := s.queryFilterOptions(ctx, userID, s.showAllSessions(params))
 	if err != nil {
 		return nil, err
 	}
 
-	sessions, hasMore, nextCursor, err := s.queryPaginatedSessions(ctx, userID, params)
+	sessions, hasMore, nextCursor, err := s.queryPaginatedSessions(ctx, userID, params, cursorTime, cursorID)
 	if err != nil {
 		return nil, err
 	}
@@ -196,6 +209,26 @@ func decodeCursor(cursor string) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("invalid cursor time: %w", err)
 	}
 	return t, parts[1], nil
+}
+
+// ErrInvalidCursor is returned by ListUserSessionsPaginated and
+// ListOwnedSessions for a cursor the server did not issue (bad encoding,
+// format, timestamp or session id); handlers map it to 400.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// parseCursor decodes a keyset cursor for both session listings. The time is
+// converted to UTC because first_seen / last_message_at are TIMESTAMP (no zone)
+// holding UTC and Postgres drops the offset when it coerces a zoned literal;
+// the id must be a UUID so it can't fail the s.id comparison with a 500.
+func parseCursor(cursor string) (time.Time, string, error) {
+	t, id, err := decodeCursor(cursor)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("%w: %v", ErrInvalidCursor, err)
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return time.Time{}, "", fmt.Errorf("%w: bad session id", ErrInvalidCursor)
+	}
+	return t.UTC(), id, nil
 }
 
 // buildPushdownFilters returns SQL fragments appended to the outer query.
@@ -354,8 +387,9 @@ const visibleSessionsLateral = `
 // db.VisibleSessionsCTE, so both default and share-all modes share one
 // predicate and column projection; only the join that resolves each session's
 // access differs (deduped_visible vs visibleSessionsLateral). Owner filter
-// applies to d.owner_email in both.
-func (s *Store) buildFilteredSessionsQuery(userID int64, params db.SessionListParams) (string, []any) {
+// applies to d.owner_email in both. cursorID is empty on the first page;
+// otherwise the pair was already validated by parseCursor.
+func (s *Store) buildFilteredSessionsQuery(userID int64, params db.SessionListParams, cursorTime time.Time, cursorID string) (string, []any) {
 	pb := newParamBuilder(userID)
 	commonFilters, ownerFilter, searchJoin := buildPushdownFilters(pb, params)
 	limitP := pb.add(params.PageSize + 1)
@@ -378,14 +412,11 @@ func (s *Store) buildFilteredSessionsQuery(userID int64, params db.SessionListPa
 				d.owner_email` + from + sessionStatsJoins + searchJoin + `
 			WHERE 1=1` + commonFilters + ownerFilter
 
-	if params.Cursor != "" {
-		cursorTime, cursorID, err := decodeCursor(params.Cursor)
-		if err == nil {
-			cursorTimeP := pb.add(cursorTime)
-			cursorIDP := pb.add(cursorID)
-			query += `
+	if cursorID != "" {
+		cursorTimeP := pb.add(cursorTime)
+		cursorIDP := pb.add(cursorID)
+		query += `
 				AND (COALESCE(s.last_message_at, s.first_seen), s.id) < (` + cursorTimeP + `, ` + cursorIDP + `)`
-		}
 	}
 
 	query += `
@@ -395,8 +426,8 @@ func (s *Store) buildFilteredSessionsQuery(userID int64, params db.SessionListPa
 	return query, pb.args
 }
 
-func (s *Store) queryPaginatedSessions(ctx context.Context, userID int64, params db.SessionListParams) ([]db.SessionListItem, bool, string, error) {
-	query, args := s.buildFilteredSessionsQuery(userID, params)
+func (s *Store) queryPaginatedSessions(ctx context.Context, userID int64, params db.SessionListParams, cursorTime time.Time, cursorID string) ([]db.SessionListItem, bool, string, error) {
+	query, args := s.buildFilteredSessionsQuery(userID, params, cursorTime, cursorID)
 
 	rows, err := s.conn().QueryContext(ctx, query, args...)
 	if err != nil {

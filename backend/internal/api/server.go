@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,30 +135,53 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 	}
 }
 
-// parseAllowedOrigins parses ALLOWED_ORIGINS env var into CORS and CSRF formats.
-// Returns (corsOrigins, csrfTrustedOrigins).
-// CORS needs full URLs like "https://example.com"; CSRF needs host:port like
-// "example.com:443". A "*" entry is rejected because CORS spec forbids
-// wildcard with AllowCredentials=true (which this server uses for cookie auth).
-// Startup validation in main.go rejects "*" before reaching here; this is
-// defense-in-depth.
-func parseAllowedOrigins() ([]string, []string) {
-	var allowedOrigins []string
-	var trustedOrigins []string
-
-	originsEnv := os.Getenv("ALLOWED_ORIGINS")
-	for origin := range strings.SplitSeq(originsEnv, ",") {
-		trimmed := strings.TrimSpace(origin)
+// parseAllowedOrigins parses the ALLOWED_ORIGINS env var into one list of
+// normalized serialized origins ("scheme://host[:port]"), the exact form a
+// browser sends in the Origin header. The same list feeds the CORS middleware,
+// the CSRF library's TrustedOrigins (which needs the scheme: its gorilla shim
+// re-prefixes a schemeless entry with "https://") and crossOriginGuard (h25b).
+// Entries that are not origins are skipped with a warning. A "*" entry is
+// dropped because the CORS spec forbids a wildcard with AllowCredentials=true
+// (which this server uses for cookie auth). Startup validation in main.go
+// rejects "*" before reaching here; this is defense-in-depth.
+func parseAllowedOrigins() []string {
+	var origins []string
+	for entry := range strings.SplitSeq(os.Getenv("ALLOWED_ORIGINS"), ",") {
+		trimmed := strings.TrimSpace(entry)
 		if trimmed == "" || trimmed == "*" {
 			continue
 		}
-		allowedOrigins = append(allowedOrigins, trimmed)
-		// Extract host for CSRF TrustedOrigins (expects "host:port" not "http://host:port")
-		host := strings.TrimPrefix(strings.TrimPrefix(trimmed, "https://"), "http://")
-		trustedOrigins = append(trustedOrigins, host)
+		origin, ok := normalizeOrigin(trimmed)
+		if !ok {
+			logger.Warn("ignoring invalid ALLOWED_ORIGINS entry: want scheme://host[:port]", "entry", trimmed)
+			continue
+		}
+		origins = append(origins, origin)
 	}
+	return origins
+}
 
-	return allowedOrigins, trustedOrigins
+// normalizeOrigin reduces a URL to its serialized origin as browsers send it:
+// lower-cased scheme and host, no path, and no port when it is the scheme's
+// default (443 for https, 80 for http). It reports false when raw has no
+// scheme or host.
+func normalizeOrigin(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]" // IPv6 literal
+	}
+	return scheme + "://" + host, true
 }
 
 // parseTrustedProxyHeaders parses the TRUSTED_PROXY_HEADERS env var into the
@@ -207,8 +232,8 @@ func (s *Server) SetupRoutes() http.Handler {
 
 	// CORS configuration - CRITICAL SECURITY FIX
 	// Note: ALLOWED_ORIGINS is validated at startup in main.go
-	allowedOrigins, trustedOrigins := parseAllowedOrigins()
-	logger.Info("CORS configured", "allowed_origins", allowedOrigins, "csrf_trusted_origins", trustedOrigins)
+	allowedOrigins := parseAllowedOrigins()
+	logger.Info("CORS configured", "allowed_origins", allowedOrigins)
 
 	r.Use(cors.Handler(cors.Options{
 		// AllowedOrigins: Only requests from these domains are allowed
@@ -234,7 +259,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	// This is important because CLI uses API keys, not sessions
 	csrfMiddleware := csrf.Protect(
 		[]byte(csrfSecretKey),
-		csrf.TrustedOrigins(trustedOrigins), // Trust the frontend origin(s)
+		csrf.TrustedOrigins(allowedOrigins), // Trust the frontend origin(s)
 		csrf.ErrorHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			log := logger.Ctx(r.Context())
 			log.Warn("CSRF validation failed",
@@ -292,8 +317,8 @@ func (s *Server) SetupRoutes() http.Handler {
 	// 56mw: these two routes are state-changing and session-cookie-authenticated
 	// but sit OUTSIDE the CSRF group below; guard them with the Fetch-Metadata
 	// cross-origin check (covers the state-changing GET that the CSRF library
-	// skips). Reuses trustedOrigins.
-	r.Get("/auth/cli/authorize", withMaxBody(MaxBodyXS, crossOriginGuard(trustedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleCLIAuthorize(s.db, s.oauthConfig.AllowedEmailDomains)))))
+	// skips). Reuses allowedOrigins.
+	r.Get("/auth/cli/authorize", withMaxBody(MaxBodyXS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleCLIAuthorize(s.db, s.oauthConfig.AllowedEmailDomains)))))
 
 	// Device code flow (for CLI on headless/remote machines)
 	backendURL := os.Getenv("BACKEND_URL")
@@ -303,7 +328,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	r.Post("/auth/device/code", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceCode(s.db, backendURL))))
 	r.Post("/auth/device/token", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceToken(s.db, s.oauthConfig.AllowedEmailDomains))))
 	r.Get("/auth/device", withMaxBody(MaxBodyXS, auth.HandleDevicePage(s.db)))
-	r.Post("/auth/device/verify", withMaxBody(MaxBodyS, crossOriginGuard(trustedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceVerify(s.db, s.oauthConfig.AllowedEmailDomains)))))
+	r.Post("/auth/device/verify", withMaxBody(MaxBodyS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceVerify(s.db, s.oauthConfig.AllowedEmailDomains)))))
 
 	// Admin handlers (shared across API routes)
 	adminHandlers := admin.NewHandlers(s.db, s.storage, s.frontendURL, s.oauthConfig.AllowedEmailDomains, s.sharesEnabled)
@@ -718,8 +743,9 @@ func (s *Server) serveSPA(staticDir string) http.HandlerFunc {
 		processed := string(raw)
 		// og:image / twitter:image must be absolute for link-preview crawlers;
 		// index.html ships the relative path, so prefix it with FRONTEND_URL.
-		if base := strings.TrimRight(s.frontendURL, "/"); base != "" {
-			processed = strings.ReplaceAll(processed, `content="/og-image.png"`, `content="`+html.EscapeString(base)+`/og-image.png"`)
+		// FRONTEND_URL arrives without a trailing slash (loadConfig normalizes it).
+		if s.frontendURL != "" {
+			processed = strings.ReplaceAll(processed, `content="/og-image.png"`, `content="`+html.EscapeString(s.frontendURL)+`/og-image.png"`)
 		}
 		// CF-483: RenderDemoBannerScriptTag returns "" when DemoIdentityEmail
 		// is unset, so this is a no-op in non-demo deployments.
