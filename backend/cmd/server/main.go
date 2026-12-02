@@ -331,9 +331,15 @@ func loadConfig() Config {
 		logFatal("missing required env var", "var", "DATABASE_URL")
 	}
 
-	// Validate required frontend configuration
-	if os.Getenv("FRONTEND_URL") == "" {
+	// Validate required frontend configuration. Normalize once so every
+	// FRONTEND_URL join (email links, share URLs, login redirects) can append
+	// "/path" without producing "//path". All readers run after loadConfig.
+	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_URL"), "/")
+	if frontendURL == "" {
 		logFatal("missing required env var", "var", "FRONTEND_URL")
+	}
+	if err := os.Setenv("FRONTEND_URL", frontendURL); err != nil {
+		logFatal("failed to normalize FRONTEND_URL", "error", err)
 	}
 	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
 	if allowedOrigins == "" {

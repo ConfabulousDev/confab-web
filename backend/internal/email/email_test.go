@@ -421,37 +421,24 @@ func TestRenderHTMLTemplate_WordmarkImage(t *testing.T) {
 		ShareURL:    "https://example.com/share/abc123",
 	}
 
-	cases := []struct {
-		name        string
-		frontendURL string
-		wantSrc     string
-	}{
-		{"plain base URL", "https://example.com", `src="https://example.com/email-wordmark.png"`},
-		{"trailing slash is trimmed", "https://example.com/", `src="https://example.com/email-wordmark.png"`},
-		{"multiple trailing slashes are trimmed", "https://example.com//", `src="https://example.com/email-wordmark.png"`},
+	result, err := renderHTMLTemplate(params, "https://example.com")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			result, err := renderHTMLTemplate(params, tc.frontendURL)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !strings.Contains(result, "<img") {
-				t.Error("must render the wordmark as an <img>")
-			}
-			if !strings.Contains(result, tc.wantSrc) {
-				t.Errorf("must point the wordmark at %s; got HTML without it", tc.wantSrc)
-			}
-			if !strings.Contains(result, `alt="Confabulous Code"`) {
-				t.Error(`must give the wordmark alt="Confabulous Code"`)
-			}
-			if strings.Contains(result, `font-size: 22px; color: #1a1a1a;">Confabulous Code</span>`) {
-				t.Error("must no longer render the Georgia-italic text span wordmark")
-			}
-			if !strings.Contains(result, `href="https://example.com/unsubscribe"`) {
-				t.Error("must build the unsubscribe URL from the same trimmed base")
-			}
-		})
+	if !strings.Contains(result, "<img") {
+		t.Error("must render the wordmark as an <img>")
+	}
+	if want := `src="https://example.com/email-wordmark.png"`; !strings.Contains(result, want) {
+		t.Errorf("must point the wordmark at %s; got HTML without it", want)
+	}
+	if !strings.Contains(result, `alt="Confabulous Code"`) {
+		t.Error(`must give the wordmark alt="Confabulous Code"`)
+	}
+	if strings.Contains(result, `font-size: 22px; color: #1a1a1a;">Confabulous Code</span>`) {
+		t.Error("must no longer render the Georgia-italic text span wordmark")
+	}
+	if !strings.Contains(result, `href="https://example.com/unsubscribe"`) {
+		t.Error("must build the unsubscribe URL from the same FRONTEND_URL base")
 	}
 }
 

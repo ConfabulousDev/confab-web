@@ -15,7 +15,7 @@ See [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/m
 |----------|---------|----------|-------------|
 | `PORT` | `8080` | No | HTTP server port |
 | `BACKEND_URL` | `http://localhost:8080` | No | Public URL of the backend; used for CLI device-code authorization flow |
-| `FRONTEND_URL` | `http://localhost:5173` | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL |
+| `FRONTEND_URL` | `http://localhost:5173` | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL. A trailing slash is ignored |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Yes | Comma-separated list of allowed CORS origins |
 | `STATIC_FILES_DIR` | `/app/static` | No | Directory for serving the built frontend |
 | `CSRF_SECRET_KEY` | *(none)* | Yes | CSRF protection secret; must be at least 32 characters |

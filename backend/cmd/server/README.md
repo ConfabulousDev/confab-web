@@ -37,7 +37,7 @@ This package is intentionally thin. Request handlers live in [`internal/api`](..
 |---|---|---|
 | `CSRF_SECRET_KEY` | (required, ≥ 32 chars) | Signing secret for CSRF tokens. |
 | `DATABASE_URL` | (required) | Postgres DSN. |
-| `FRONTEND_URL` | (required) | Public origin of the frontend, used in emails, CORS and the absolute `og:image` URL. |
+| `FRONTEND_URL` | (required) | Public origin of the frontend, used in emails, CORS and the absolute `og:image` URL. `loadConfig` strips trailing slashes and writes the result back to the environment, so every later reader can append `/path`; a value of only slashes is fatal. |
 | `ALLOWED_ORIGINS` | (required) | Comma-separated CORS allow-list. A `*` entry fails startup (credentials are allowed, so origins must be explicit). |
 
 ### Startup safety guard (`security_guard.go`)

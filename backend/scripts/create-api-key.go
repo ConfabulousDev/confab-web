@@ -49,5 +49,5 @@ func main() {
 	fmt.Println(rawKey)
 	fmt.Println()
 	fmt.Println("Configure confab CLI with:")
-	fmt.Printf("  confab cloud configure --backend-url http://localhost:8080 --api-key %s --enable\n", rawKey)
+	fmt.Printf("  confab login --backend-url http://localhost:8080 --api-key %s\n", rawKey)
 }
