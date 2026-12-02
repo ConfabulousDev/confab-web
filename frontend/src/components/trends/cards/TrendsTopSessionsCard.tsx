@@ -25,10 +25,13 @@ interface TrendsTopSessionsCardProps {
 const MODEL_FILTER_CAVEAT =
   'A model filter is active. It narrows to sessions that used the selected model(s); these rows rank by full-session cost, not just that model.';
 
-/** Strip org prefix from "org/repo" → "repo" */
-function formatRepoName(repo: string): string {
-  const parts = repo.split('/');
-  return parts.length > 1 ? parts[parts.length - 1]! : repo;
+/**
+ * Short repo label: "org/repo" → "repo". Trailing slashes and a `.git` suffix
+ * are trimmed first so an unexpected shape never renders a blank label.
+ */
+function repoShortName(repo: string): string {
+  const trimmed = repo.replace(/\/+$/, '').replace(/\.git$/, '');
+  return trimmed.split('/').pop() || repo;
 }
 
 // Diverges from the app-wide getProviderIcon (which defaults to Claude for
@@ -109,7 +112,7 @@ export function TrendsTopSessionsCard({
                 </span>
                 <div className={styles.sessionMeta}>
                   {session.git_repo && (
-                    <span className={styles.repo}>{formatRepoName(session.git_repo)}</span>
+                    <span className={styles.repo}>{repoShortName(session.git_repo)}</span>
                   )}
                   {session.duration_ms != null && (
                     <span>{formatDuration(session.duration_ms)}</span>

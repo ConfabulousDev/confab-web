@@ -55,13 +55,13 @@ func SanitizeGitInfoForSharing(raw any) any {
 // Handles both URL-style (`scheme://[user[:pass]@]host[:port]/owner/repo`) and
 // scp-style (`[user@]host:owner/repo`) remotes.
 //
-// NOTE: this deliberately does NOT reuse db.ExtractRepoName (helpers.go) or the
-// repo_filter.go SQL extraction. Those are display-oriented for the OWNER's own
-// data and leak in edge cases — they fall back to returning the ORIGINAL URL on
-// an unrecognized shape, and don't strip the host for single-segment paths. For
-// non-owner redaction that fallback is a credential/host leak, so this helper
-// keeps a stricter, drop-by-default contract. Do not consolidate them without
-// preserving fail-safe-drop here.
+// NOTE: this deliberately does NOT reuse db.RepoNameFromURL (helpers.go) or its
+// SQL twin RepoExtractExpr (repo_filter.go). Those are display-oriented for the
+// OWNER's own data and leak in edge cases — they fall back to returning the
+// (slash/.git-stripped) URL on an unrecognized shape, and don't strip the host
+// for single-segment paths. For non-owner redaction that fallback is a
+// credential/host leak, so this helper keeps a stricter, drop-by-default
+// contract. Do not consolidate them without preserving fail-safe-drop here.
 func repoDisplayName(repoURL string) string {
 	s := strings.TrimSpace(repoURL)
 	s = strings.TrimRight(s, "/")

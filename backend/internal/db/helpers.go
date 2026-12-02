@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -20,36 +21,35 @@ func IsUniqueViolation(err error) bool {
 	return strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "unique constraint")
 }
 
-// ExtractRepoName extracts the org/repo from a git URL.
+// repoNameRe takes the final `owner/repo` after the last `/` or `:`. It is the
+// Go twin of the third regexp in repoExtractFromURL (repo_filter.go); (?s)
+// makes `.` match newlines as Postgres' `.` does.
+var repoNameRe = regexp.MustCompile(`(?s)^.*[/:]([^/:]+/[^/:]+)$`)
+
+// RepoNameFromURL extracts `owner/repo` from a git remote URL: HTTPS, ssh://
+// and scp-style (`git@host:owner/repo.git`), with or without `.git` and
+// trailing slashes. It strips trailing slashes, then one `.git` suffix, then
+// takes the final `owner/repo` after the last `/` or `:`; input with no such
+// pair is returned after the first two steps. Byte-identical to the SQL
+// fragment RepoExtractExpr — TestRepoExtractExpr_MatchesGoExtractor runs the
+// shared RepoNameCases table through both.
 // Examples:
-//   - "https://github.com/ConfabulousDev/confab-web.git" -> "ConfabulousDev/confab"
-//   - "git@github.com:ConfabulousDev/confab.git" -> "ConfabulousDev/confab"
+//   - "https://github.com/ConfabulousDev/confab-web.git" -> "ConfabulousDev/confab-web"
+//   - "git@github.com:ConfabulousDev/confab.git/" -> "ConfabulousDev/confab"
+//   - "/home/me/repos/repo" -> "repos/repo"
+func RepoNameFromURL(repoURL string) string {
+	repoURL = strings.TrimSuffix(strings.TrimRight(repoURL, "/"), ".git")
+	if m := repoNameRe.FindStringSubmatch(repoURL); m != nil {
+		return m[1]
+	}
+	return repoURL
+}
+
+// ExtractRepoName is RepoNameFromURL returning a pointer, for nullable
+// fields such as the session list's git_repo.
 func ExtractRepoName(repoURL string) *string {
-	// CF-509: strip trailing slashes before the .git strip and the split, so
-	// "https://github.com/owner/repo/" yields "owner/repo" (not "repo/").
-	repoURL = strings.TrimRight(repoURL, "/")
-	// Remove .git suffix if present
-	repoURL = strings.TrimSuffix(repoURL, ".git")
-
-	// Handle HTTPS URLs: https://github.com/org/repo
-	if strings.Contains(repoURL, "://") {
-		parts := strings.Split(repoURL, "/")
-		if len(parts) >= 2 {
-			result := parts[len(parts)-2] + "/" + parts[len(parts)-1]
-			return &result
-		}
-	}
-
-	// Handle SSH URLs: git@github.com:org/repo
-	if strings.Contains(repoURL, "@") && strings.Contains(repoURL, ":") {
-		parts := strings.Split(repoURL, ":")
-		if len(parts) == 2 {
-			return &parts[1]
-		}
-	}
-
-	// Fallback: return the original URL
-	return &repoURL
+	name := RepoNameFromURL(repoURL)
+	return &name
 }
 
 // UnmarshalSessionGitInfo unmarshals git_info JSONB bytes into the session's GitInfo field.

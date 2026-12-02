@@ -97,3 +97,37 @@ describe('TrendsTopSessionsCard configurable N (h7xe)', () => {
     expect(screen.queryByRole('button', { name: '25' })).not.toBeInTheDocument();
   });
 });
+
+// h5c5: each row shows the repo's short name (the last segment of
+// "owner/repo"). Trailing slashes and a .git suffix must never leave the label
+// blank or carry ".git", even if the backend sends an unexpected shape.
+describe('TrendsTopSessionsCard repo label (h5c5)', () => {
+  const renderRepo = (gitRepo: string) => {
+    const data: TrendsTopSessionsCardData = {
+      sessions: [
+        {
+          id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          title: 'Some session',
+          provider: 'claude-code',
+          estimated_cost_usd: '5.00',
+          duration_ms: 60000,
+          git_repo: gitRepo,
+        },
+      ],
+    };
+    render(<TrendsTopSessionsCard data={data} />);
+  };
+
+  it.each([
+    ['org/repo', 'repo'],
+    ['org/repo/', 'repo'],
+    ['org/repo//', 'repo'],
+    ['org/repo.git', 'repo'],
+    ['org/repo.git/', 'repo'],
+    ['https://github.com/org/repo/', 'repo'],
+    ['repo', 'repo'],
+  ])('shows %j as %j', (gitRepo, want) => {
+    renderRepo(gitRepo);
+    expect(screen.getByText(want)).toBeInTheDocument();
+  });
+});

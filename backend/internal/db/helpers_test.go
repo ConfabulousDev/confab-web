@@ -7,34 +7,29 @@ import (
 	"testing"
 )
 
-func TestExtractRepoName(t *testing.T) {
-	cases := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{"https with .git", "https://github.com/ConfabulousDev/confab-web.git", "ConfabulousDev/confab-web"},
-		{"https without .git", "https://github.com/ConfabulousDev/confab-web", "ConfabulousDev/confab-web"},
-		{"ssh with .git", "git@github.com:ConfabulousDev/confab.git", "ConfabulousDev/confab"},
-		{"ssh without .git", "git@github.com:ConfabulousDev/confab", "ConfabulousDev/confab"},
-		{"gitlab https", "https://gitlab.com/group/subgroup/repo.git", "subgroup/repo"},
-		{"non-url string falls through", "just-a-string", "just-a-string"},
-		// CF-509: trailing slashes must not leak into the result.
-		{"https trailing slash", "https://github.com/ConfabulousDev/confab-web/", "ConfabulousDev/confab-web"},
-		{"https double trailing slash", "https://github.com/ConfabulousDev/confab-web//", "ConfabulousDev/confab-web"},
-		{"ssh trailing slash", "git@github.com:ConfabulousDev/confab/", "ConfabulousDev/confab"},
-		{"https .git then slash", "https://github.com/ConfabulousDev/confab-web.git/", "ConfabulousDev/confab-web"},
-		{"bare repo trailing slash falls through", "repo/", "repo"},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := ExtractRepoName(c.input)
-			if got == nil {
-				t.Fatalf("ExtractRepoName(%q) returned nil", c.input)
+// TestRepoNameFromURL pins the canonical git-remote → owner/repo extractor on
+// the shared RepoNameCases table (HTTPS, SSH, scp, trailing slashes, .git).
+func TestRepoNameFromURL(t *testing.T) {
+	for _, c := range RepoNameCases {
+		t.Run(c.Name, func(t *testing.T) {
+			if got := RepoNameFromURL(c.Input); got != c.Want {
+				t.Errorf("RepoNameFromURL(%q) = %q, want %q", c.Input, got, c.Want)
 			}
-			if *got != c.want {
-				t.Errorf("ExtractRepoName(%q) = %q, want %q", c.input, *got, c.want)
+		})
+	}
+}
+
+// TestExtractRepoName_DelegatesToRepoNameFromURL: the *string wrapper used by
+// the session list must return exactly what RepoNameFromURL returns.
+func TestExtractRepoName_DelegatesToRepoNameFromURL(t *testing.T) {
+	for _, c := range RepoNameCases {
+		t.Run(c.Name, func(t *testing.T) {
+			got := ExtractRepoName(c.Input)
+			if got == nil {
+				t.Fatalf("ExtractRepoName(%q) returned nil", c.Input)
+			}
+			if *got != c.Want {
+				t.Errorf("ExtractRepoName(%q) = %q, want %q", c.Input, *got, c.Want)
 			}
 		})
 	}

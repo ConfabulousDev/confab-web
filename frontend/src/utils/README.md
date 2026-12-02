@@ -39,7 +39,7 @@ Utility functions for formatting, computation, and data transformation. Pure fun
 | `formatDateTime` | `(date: Date) => string` | "Mar 7, 2026, 02:30 PM" format |
 | `formatModelName` | `(model: string) => string` | Technical format: "claude-sonnet-4.5" |
 | `formatModelDisplayName` | `(model: string) => string` | User-friendly label ("Opus 4.1", "GPT-5"). Handles full ids and bare tokens_v2 family keys; shared by Session + TokensV2 cards (mp4e) |
-| `formatRepoName` | `(repoUrl: string) => string` | Extract "user/repo" from full URL |
+| `formatRepoName` | `(repoUrl: string) => string` | Extract "owner/repo" from a git remote (HTTPS, `ssh://`, scp-style; trailing `/` and `.git` stripped) — same algorithm as the backend `db.RepoNameFromURL` |
 | `formatCalendarDate` | `(isoDate: string) => string` | `YYYY-MM-DD` → "January 9, 2026", formatted in UTC so it never shifts a day |
 | `plural` | `(count: number, singular: string, pluralForm?: string) => string` | "1 edit" / "2 edits"; `pluralForm` (default `singular + 's'`) for irregular plurals. Shared by the transcript cards (SubagentCard, ArtifactTool, server-tool badges) |
 

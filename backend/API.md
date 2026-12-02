@@ -416,6 +416,8 @@ Authorization: Bearer <api_key>
 }
 ```
 
+`metadata.repo` is the `owner/repo` extracted from the session's git remote (HTTPS, SSH or `ssh://` remotes, with or without `.git` and trailing slashes). `metadata.repo` and `metadata.branch` are omitted when the session has no repo URL or branch respectively.
+
 **Access rules:** Follows the canonical access model (CF-132). Owner always has access. Recipient shares, system shares, and public shares also grant access, and so does admin status (`SUPER_ADMIN_EMAILS` or `users.is_admin`, read-only and redacted). The `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` env var (on-prem) is respected.
 
 **Error responses:**
@@ -781,7 +783,7 @@ Returns aggregated analytics across sessions **visible to the authenticated user
 | `filter_options.repos` | string[] | Repo names (`owner/name`) from the caller's **listable** visible sessions, alphabetical. Fork→upstream collapsed via `db.RepoRootExpr`, resolved live per session from its own `git_info` (CF-510). Static across active filters; each option maps to ≥1 listable session (0407). CF-495. |
 | `filter_options.models` | string[] | Distinct normalized model-family keys (family + `"· fast"` variants) across the caller's **listable** visible sessions, alphabetical, excluding the empty Unknown key. Static across active filters; sources the model dropdown; each option maps to ≥1 listable session (0407). May be empty/sparse until the `tokens_v2` backfill (`POST /cards/invalidate` + precompute) completes. 2hh1. |
 | `cards.top_sessions.sessions[].duration_ms` | int\|null | Session duration in milliseconds |
-| `cards.top_sessions.sessions[].git_repo` | string\|null | Extracted repo name (e.g., "org/repo") |
+| `cards.top_sessions.sessions[].git_repo` | string\|null | The session's own `owner/repo`, extracted from its git remote (HTTPS, SSH or `ssh://`, trailing slashes and `.git` stripped); null when it has no repo |
 
 **Errors:**
 - `400` - Invalid date format or range exceeds 90 days

@@ -1158,6 +1158,68 @@ func TestGetTrends_TopSessions(t *testing.T) {
 	}
 }
 
+// h5c5 — the Costliest Sessions git_repo is the session's own owner/repo,
+// extracted by the shared SQL fragment (db.RepoExtractExpr): trailing slashes
+// and scp-style SSH remotes must yield owner/repo, never the full URL.
+func TestGetTrends_TopSessions_GitRepoUsesSharedExtractor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "trends-top-repo@test.com", "Trends TopRepo User")
+	ctx := context.Background()
+	store := analytics.NewStore(env.DB.Conn())
+
+	cases := []struct {
+		externalID string
+		repoURL    string
+		cost       float64
+		want       string
+	}{
+		{"top-repo-slash", "https://github.com/org/slash-repo/", 3.00, "org/slash-repo"},
+		{"top-repo-gitslash", "https://github.com/org/gitslash-repo.git/", 2.00, "org/gitslash-repo"},
+		{"top-repo-ssh", "git@github.com:org/ssh-repo/", 1.00, "org/ssh-repo"},
+	}
+	for _, c := range cases {
+		id := testutil.CreateTestSessionFull(t, env, user.ID, c.externalID, testutil.TestSessionFullOpts{
+			RepoURL: c.repoURL,
+			Summary: c.externalID,
+		})
+		if err := store.UpsertCards(ctx, &analytics.Cards{
+			TokensV2: v2TokensCard(id, 1000, 500, 0, 0, c.cost),
+		}); err != nil {
+			t.Fatalf("UpsertCards (%s) failed: %v", c.externalID, err)
+		}
+	}
+
+	now := time.Now().UTC()
+	response, err := store.GetTrends(ctx, user.ID, analytics.TrendsRequest{
+		StartTS: now.Add(-7 * 24 * time.Hour).Unix(),
+		EndTS:   now.Add(24 * time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatalf("GetTrends failed: %v", err)
+	}
+	if response.Cards.TopSessions == nil {
+		t.Fatal("expected TopSessions card to be non-nil")
+	}
+	sessions := response.Cards.TopSessions.Sessions
+	if len(sessions) != len(cases) {
+		t.Fatalf("TopSessions length = %d, want %d", len(sessions), len(cases))
+	}
+	// Cases are listed in descending cost order, matching the card's order.
+	for i, c := range cases {
+		if sessions[i].GitRepo == nil {
+			t.Errorf("%s: GitRepo = nil, want %q", c.repoURL, c.want)
+		} else if *sessions[i].GitRepo != c.want {
+			t.Errorf("%s: GitRepo = %q, want %q", c.repoURL, *sessions[i].GitRepo, c.want)
+		}
+	}
+}
+
 func TestGetTrends_TopSessionsEmpty(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
