@@ -253,20 +253,10 @@ func TestAuthenticatePasswordLockout(t *testing.T) {
 	})
 
 	t.Run("rejects login attempts when locked", func(t *testing.T) {
-		// Create another user for this test
-		hash := hashPassword(t, "lockeduser")
-		_, err := store.CreatePasswordUser(ctx, "locked@example.com", hash, false)
-		if err != nil {
-			t.Fatalf("CreatePasswordUser failed: %v", err)
-		}
-
-		// Lock the account
-		for range dbauth.MaxFailedAttempts {
-			store.AuthenticatePassword(ctx, "locked@example.com", "wrongpassword")
-		}
+		createAndLock(t, store, "locked@example.com", "lockeduser")
 
 		// Try with correct password - should still be locked
-		_, err = store.AuthenticatePassword(ctx, "locked@example.com", "lockeduser")
+		_, err := store.AuthenticatePassword(ctx, "locked@example.com", "lockeduser")
 		if err != db.ErrAccountLocked {
 			t.Errorf("expected ErrAccountLocked even with correct password, got %v", err)
 		}
@@ -294,6 +284,117 @@ func TestAuthenticatePasswordLockout(t *testing.T) {
 			t.Errorf("should still be able to login after 2 failures: %v", err)
 		}
 	})
+
+	t.Run("wrong password after lockout expiry does not re-lock", func(t *testing.T) {
+		const email = "expired-wrong@example.com"
+		createAndLock(t, store, email, "expiredwrong")
+		expireLock(t, env, email)
+
+		_, err := store.AuthenticatePassword(ctx, email, "wrongpassword")
+		if err != db.ErrInvalidCredentials {
+			t.Fatalf("first wrong password after expiry: expected ErrInvalidCredentials, got %v", err)
+		}
+		attempts, lockedUntil := readLockState(t, env, email)
+		if attempts != 1 {
+			t.Errorf("failed_attempts after expiry + one failure: expected 1 (count restarted), got %d", attempts)
+		}
+		if lockedUntil != nil {
+			t.Errorf("locked_until after expiry + one failure: expected NULL, got %v", *lockedUntil)
+		}
+
+		// A fresh full set of attempts: failures 2-4 are plain rejections,
+		// failure 5 locks again.
+		for i := 2; i <= dbauth.MaxFailedAttempts; i++ {
+			_, err := store.AuthenticatePassword(ctx, email, "wrongpassword")
+			want := db.ErrInvalidCredentials
+			if i == dbauth.MaxFailedAttempts {
+				want = db.ErrAccountLocked
+			}
+			if err != want {
+				t.Errorf("failure %d after expiry: expected %v, got %v", i, want, err)
+			}
+		}
+	})
+
+	t.Run("wrong password within the lock window stays locked", func(t *testing.T) {
+		const email = "active-lock@example.com"
+		createAndLock(t, store, email, "activelock")
+		_, lockedBefore := readLockState(t, env, email)
+		if lockedBefore == nil {
+			t.Fatal("expected locked_until to be set after max failed attempts")
+		}
+
+		_, err := store.AuthenticatePassword(ctx, email, "wrongpassword")
+		if err != db.ErrAccountLocked {
+			t.Fatalf("wrong password during active lock: expected ErrAccountLocked, got %v", err)
+		}
+		_, lockedAfter := readLockState(t, env, email)
+		if lockedAfter == nil || lockedAfter.Before(*lockedBefore) {
+			t.Errorf("locked_until during active lock: expected unchanged or later than %v, got %v", *lockedBefore, lockedAfter)
+		}
+	})
+
+	t.Run("correct password after lockout expiry succeeds and resets", func(t *testing.T) {
+		const email = "expired-right@example.com"
+		createAndLock(t, store, email, "expiredright")
+		expireLock(t, env, email)
+
+		user, err := store.AuthenticatePassword(ctx, email, "expiredright")
+		if err != nil {
+			t.Fatalf("correct password after expiry: expected success, got %v", err)
+		}
+		if user == nil || user.Email != email {
+			t.Fatalf("correct password after expiry: expected user %s, got %+v", email, user)
+		}
+		attempts, lockedUntil := readLockState(t, env, email)
+		if attempts != 0 || lockedUntil != nil {
+			t.Errorf("after successful login: expected failed_attempts=0 and locked_until NULL, got %d and %v", attempts, lockedUntil)
+		}
+	})
+}
+
+// createAndLock creates a password user and fails MaxFailedAttempts logins so
+// the account ends up locked.
+func createAndLock(t *testing.T, store *dbauth.Store, email, password string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := store.CreatePasswordUser(ctx, email, hashPassword(t, password), false); err != nil {
+		t.Fatalf("CreatePasswordUser failed: %v", err)
+	}
+	for range dbauth.MaxFailedAttempts {
+		store.AuthenticatePassword(ctx, email, "wrongpassword")
+	}
+}
+
+// expireLock moves the identity's lock into the past, as if LockoutDuration
+// had elapsed, leaving failed_attempts untouched.
+func expireLock(t *testing.T, env *testutil.TestEnvironment, email string) {
+	t.Helper()
+	res, err := env.DB.Exec(context.Background(), `
+		UPDATE identity_passwords SET locked_until = NOW() - interval '1 minute'
+		WHERE identity_id = (SELECT id FROM user_identities WHERE provider = 'password' AND provider_id = $1)`, email)
+	if err != nil {
+		t.Fatalf("expire lock: %v", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatalf("expire lock: expected 1 row updated, got %d", n)
+	}
+}
+
+// readLockState returns the identity's failed_attempts and locked_until.
+func readLockState(t *testing.T, env *testutil.TestEnvironment, email string) (int, *time.Time) {
+	t.Helper()
+	var attempts int
+	var lockedUntil *time.Time
+	err := env.DB.QueryRow(context.Background(), `
+		SELECT p.failed_attempts, p.locked_until
+		FROM identity_passwords p
+		JOIN user_identities i ON i.id = p.identity_id
+		WHERE i.provider = 'password' AND i.provider_id = $1`, email).Scan(&attempts, &lockedUntil)
+	if err != nil {
+		t.Fatalf("read lock state: %v", err)
+	}
+	return attempts, lockedUntil
 }
 
 // TestAuthenticatePasswordInactiveUser tests that inactive users cannot login
