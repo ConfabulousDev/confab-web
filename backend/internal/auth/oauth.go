@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	htmltemplate "html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -827,36 +828,21 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 		keyID, createdAt, err := authStore.ReplaceAPIKey(ctx, session.userID, keyHash, keyName)
 		if err != nil {
 			if err == db.ErrAPIKeyLimitExceeded {
-				// Redirect to callback with error that CLI can handle
-				redirectURL := fmt.Sprintf("%s?error=api_key_limit_exceeded", callback)
 				log.Warn("API key limit exceeded", "user_id", session.userID)
-				// Also show a helpful page before redirecting
-				html := fmt.Sprintf(`<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta http-equiv="refresh" content="5;url=%s">
-    <title>API Key Limit Reached - Confabulous Code</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #fafafa; color: #1a1a1a; }
-        .container { background: #fff; padding: 2.5rem; border-radius: 6px; border: 1px solid #e5e5e5; box-shadow: 0 1px 3px rgba(0,0,0,0.08); text-align: center; max-width: 500px; }
-        h1 { color: #dc2626; font-size: 1.25rem; font-weight: 600; margin-bottom: 0.75rem; }
-        p { color: #666; font-size: 0.875rem; margin-bottom: 1rem; }
-        a { color: #0066cc; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>API Key Limit Reached</h1>
-        <p>You have reached the maximum number of API keys. Please delete some unused keys before creating new ones.</p>
-        <p><a href="%s/settings/api-keys">Manage your API keys</a></p>
-        <p style="font-size: 0.75rem; color: #999;">Redirecting to CLI in 5 seconds...</p>
-    </div>
-</body>
-</html>`, redirectURL, frontendURL)
+				// Show a helpful page that then refreshes to the callback with an
+				// error the CLI can handle.
+				redirectURL, ok := cliCallbackURLOrError(w, log, callback, "error", "api_key_limit_exceeded")
+				if !ok {
+					return
+				}
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(http.StatusConflict)
-				w.Write([]byte(html))
+				if err := apiKeyLimitPageTmpl.Execute(w, apiKeyLimitPage{
+					RedirectURL:   redirectURL,
+					ManageKeysURL: frontendURL + "/settings/api-keys",
+				}); err != nil {
+					log.Error("Failed to render API key limit page", "error", err)
+				}
 				return
 			}
 			log.Error("Failed to create API key in database", "error", err, "user_id", session.userID)
@@ -871,10 +857,74 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 			"created_at", createdAt)
 
 		// Redirect to callback with API key
-		redirectURL := fmt.Sprintf("%s?key=%s", callback, apiKey)
+		redirectURL, ok := cliCallbackURLOrError(w, log, callback, "key", apiKey)
+		if !ok {
+			return
+		}
 		http.Redirect(w, r, redirectURL, http.StatusTemporaryRedirect)
 	}
 }
+
+// cliCallbackURL returns callback with key=val set in its query string,
+// keeping any existing params. Re-serializing through net/url percent-encodes
+// characters such as " < > in the path and query, so the result is safe to
+// place in a Location header or (via html/template) an HTML attribute.
+func cliCallbackURL(callback, key, val string) (string, error) {
+	u, err := url.Parse(callback)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set(key, val)
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+// cliCallbackURLOrError wraps cliCallbackURL for HandleCLIAuthorize. The
+// callback already passed isLocalhostURL, so a parse failure is unexpected;
+// it is logged and answered with 400. ok is false when a response was written.
+func cliCallbackURLOrError(w http.ResponseWriter, log *slog.Logger, callback, key, val string) (string, bool) {
+	u, err := cliCallbackURL(callback, key, val)
+	if err != nil {
+		log.Error("Failed to build CLI callback URL", "error", err)
+		http.Error(w, "Invalid callback URL", http.StatusBadRequest)
+		return "", false
+	}
+	return u, true
+}
+
+// apiKeyLimitPage is the data for apiKeyLimitPageTmpl.
+type apiKeyLimitPage struct {
+	RedirectURL   string // CLI callback with error=api_key_limit_exceeded
+	ManageKeysURL string // frontend API key settings page
+}
+
+// apiKeyLimitPageTmpl is the 409 page HandleCLIAuthorize shows when the user is
+// at db.MaxAPIKeysPerUser. html/template escapes both URLs contextually: the
+// callback is user-controlled (gpdh).
+var apiKeyLimitPageTmpl = htmltemplate.Must(htmltemplate.New("api-key-limit").Parse(`<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="refresh" content="5;url={{.RedirectURL}}">
+    <title>API Key Limit Reached - Confabulous Code</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #fafafa; color: #1a1a1a; }
+        .container { background: #fff; padding: 2.5rem; border-radius: 6px; border: 1px solid #e5e5e5; box-shadow: 0 1px 3px rgba(0,0,0,0.08); text-align: center; max-width: 500px; }
+        h1 { color: #dc2626; font-size: 1.25rem; font-weight: 600; margin-bottom: 0.75rem; }
+        p { color: #666; font-size: 0.875rem; margin-bottom: 1rem; }
+        a { color: #0066cc; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>API Key Limit Reached</h1>
+        <p>You have reached the maximum number of API keys. Please delete some unused keys before creating new ones.</p>
+        <p><a href="{{.ManageKeysURL}}">Manage your API keys</a></p>
+        <p style="font-size: 0.75rem; color: #999;">Redirecting to CLI in 5 seconds...</p>
+    </div>
+</body>
+</html>`))
 
 // isLocalhostURL reports whether urlStr is a safe HandleCLIAuthorize callback:
 // http scheme, host localhost or 127.0.0.1, no userinfo, valid port if any.
