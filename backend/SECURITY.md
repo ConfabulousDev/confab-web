@@ -160,6 +160,10 @@ Headless flow: the same key can also be obtained via the OAuth 2.0 device-code f
 - ✅ **Unbiased user codes.** The human-friendly `user_code` is generated with rejection sampling over its 31-symbol alphabet, so every symbol is equiprobable (a plain `byte % 31` would favor the first 8 symbols, shrinking the effective keyspace).
 - ✅ **Per-verifier brute-force lockout.** `POST /auth/device/verify` binds a logged-in viewer's session to a pending device code. Beyond the shared per-IP rate limit, each verifier (keyed by user ID) is locked out for 15 minutes after 5 failed `user_code` submissions, mirroring the password-auth lockout — defense-in-depth against a logged-in attacker brute-forcing outstanding codes within the short expiry window. The lockout is in-memory (no DB write per attempt) and resets on a successful authorization. Keying on user ID (not session ID) means it cannot be bypassed by re-logging-in.
 
+**Password-login lockout (4ah9):**
+
+- ✅ **Per-identity lockout.** `POST /auth/password/login` locks a password identity for 15 minutes after 5 consecutive failed attempts (`MaxFailedAttempts` / `LockoutDuration` in `internal/db/dbauth/password.go`); while locked, even the correct password is refused. A successful login or an expired lock restarts the count, so the first wrong password after a lockout ends does not re-lock the account. The count lives in `identity_passwords`, so it survives restarts and is shared across instances.
+
 ### Admin authorization (5k4v)
 
 Access to the `/api/v1/admin/` panel is gated by the **union** of two signals: the `SUPER_ADMIN_EMAILS` env allowlist OR the per-user `users.is_admin` column. Either grants admin; neither is a 403. The column is toggleable at runtime by any admin via `POST /admin/users/{id}/grant-admin` / `revoke-admin` (CSRF-protected, audit-logged), so admins are managed without an env edit + restart.

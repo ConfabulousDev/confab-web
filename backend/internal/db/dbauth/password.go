@@ -36,7 +36,9 @@ const (
 const dummyPasswordHash = "$2a$12$baXy3aUqA6YTfCrnFu9Iv.Y.fkuZA/N/tVOakmzltx87fa3xkl1GC"
 
 // AuthenticatePassword verifies email/password and returns the user if valid.
-// Handles account lockout after too many failed attempts.
+// After MaxFailedAttempts consecutive failures the identity is locked for
+// LockoutDuration; a successful login or the first failure after the lock
+// expires restarts the count.
 func (s *Store) AuthenticatePassword(ctx context.Context, email, password string) (*models.User, error) {
 	tx, err := s.conn().BeginTx(ctx, nil)
 	if err != nil {
@@ -79,18 +81,25 @@ func (s *Store) AuthenticatePassword(ctx context.Context, email, password string
 		return nil, fmt.Errorf("failed to query password identity: %w", err)
 	}
 
+	now := time.Now()
+
 	// Check if account is locked
-	if lockedUntil != nil && time.Now().Before(*lockedUntil) {
+	if lockedUntil != nil && now.Before(*lockedUntil) {
 		return nil, db.ErrAccountLocked
 	}
 
 	// Verify password
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(password)); err != nil {
-		// Increment failed attempts
+		// A lock that is still set here has expired (an active one returned
+		// above). An expired lockout restarts the count, so the first failure
+		// after it gets a full set of attempts instead of re-locking at once.
+		if lockedUntil != nil {
+			failedAttempts = 0
+		}
 		newAttempts := failedAttempts + 1
 		var newLockedUntil *time.Time
 		if newAttempts >= MaxFailedAttempts {
-			lockTime := time.Now().Add(LockoutDuration)
+			lockTime := now.Add(LockoutDuration)
 			newLockedUntil = &lockTime
 		}
 
