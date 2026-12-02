@@ -43,10 +43,12 @@ func (s *Store) FindOrCreateUserByOAuth(ctx context.Context, info models.OAuthUs
 			return nil, fmt.Errorf("failed to update user: %w", err)
 		}
 
-		// Update provider username if changed
+		// Refresh the provider username of the identity that just logged in,
+		// keyed on (provider, provider_id) like the lookup above: a user may
+		// hold several identities from one provider (z9sc).
 		if info.ProviderUsername != "" {
-			updateIdentitySQL := `UPDATE user_identities SET provider_username = $1 WHERE user_id = $2 AND provider = $3`
-			if _, err = tx.ExecContext(ctx, updateIdentitySQL, info.ProviderUsername, user.ID, info.Provider); err != nil {
+			updateIdentitySQL := `UPDATE user_identities SET provider_username = $1 WHERE provider = $2 AND provider_id = $3`
+			if _, err = tx.ExecContext(ctx, updateIdentitySQL, info.ProviderUsername, info.Provider, info.ProviderID); err != nil {
 				return nil, fmt.Errorf("failed to update identity: %w", err)
 			}
 		}
