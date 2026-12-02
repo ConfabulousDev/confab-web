@@ -16,9 +16,13 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
-// parseSessionListResult parses the new paginated response shape from api.HandleListSessions
+// parseSessionListResult requires a 200 and parses the paginated response
+// shape from api.HandleListSessions.
 func parseSessionListResult(t *testing.T, rr *httptest.ResponseRecorder) *db.SessionListResult {
 	t.Helper()
+	if rr.Code != http.StatusOK {
+		t.Fatalf("Expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
 	var result db.SessionListResult
 	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
 		t.Fatalf("Failed to parse response: %v. Body: %s", err, rr.Body.String())
@@ -32,7 +36,6 @@ func TestListSessionsWithSharedSessions(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 
@@ -228,7 +231,6 @@ func TestListSessionsWithSystemShares(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 
@@ -395,7 +397,6 @@ func TestListSessionsWithFilters_API(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 
@@ -489,7 +490,6 @@ func TestListSessionsWithCursor_API(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
 
 	ctx := context.Background()
 

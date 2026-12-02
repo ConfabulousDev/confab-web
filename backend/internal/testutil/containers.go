@@ -22,8 +22,8 @@ import (
 type TestEnvironment struct {
 	DB                *db.DB
 	Storage           *storage.S3Storage
-	PostgresContainer *postgres.PostgresContainer
-	MinioContainer    *minio.MinioContainer
+	postgresContainer *postgres.PostgresContainer
+	minioContainer    *minio.MinioContainer
 	Ctx               context.Context
 }
 
@@ -53,7 +53,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 				"-c", "synchronous_commit=off",
 			},
 		}),
-		testcontainers.WithWaitStrategy(PostgresWaitStrategy()),
+		testcontainers.WithWaitStrategy(postgresWaitStrategy()),
 	)
 	if err != nil {
 		t.Fatalf("Failed to start postgres container: %v", err)
@@ -88,7 +88,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 		"bitnamilegacy/minio:2025.7.23-debian-12-r5",
 		minio.WithUsername("minioadmin"),
 		minio.WithPassword("minioadmin"),
-		testcontainers.WithWaitStrategy(MinioWaitStrategy()),
+		testcontainers.WithWaitStrategy(minioWaitStrategy()),
 		testcontainers.CustomizeRequest(testcontainers.GenericContainerRequest{
 			ConfigModifier: func(c *container.Config) {
 				c.User = "0"
@@ -142,8 +142,8 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 	env := &TestEnvironment{
 		DB:                database,
 		Storage:           s3Storage,
-		PostgresContainer: postgresContainer,
-		MinioContainer:    minioContainer,
+		postgresContainer: postgresContainer,
+		minioContainer:    minioContainer,
 		Ctx:               ctx,
 	}
 
@@ -164,14 +164,14 @@ func (e *TestEnvironment) Cleanup(t *testing.T) {
 		}
 	}
 
-	if e.PostgresContainer != nil {
-		if err := e.PostgresContainer.Terminate(e.Ctx); err != nil {
+	if e.postgresContainer != nil {
+		if err := e.postgresContainer.Terminate(e.Ctx); err != nil {
 			t.Logf("Warning: failed to terminate postgres container: %v", err)
 		}
 	}
 
-	if e.MinioContainer != nil {
-		if err := e.MinioContainer.Terminate(e.Ctx); err != nil {
+	if e.minioContainer != nil {
+		if err := e.minioContainer.Terminate(e.Ctx); err != nil {
 			t.Logf("Warning: failed to terminate minio container: %v", err)
 		}
 	}
@@ -208,13 +208,13 @@ func (e *TestEnvironment) CleanDB(t *testing.T) {
 	}
 }
 
-// PostgresWaitStrategy returns the wait strategy used when starting the
+// postgresWaitStrategy returns the wait strategy used when starting the
 // Postgres test container. Timeouts are deliberately generous (60s log,
 // 30s port) because go test ./... starts many container instances in
 // parallel across packages and a loaded docker daemon can lag well past
 // the testcontainers defaults. Healthy starts still complete within ~1s
 // thanks to the tight poll intervals. Pinned by TestPostgresWaitStrategy_Timeouts.
-func PostgresWaitStrategy() wait.Strategy {
+func postgresWaitStrategy() wait.Strategy {
 	return wait.ForAll(
 		wait.ForLog("database system is ready to accept connections").
 			WithOccurrence(2).
@@ -226,11 +226,11 @@ func PostgresWaitStrategy() wait.Strategy {
 	)
 }
 
-// MinioWaitStrategy returns the wait strategy used when starting the MinIO
-// test container. Same rationale as PostgresWaitStrategy: a 90s ceiling
+// minioWaitStrategy returns the wait strategy used when starting the MinIO
+// test container. Same rationale as postgresWaitStrategy: a 90s ceiling
 // absorbs cross-package docker contention without slowing the common
 // healthy-start case. Pinned by TestMinioWaitStrategy_Timeout.
-func MinioWaitStrategy() wait.Strategy {
+func minioWaitStrategy() wait.Strategy {
 	return wait.ForHTTP("/minio/health/live").
 		WithPort("9000/tcp").
 		WithStartupTimeout(90 * time.Second).

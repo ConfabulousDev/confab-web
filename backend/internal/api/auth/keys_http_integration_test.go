@@ -3,7 +3,6 @@ package auth_test
 import (
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,8 +17,6 @@ import (
 //
 // These tests run against a real HTTP server with the production router.
 // API key endpoints require session auth + CSRF for state-changing operations.
-//
-// setupKeysTestServer lives in setup_test.go alongside the other auth helpers.
 // =============================================================================
 
 // =============================================================================
@@ -31,8 +28,6 @@ func TestCreateAPIKey_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("creates API key successfully", func(t *testing.T) {
@@ -41,7 +36,7 @@ func TestCreateAPIKey_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		reqBody := api.CreateAPIKeyRequest{
@@ -95,7 +90,7 @@ func TestCreateAPIKey_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		reqBody := api.CreateAPIKeyRequest{
@@ -129,7 +124,7 @@ func TestCreateAPIKey_HTTP_Integration(t *testing.T) {
 			testutil.CreateTestAPIKey(t, env, user.ID, "hash"+strconv.Itoa(i), "Key "+strconv.Itoa(i))
 		}
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Post("/api/v1/keys", api.CreateAPIKeyRequest{Name: "One Too Many"})
@@ -154,7 +149,7 @@ func TestCreateAPIKey_HTTP_Integration(t *testing.T) {
 	t.Run("returns 401 for unauthenticated request", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
 
 		reqBody := api.CreateAPIKeyRequest{
@@ -182,8 +177,6 @@ func TestListAPIKeys_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("lists all API keys for user", func(t *testing.T) {
@@ -196,7 +189,7 @@ func TestListAPIKeys_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestAPIKey(t, env, user.ID, "hash1", "Key One")
 		testutil.CreateTestAPIKey(t, env, user.ID, "hash2", "Key Two")
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/keys")
@@ -238,7 +231,7 @@ func TestListAPIKeys_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/keys")
@@ -268,7 +261,7 @@ func TestListAPIKeys_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestAPIKey(t, env, user1.ID, "hash1", "User1 Key")
 		testutil.CreateTestAPIKey(t, env, user2.ID, "hash2", "User2 Key")
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/keys")
@@ -294,7 +287,7 @@ func TestListAPIKeys_HTTP_Integration(t *testing.T) {
 	t.Run("returns 401 for unauthenticated request", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
 
 		resp, err := client.Get("/api/v1/keys")
@@ -316,8 +309,6 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("deletes API key successfully", func(t *testing.T) {
@@ -327,7 +318,7 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 		keyID := testutil.CreateTestAPIKey(t, env, user.ID, "hash1", "Key to Delete")
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Delete("/api/v1/keys/" + strconv.FormatInt(keyID, 10))
@@ -357,7 +348,7 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Delete("/api/v1/keys/99999")
@@ -379,7 +370,7 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 		// Create key for user2
 		keyID := testutil.CreateTestAPIKey(t, env, user2.ID, "hash1", "User2 Key")
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		// Try to delete as user1
@@ -410,7 +401,7 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Delete("/api/v1/keys/invalid")
@@ -425,7 +416,7 @@ func TestDeleteAPIKey_HTTP_Integration(t *testing.T) {
 	t.Run("returns 401 for unauthenticated request", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupKeysTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
 
 		resp, err := client.Delete("/api/v1/keys/123")

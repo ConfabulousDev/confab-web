@@ -22,9 +22,9 @@ type authConfigFeatures struct {
 	SupportEmail        string `json:"support_email"`
 }
 
-// UpdateChecker is the contract handleAuthConfig needs from updatecheck. The
+// updateStatusChecker is the contract handleAuthConfig needs from updatecheck. The
 // interface lets tests inject a canned Status without GitHub roundtrips.
-type UpdateChecker interface {
+type updateStatusChecker interface {
 	Status(ctx context.Context) updatecheck.Status
 }
 

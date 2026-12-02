@@ -24,7 +24,7 @@ import (
 //	<tool id="3" name="StrReplace">internal/api/session_handler.go</tool>
 //	</transcript>
 func PrepareCursorTranscript(messages []*CursorMessage) (string, map[int]string) {
-	cfg := DefaultFormatConfig()
+	cfg := defaultFormatConfig()
 	idMap := make(map[int]string)
 	counter := 0
 	var b strings.Builder

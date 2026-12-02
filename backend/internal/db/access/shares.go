@@ -2,7 +2,6 @@ package access
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -27,10 +26,7 @@ func (s *Store) CreateShare(ctx context.Context, sessionID string, userID int64,
 		`SELECT external_id, session_type FROM sessions WHERE id = $1 AND user_id = $2`,
 		sessionID, userID).Scan(&externalID, &rawProvider)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrSessionNotFound
-		}
-		if db.IsInvalidUUIDError(err) {
+		if isSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to verify session: %w", err)
@@ -144,10 +140,7 @@ func (s *Store) CreateSystemShare(ctx context.Context, sessionID string, expires
 		`SELECT external_id, session_type FROM sessions WHERE id = $1`,
 		sessionID).Scan(&externalID, &rawProvider)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrSessionNotFound
-		}
-		if db.IsInvalidUUIDError(err) {
+		if isSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)
@@ -233,10 +226,7 @@ func (s *Store) ListShares(ctx context.Context, sessionID string, userID int64) 
 		`SELECT external_id, session_type FROM sessions WHERE id = $1 AND user_id = $2`,
 		sessionID, userID).Scan(&externalID, &rawProvider)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrSessionNotFound
-		}
-		if db.IsInvalidUUIDError(err) {
+		if isSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to verify session: %w", err)

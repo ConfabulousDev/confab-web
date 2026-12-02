@@ -40,8 +40,8 @@ func TestParseLine_AssistantMessage(t *testing.T) {
 	if line.GetModel() != "claude-sonnet-4" {
 		t.Errorf("GetModel = %s, want claude-sonnet-4", line.GetModel())
 	}
-	if line.GetStopReason() != "end_turn" {
-		t.Errorf("GetStopReason = %s, want end_turn", line.GetStopReason())
+	if line.Message.StopReason != "end_turn" {
+		t.Errorf("StopReason = %s, want end_turn", line.Message.StopReason)
 	}
 }
 
@@ -617,4 +617,58 @@ func TestHasToolUse(t *testing.T) {
 			t.Error("HasToolUse should return true for assistant with text and tool_use")
 		}
 	})
+}
+
+// TestParseToolUseResult_ServerToolUseAndSpeed: the subagent usage object is
+// hand-parsed from a map, so the nested server_tool_use counters and the speed
+// flag (both of which drive CalculateTotalCost for file-less sub-agents) need
+// explicit extraction.
+func TestParseToolUseResult_ServerToolUseAndSpeed(t *testing.T) {
+	m := map[string]any{
+		"agentId": "agent-1",
+		"usage": map[string]any{
+			"input_tokens":  float64(10),
+			"output_tokens": float64(20),
+			"speed":         "fast",
+			"server_tool_use": map[string]any{
+				"web_search_requests":     float64(3),
+				"web_fetch_requests":      float64(2),
+				"code_execution_requests": float64(1),
+			},
+		},
+	}
+	r := parseToolUseResult(m)
+	if r.Usage == nil {
+		t.Fatal("usage not parsed")
+	}
+	if r.Usage.Speed != SpeedFast {
+		t.Errorf("Speed = %q, want %q", r.Usage.Speed, SpeedFast)
+	}
+	stu := r.Usage.ServerToolUse
+	if stu == nil {
+		t.Fatal("ServerToolUse not parsed")
+	}
+	if stu.WebSearchRequests != 3 || stu.WebFetchRequests != 2 || stu.CodeExecutionRequests != 1 {
+		t.Errorf("ServerToolUse = %+v, want {3 2 1}", *stu)
+	}
+}
+
+// TestParseToolUseResult_ServerToolUse_WrongTypes: non-numeric counters are
+// ignored (left zero) rather than panicking the hand-parse.
+func TestParseToolUseResult_ServerToolUse_WrongTypes(t *testing.T) {
+	m := map[string]any{
+		"usage": map[string]any{
+			"server_tool_use": map[string]any{
+				"web_search_requests": "3",
+				"web_fetch_requests":  nil,
+			},
+		},
+	}
+	r := parseToolUseResult(m)
+	if r.Usage == nil || r.Usage.ServerToolUse == nil {
+		t.Fatal("ServerToolUse object not allocated")
+	}
+	if *r.Usage.ServerToolUse != (ServerToolUse{}) {
+		t.Errorf("ServerToolUse = %+v, want zero value", *r.Usage.ServerToolUse)
+	}
 }

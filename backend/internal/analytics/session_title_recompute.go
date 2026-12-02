@@ -70,17 +70,9 @@ func (p *Precomputer) FindTitleRecomputeSessions(ctx context.Context, limit int)
 	}
 	defer rows.Close()
 
-	var sessions []StaleSession
-	for rows.Next() {
-		var s StaleSession
-		var rawProvider string
-		if err := rows.Scan(&s.SessionID, &s.UserID, &s.ExternalID, &rawProvider); err != nil {
-			return nil, err
-		}
-		s.Provider = models.NormalizeProvider(rawProvider)
-		sessions = append(sessions, s)
-	}
-	return sessions, rows.Err()
+	return scanStaleSessions(rows, func(s *StaleSession, rawProvider *string) []any {
+		return []any{&s.SessionID, &s.UserID, &s.ExternalID, rawProvider}
+	})
 }
 
 // RecomputeSessionTitle repairs one marked session's first_user_message and clears
@@ -166,7 +158,7 @@ func (p *Precomputer) recomputeCursorTitle(ctx context.Context, s StaleSession, 
 // a nil error when nothing is derivable (no transcript, no chunk 1, no event_msg
 // user message).
 func (p *Precomputer) deriveCodexFirstUserMessage(ctx context.Context, s StaleSession) (string, error) {
-	mainFileName, _, err := listCodexSyncFiles(ctx, p.db, s.SessionID)
+	mainFileName, _, err := listMainAndAgentSyncFiles(ctx, p.db, s.SessionID)
 	if err != nil {
 		return "", fmt.Errorf("resolve codex transcript file: %w", err)
 	}

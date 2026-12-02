@@ -52,13 +52,13 @@ func HashAPIKey(rawKey string) string {
 type apiKeyAuthResult struct {
 	userID       int64
 	userEmail    string
-	userReadOnly bool // CF-483: stashed in request ctx for EnforceReadOnly
+	userReadOnly bool // CF-483: stashed in request ctx for enforceReadOnly
 }
 
-// TryAPIKeyAuth attempts to authenticate using an API key from the Authorization header.
+// tryAPIKeyAuth attempts to authenticate using an API key from the Authorization header.
 // Returns the auth result if successful, nil otherwise.
 // Does not reject - callers decide whether to require auth.
-func TryAPIKeyAuth(r *http.Request, database *db.DB) *apiKeyAuthResult {
+func tryAPIKeyAuth(r *http.Request, database *db.DB) *apiKeyAuthResult {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		return nil
@@ -107,16 +107,16 @@ func TryAPIKeyAuth(r *http.Request, database *db.DB) *apiKeyAuthResult {
 
 // RequireAPIKey returns an HTTP middleware that requires API key authentication.
 // If allowedDomains is non-empty, the user's email domain must match.
-// Use TryAPIKeyAuth for optional authentication.
+// Use tryAPIKeyAuth for optional authentication.
 //
-// CF-483: chains EnforceReadOnly internally so mutating requests from a
+// CF-483: chains enforceReadOnly internally so mutating requests from a
 // demo identity using an API key (vanishingly rare but possible if B1
 // is bypassed) still return the documented 403 structured body.
 func RequireAPIKey(database *db.DB, allowedDomains []string) func(http.Handler) http.Handler {
 	authStore := &dbauth.Store{DB: database}
-	enforceReadOnly := EnforceReadOnly(database)
+	readOnlyGate := enforceReadOnly(database)
 	return func(next http.Handler) http.Handler {
-		next = enforceReadOnly(next)
+		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
 			if authHeader == "" {
@@ -169,17 +169,7 @@ func RequireAPIKey(database *db.DB, allowedDomains []string) func(http.Handler) 
 				}
 			}()
 
-			// Set user ID on logger's response writer
-			setLogUserID(w, userID)
-
-			// Enrich request-scoped logger with user_id
-			log := logger.Ctx(r.Context()).With("user_id", userID)
-			ctx := logger.WithLogger(r.Context(), log)
-
-			// Add user ID + read-only flag (CF-483) to request context
-			ctx = context.WithValue(ctx, userIDContextKey, userID)
-			ctx = WithReadOnly(ctx, userReadOnly)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			serveAuthenticated(w, r, next, userID, userReadOnly)
 		})
 	}
 }
@@ -191,7 +181,8 @@ func GetUserID(ctx context.Context) (int64, bool) {
 }
 
 // setLogUserID sets the user ID on the logger's response writer.
-// It unwraps the ResponseWriter chain to find the LogUserIDSetter.
+// It unwraps the ResponseWriter chain to find a writer with a SetLogUserID
+// method (the api package's access-log writer).
 func setLogUserID(w http.ResponseWriter, userID int64) {
 	for {
 		if setter, ok := w.(interface{ SetLogUserID(int64) }); ok {
@@ -205,6 +196,19 @@ func setLogUserID(w http.ResponseWriter, userID int64) {
 			return // No more wrappers, give up
 		}
 	}
+}
+
+// serveAuthenticated is the shared success path of every auth middleware: it
+// records userID on the access-log response writer, enriches the
+// request-scoped logger with user_id, stores the user ID and read-only flag
+// (CF-483) in the request context, and calls next.
+func serveAuthenticated(w http.ResponseWriter, r *http.Request, next http.Handler, userID int64, readOnly bool) {
+	setLogUserID(w, userID)
+	log := logger.Ctx(r.Context()).With("user_id", userID)
+	ctx := logger.WithLogger(r.Context(), log)
+	ctx = context.WithValue(ctx, userIDContextKey, userID)
+	ctx = withReadOnly(ctx, readOnly)
+	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // SetUserIDForTest is a test helper to set user ID in context.

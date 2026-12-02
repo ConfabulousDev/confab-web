@@ -638,8 +638,8 @@ func TestEmptyAgentFile(t *testing.T) {
 	}
 
 	// Empty agents should be skipped
-	if fc.AgentCount() != 0 {
-		t.Errorf("AgentCount = %d, want 0 (empty agents skipped)", fc.AgentCount())
+	if got := len(fc.Agents); got != 0 {
+		t.Errorf("len(Agents) = %d, want 0 (empty agents skipped)", got)
 	}
 
 	// Should still compute fine
@@ -919,7 +919,7 @@ func TestExtractUserMessagesText_WithAgents(t *testing.T) {
 		t.Fatalf("NewFileCollectionWithAgents failed: %v", err)
 	}
 
-	text := ExtractUserMessagesText(fc)
+	text := extractUserMessagesText(fc)
 
 	if !strings.Contains(text, "Main user message") {
 		t.Error("Should contain main user message")

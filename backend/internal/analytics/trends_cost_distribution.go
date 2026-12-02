@@ -11,8 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// trends_cost_distribution.go: the Cost Distribution card (y1w5) — a fixed
-// log-scale histogram of per-session cost plus p50/p90/p99 percentiles. Mirrors
+// trends_cost_distribution.go: the Cost Distribution card (y1w5) — a dynamic
+// log10 histogram of per-session cost plus p50/p90/p99 percentiles and the
+// mean. Mirrors
 // trends_cost_by_model.go's structure (the shared costByModelTimeout budget,
 // graceful degradation, coverage caption) and reuses 2hh1's tokens_v2 plumbing.
 //

@@ -11,7 +11,7 @@ import (
 // newOIDCFakeServer stands up an httptest server that serves canned
 // discovery, token, and userinfo responses. The discovery hit counter is
 // returned so caching tests can verify the lazy-discovery contract.
-func newOIDCFakeServer(t *testing.T, tokenStatus int, tokenBody string, userStatus int, userBody string) (*httptest.Server, *OIDCEndpoints, *int) {
+func newOIDCFakeServer(t *testing.T, tokenStatus int, tokenBody string, userStatus int, userBody string) (*httptest.Server, *oidcEndpoints, *int) {
 	t.Helper()
 	var (
 		srv           *httptest.Server
@@ -43,7 +43,7 @@ func newOIDCFakeServer(t *testing.T, tokenStatus int, tokenBody string, userStat
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	endpoints := &OIDCEndpoints{
+	endpoints := &oidcEndpoints{
 		AuthorizationEndpoint: srv.URL + "/authorize",
 		TokenEndpoint:         srv.URL + "/token",
 		UserinfoEndpoint:      srv.URL + "/userinfo",
@@ -127,7 +127,7 @@ func TestExchangeOIDCCode_SendsCodeVerifier(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	endpoints := &OIDCEndpoints{TokenEndpoint: srv.URL + "/token"}
+	endpoints := &oidcEndpoints{TokenEndpoint: srv.URL + "/token"}
 	config := &OAuthConfig{OIDCClientID: "id", OIDCClientSecret: "sec", OIDCRedirectURL: "http://localhost/cb"}
 
 	token, err := exchangeOIDCCode("the-code", "the-verifier", config, endpoints)

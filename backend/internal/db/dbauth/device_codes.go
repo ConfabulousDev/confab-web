@@ -22,25 +22,6 @@ func (s *Store) CreateDeviceCode(ctx context.Context, deviceCode, userCode, keyN
 	return nil
 }
 
-// GetDeviceCodeByUserCode retrieves a device code by user code (for web verification page)
-func (s *Store) GetDeviceCodeByUserCode(ctx context.Context, userCode string) (*db.DeviceCode, error) {
-	query := `SELECT id, device_code, user_code, key_name, user_id, expires_at, authorized_at, created_at
-	          FROM device_codes WHERE user_code = $1 AND expires_at > NOW()`
-
-	var dc db.DeviceCode
-	err := s.conn().QueryRowContext(ctx, query, userCode).Scan(
-		&dc.ID, &dc.DeviceCode, &dc.UserCode, &dc.KeyName,
-		&dc.UserID, &dc.ExpiresAt, &dc.AuthorizedAt, &dc.CreatedAt,
-	)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrDeviceCodeNotFound
-		}
-		return nil, fmt.Errorf("failed to get device code: %w", err)
-	}
-	return &dc, nil
-}
-
 // GetDeviceCodeByDeviceCode retrieves a device code by device code (for CLI polling)
 func (s *Store) GetDeviceCodeByDeviceCode(ctx context.Context, deviceCode string) (*db.DeviceCode, error) {
 	query := `SELECT id, device_code, user_code, key_name, user_id, expires_at, authorized_at, created_at

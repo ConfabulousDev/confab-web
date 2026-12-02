@@ -12,7 +12,7 @@ Add a new analytics card to the session summary panel following the card-per-tab
 The analytics system uses a **card-per-table** architecture where each card type has:
 - Its own database table (`session_card_<name>`)
 - Independent version constant for cache invalidation
-- An **analyzer** that extracts metrics from a `FileCollection`
+- An **analyzer** (a `FileProcessor`) that extracts metrics from transcript files
 - Frontend component registered in the card registry
 
 ## Instructions for Claude
@@ -103,15 +103,19 @@ type <Name>Result struct {
     MyMetric int64
 }
 
-// <Name>Analyzer extracts <name> metrics from transcripts.
-type <Name>Analyzer struct{}
+// <Name>Analyzer extracts <name> metrics from transcripts. It implements
+// FileProcessor: ComputeStreaming calls ProcessFile once for the main file,
+// then once per streamed agent file, then Finalize.
+type <Name>Analyzer struct {
+    result <Name>Result
+}
 
-// Analyze processes the file collection and returns <name> metrics.
-func (a *<Name>Analyzer) Analyze(fc *FileCollection) (*<Name>Result, error) {
-    result := &<Name>Result{}
-
-    // Process files - typically main transcript, sometimes agents too
-    for _, line := range fc.Main.Lines {
+// ProcessFile accumulates metrics from one file (main first, then agents).
+func (a *<Name>Analyzer) ProcessFile(file *TranscriptFile, isMain bool) {
+    if !isMain {
+        return // main-only analyzers stop here
+    }
+    for _, line := range file.Lines {
         // Use line helpers to extract data
         if line.IsAssistantMessage() {
             // Process assistant messages
@@ -120,15 +124,21 @@ func (a *<Name>Analyzer) Analyze(fc *FileCollection) (*<Name>Result, error) {
             // Process user messages
         }
     }
+}
 
-    return result, nil
+// Finalize runs after every file; hasAgentFile reports which agent ids had a file.
+func (a *<Name>Analyzer) Finalize(hasAgentFile func(string) bool) {}
+
+// Result returns the accumulated metrics.
+func (a *<Name>Analyzer) Result() *<Name>Result {
+    return &a.result
 }
 ```
 
-**FileCollection methods:**
-- `fc.Main` - main transcript file
-- `fc.Agents` - slice of agent transcript files
-- `fc.AllFiles()` - iterate over main + all agents
+**TranscriptFile fields/methods:**
+- `file.Lines` - parsed lines
+- `file.AgentID` - empty for the main transcript
+- `file.AssistantMessageGroups()` - assistant lines deduplicated by `message.id` (use for token/response counts)
 
 **TranscriptLine helpers:**
 - `IsUserMessage()` - true for user messages
@@ -141,7 +151,6 @@ func (a *<Name>Analyzer) Analyze(fc *FileCollection) (*<Name>Result, error) {
 - `GetContentBlocks()` - get all content blocks
 - `GetAgentResults()` - get subagent/Task results
 - `GetModel()` - get model ID
-- `GetStopReason()` - get stop reason
 - `HasTextContent()` - true if message has text
 - `HasThinking()` - true if message has thinking block
 
@@ -153,16 +162,18 @@ func (a *<Name>Analyzer) Analyze(fc *FileCollection) (*<Name>Result, error) {
 MyMetric int64
 ```
 
-2. **Run analyzer** in `ComputeFromFileCollection()`:
+2. **Register analyzer** in `ComputeStreaming()` (`claude_compute.go`) — instantiate it and add it to the `processors` slice:
 ```go
-<name>, err := (&<Name>Analyzer{}).Analyze(fc)
-if err != nil {
-    return nil, err
+<name>Analyzer := &<Name>Analyzer{}
+processors := []FileProcessor{
+    // ... existing analyzers ...
+    <name>Analyzer,
 }
 ```
 
-3. **Populate result** in `ComputeFromFileCollection()`:
+3. **Populate result** in `ComputeStreaming()`:
 ```go
+<name> := <name>Analyzer.Result()
 return &ComputeResult{
     // ... existing fields ...
     MyMetric: <name>.MyMetric,

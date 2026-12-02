@@ -6,8 +6,8 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 
 | File | Role |
 |------|------|
-| `email.go` | `Service` interface, `ResendService` implementation (send endpoint in the unexported `resendEmailsURL` var so tests can point it at a fake server), `RateLimitedService` wrapper, `EmailRateLimiter`, HTML/text email templates, and the `humanProviderLabel` / `composeSubject` helpers for provider-aware wording |
-| `email_test.go` | Tests for `EmailRateLimiter`, `RateLimitedService` (via an in-test `mockService`), template rendering, and the provider-aware wording matrix (`claude-code` / `codex` / legacy / empty / unknown) including an ERROR-log assertion via the `captureLogs` helper |
+| `email.go` | `Service` interface, `ResendService` implementation (send endpoint in the unexported `resendEmailsURL` var so tests can point it at a fake server), `RateLimitedService` wrapper, unexported `emailRateLimiter`, HTML/text email templates, and the `humanProviderLabel` / `composeSubject` helpers for provider-aware wording |
+| `email_test.go` | Tests for `emailRateLimiter`, `RateLimitedService` (via an in-test `mockService`), template rendering, and the provider-aware wording matrix (`claude-code` / `codex` / `cursor` / `opencode` / legacy / empty / unknown) including an ERROR-log assertion via the `captureLogs` helper |
 | `resend_http_test.go` | `NewResendService` fields and `ResendService.SendShareInvitation` against an `httptest` fake Resend API: authenticated JSON request shape, 4xx/5xx and transport errors, canceled context |
 | `errors.go` | Package-level sentinel error `ErrRateLimitExceeded` |
 
@@ -16,7 +16,7 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 - **`Service`** -- Interface with a single method `SendShareInvitation(ctx, ShareInvitationParams) error`.
 - **`ResendService`** -- Production implementation that sends emails via the Resend HTTP API. Holds API key, from address/name, frontend URL, and an HTTP client with a 10-second timeout.
 - **`RateLimitedService`** -- Wraps any `Service` with per-user hourly rate limiting. Checks the limit before delegating to the inner service.
-- **`EmailRateLimiter`** -- Sliding-window rate limiter that tracks exact send timestamps per user ID. Thread-safe via `sync.Mutex`.
+- **`emailRateLimiter`** (unexported) -- Sliding-window rate limiter that tracks exact send timestamps per user ID. Thread-safe via `sync.Mutex`.
 - **`ShareInvitationParams`** -- Parameters for a share invitation email: recipient, sharer info, session title, share URL, optional expiration, plus `Provider` (canonical session type — drives subject/body wording) and `ShareID` (DB share row ID — surfaces in the unknown-provider ERROR log).
 
 ## Key API
@@ -38,12 +38,12 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 
 ## Invariants
 
-- **Sliding window, not token bucket.** `EmailRateLimiter` tracks exact timestamps and counts emails within the last hour. This prevents bursts, unlike the token-bucket approach used in `internal/ratelimit`. The distinction is intentional (see code comment in `email.go`).
-- **Thread safety.** `EmailRateLimiter` is protected by a `sync.Mutex`. All public methods acquire the lock.
+- **Sliding window, not token bucket.** `emailRateLimiter` tracks exact timestamps and counts emails within the last hour. This prevents bursts, unlike the token-bucket approach used in `internal/ratelimit`. The distinction is intentional (see code comment in `email.go`).
+- **Thread safety.** `emailRateLimiter` is protected by a `sync.Mutex`. All its methods acquire the lock.
 - **Rate check before send.** `RateLimitedService.SendShareInvitation` checks the limit and records the attempt before calling the inner service. The count is incremented even if the send fails, preventing retries from bypassing the limit.
-- **Wordmark is a hosted image.** The HTML header shows `<FRONTEND_URL>/email-wordmark.png` (the Lobster wordmark, generated from `frontend/scripts/email-wordmark.html` and served from `frontend/public/`) with `alt="Confabulous Code"` styled in Georgia italic, so clients that block remote images (or self-hosters whose `FRONTEND_URL` isn't publicly reachable) still show the name. The base URL has trailing slashes trimmed before `/email-wordmark.png` and `/unsubscribe` are appended.
+- **Wordmark is a hosted image.** The HTML header shows `<FRONTEND_URL>/email-wordmark.png` (the Lobster wordmark, generated from `frontend/scripts/email-wordmark.html` and served from `frontend/public/`) with `alt="Confabulous Code"` styled in Georgia italic, so clients that block remote images (or self-hosters whose `FRONTEND_URL` isn't publicly reachable) still show the name. In the HTML body the base URL has trailing slashes trimmed before `/email-wordmark.png` and `/unsubscribe` are appended; the plain-text body appends `/unsubscribe` to `frontendURL` untrimmed.
 - **Both HTML and plain text.** Every email is sent with both an HTML body (using `html/template`) and a plain text fallback.
-- **Provider-aware wording.** Share invitations identify the agent in the subject and body ("Claude Code session" / "Codex session"). Unknown or empty `Provider` values fall back to the neutral phrase "session" and emit an `ERROR` log via `logger.Ctx(ctx)` carrying `provider`, `share_id`, `to_email` so on-call notices unrecognised values. Resolution happens once per send (in `SendShareInvitation`) so the log fires exactly once, not once per template render.
+- **Provider-aware wording.** Share invitations identify the agent in the subject and body as `<DisplayName> session` ("Claude Code session" / "Codex session" / "Cursor session" / "OpenCode session"), resolved through `analytics.ProviderFor` so legacy aliases (`"Claude Code"`) resolve too. Unknown or empty `Provider` values fall back to the neutral phrase "session" and emit an `ERROR` log via `logger.Ctx(ctx)` carrying `provider`, `share_id`, `to_email` so on-call notices unrecognised values. Resolution happens once per send (in `SendShareInvitation`) so the log fires exactly once, not once per template render.
 
 ## Design Decisions
 
@@ -51,7 +51,7 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 
 **Resend as the email provider.** The `Service` interface abstracts the provider, so switching from Resend to another API only requires a new implementation.
 
-**`humanProviderLabel` is local.** The provider→phrase mapping lives in this package rather than next to `models.NormalizeProvider`, since email is the only consumer today. The helper still calls `models.NormalizeProvider` internally so legacy `"Claude Code"` rows do not trigger the unknown-provider log. If a second caller needs the same mapping, lift it to `internal/models/provider.go` per CLAUDE.md's "Where shared code lives" rule.
+**`humanProviderLabel` reuses the analytics provider registry.** The phrase is `analytics.ProviderFor(provider).DisplayName() + " session"`, so the registry (canonical names plus legacy aliases such as `"Claude Code"`) is the single source of truth for which providers are known and how they are named; a provider that is not registered there gets the neutral fallback and the ERROR log.
 
 ## Testing
 
@@ -59,10 +59,10 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 go test ./internal/email/...
 ```
 
-Tests exercise the `EmailRateLimiter` sliding window, `RateLimitedService`, template rendering, and `ResendService` against an `httptest` fake Resend API (`resend_http_test.go` overrides the unexported `resendEmailsURL`; those tests must not call `t.Parallel()`). The real Resend API is never called in tests.
+Tests exercise the `emailRateLimiter` sliding window, `RateLimitedService`, template rendering, and `ResendService` against an `httptest` fake Resend API (`resend_http_test.go` overrides the unexported `resendEmailsURL`; those tests must not call `t.Parallel()`). The real Resend API is never called in tests.
 
 ## Dependencies
 
-**Uses:** `html/template` (email rendering)
+**Uses:** `internal/analytics` (`ProviderFor` / `DisplayName` for provider wording), `internal/logger` (unknown-provider ERROR log), `html/template` (email rendering)
 
 **Used by:** `internal/api` (share invitation sending), `cmd/server/main.go` (service initialization)

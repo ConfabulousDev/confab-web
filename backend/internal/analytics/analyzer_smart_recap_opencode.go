@@ -30,7 +30,7 @@ import (
 //	<compaction id="5" />
 //	</transcript>
 func PrepareOpenCodeTranscript(rollouts [][]*OpenCodeMessage) (string, map[int]string) {
-	cfg := DefaultFormatConfig()
+	cfg := defaultFormatConfig()
 	idMap := make(map[int]string)
 	counter := 0
 	var b strings.Builder

@@ -114,7 +114,7 @@ Read these before adding or repricing a row.
 
 ## Invariants
 
-- **Leaf package.** Must not import `internal/analytics` or `internal/api`. It is app-agnostic: it reads only the `PRICING_*` env vars and takes a `forceDisabled` bool — it does **not** know about `ENABLE_SAAS_FOOTER` (the composition roots pass that in).
+- **No app-layer deps.** Imports only `internal/logger`; must not import `internal/analytics` or `internal/api`. It is app-agnostic: it reads only the `PRICING_*` env vars and takes a `forceDisabled` bool — it does **not** know about `ENABLE_SAAS_FOOTER` (the composition roots pass that in).
 - **Freshest-wins, whole-document swap, no merge.** A remote table is adopted only when strictly newer (`updated_at`) than embedded; ties and older remotes keep embedded. Remote can only ever move a backend forward.
 - **Tolerant reader.** Unknown JSON fields are dropped; a `schema_version` higher than `maxSchemaVersion` (0) is rejected → embedded. Invalid (malformed, empty, negative/non-finite rate) → embedded/last-good.
 - **Never blocks the data path.** Fetch failures fall back; the embedded floor is always valid.

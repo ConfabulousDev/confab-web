@@ -6,7 +6,7 @@ Session access control and share management (create, list, revoke shares; check 
 
 | File | Role |
 |------|------|
-| `store.go` | `Store` struct definition |
+| `store.go` | `Store` struct definition and the private `isSessionNotFound` helper (no row or invalid UUID → `db.ErrSessionNotFound`) |
 | `access.go` | `AdminCheck` (lazy viewer-is-admin callback), `GetSessionAccessType` (determines how a user can access a session) and `GetSessionDetailWithAccess` (returns session detail with PII redaction for non-owners) |
 | `shares.go` | Share CRUD: `CreateShare`, `CreateSystemShare`, `ListShares`, `ListAllUserShares`, `ListSystemShares`, `RevokeShare`, `CountUserSharesSince` (daily-quota counter), `DeleteExpiredShares` (periodic housekeeping), and the private `loadShareRecipients` helper |
 
@@ -49,10 +49,10 @@ Session access control and share management (create, list, revoke shares; check 
 
 ## Testing
 
-- Integration tests: `access_test.go` (access type resolution, detail retrieval with redaction), `admin_access_test.go` (admin fallback, precedence, lazy `AdminCheck`, redaction, inactive-owner bypass), `shares_test.go` (share lifecycle, recipients, revocation, and expired-share filtering on all three list endpoints)
+- Integration tests: `access_test.go` (access type resolution, detail retrieval with redaction), `admin_access_test.go` (admin fallback, precedence, lazy `AdminCheck`, redaction, inactive-owner bypass), `shares_test.go` (share lifecycle, case-insensitive recipient → user_id resolution, recipient loading on both owner list paths, revocation, not-found / invalid-UUID mapping, and expired-share filtering on all three list endpoints)
 - Tests cover all access paths: owner, recipient, system, public, admin, unauthenticated, and deactivated owner scenarios.
 
 ## Dependencies
 
 - `github.com/ConfabulousDev/confab-web/internal/db` -- Root DB package for types, errors, helpers
-- `github.com/ConfabulousDev/confab-web/internal/models` -- `UserStatus` enum for owner deactivation check
+- `github.com/ConfabulousDev/confab-web/internal/models` -- `UserStatus` enum for owner deactivation check; `NormalizeProvider` for canonical `SessionShare.Provider`

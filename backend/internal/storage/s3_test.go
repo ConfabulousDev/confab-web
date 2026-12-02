@@ -192,8 +192,8 @@ func TestUploadChunkLineBounds(t *testing.T) {
 		{"zero firstLine", 0, 100},
 		{"negative firstLine", -1, 100},
 		{"firstLine > lastLine", 100, 50},
-		{"lastLine exceeds max", 1, MaxLineNumber + 1},
-		{"both exceed max", MaxLineNumber + 1, MaxLineNumber + 2},
+		{"lastLine exceeds max", 1, maxLineNumber + 1},
+		{"both exceed max", maxLineNumber + 1, maxLineNumber + 2},
 	}
 
 	for _, tt := range tests {

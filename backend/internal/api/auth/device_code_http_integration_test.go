@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -21,9 +20,6 @@ import (
 //
 // These tests run against a real HTTP server with the production router.
 // Device code endpoints are unauthenticated (public) for CLI auth flow.
-//
-// setupDeviceCodeTestServer / setupDeviceCodeTestServerWithDomains live in
-// setup_test.go alongside the other auth-sub-package helpers.
 // =============================================================================
 
 // =============================================================================
@@ -35,14 +31,12 @@ func TestDeviceCode_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("creates device code successfully", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		reqBody := auth.DeviceCodeRequest{
@@ -99,7 +93,7 @@ func TestDeviceCode_HTTP_Integration(t *testing.T) {
 	t.Run("creates device code with default key name", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		resp, err := client.Post("/auth/device/code", auth.DeviceCodeRequest{KeyName: ""})
@@ -123,7 +117,7 @@ func TestDeviceCode_HTTP_Integration(t *testing.T) {
 	t.Run("creates device code with empty body", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		// Send empty JSON object instead of a structured request
@@ -146,7 +140,7 @@ func TestDeviceCode_HTTP_Integration(t *testing.T) {
 	t.Run("generates unique device codes", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		codes := make(map[string]bool)
@@ -187,8 +181,6 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns authorization_pending when not yet authorized", func(t *testing.T) {
@@ -198,7 +190,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 		expiresAt := time.Now().UTC().Add(15 * time.Minute)
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "ABCD-1234", "Test Key", expiresAt)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		resp, err := client.Post("/auth/device/token", auth.DeviceTokenRequest{DeviceCode: deviceCode})
@@ -226,7 +218,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "EFGH-5678", "Test Key", expiresAt)
 		testutil.AuthorizeTestDeviceCode(t, env, "EFGH-5678", user.ID)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		resp, err := client.Post("/auth/device/token", auth.DeviceTokenRequest{DeviceCode: deviceCode})
@@ -260,7 +252,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "RACE-1234", "Race Key", time.Now().UTC().Add(15*time.Minute))
 		testutil.AuthorizeTestDeviceCode(t, env, "RACE-1234", user.ID)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		type outcome struct {
@@ -322,7 +314,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "RPLY-1234", "Replay Key", time.Now().UTC().Add(15*time.Minute))
 		testutil.AuthorizeTestDeviceCode(t, env, "RPLY-1234", user.ID)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		first, err := client.Post("/auth/device/token", auth.DeviceTokenRequest{DeviceCode: deviceCode})
@@ -351,7 +343,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 		expiresAt := time.Now().UTC().Add(-1 * time.Hour)
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "WXYZ-9999", "Test Key", expiresAt)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		resp, err := client.Post("/auth/device/token", auth.DeviceTokenRequest{DeviceCode: deviceCode})
@@ -373,7 +365,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 	t.Run("returns invalid_grant for non-existent device code", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		resp, err := client.Post("/auth/device/token", auth.DeviceTokenRequest{DeviceCode: "nonexistent"})
@@ -395,7 +387,7 @@ func TestDeviceToken_HTTP_Integration(t *testing.T) {
 	t.Run("returns invalid_request for empty device code", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		resp, err := client.Post("/auth/device/token", auth.DeviceTokenRequest{DeviceCode: ""})
@@ -424,8 +416,6 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("authorizes device code successfully", func(t *testing.T) {
@@ -439,7 +429,7 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 		expiresAt := time.Now().UTC().Add(15 * time.Minute)
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "VERI-FY12", "Test Key", expiresAt)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.PostForm("/auth/device/verify", "code=VERI-FY12")
@@ -477,7 +467,7 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 		expiresAt := time.Now().UTC().Add(15 * time.Minute)
 		testutil.CreateTestDeviceCode(t, env, deviceCode, "NORM-ALIZ", "Test Key", expiresAt)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		// Send code without dash, lowercase - should still work
@@ -528,7 +518,7 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 				expiresAt := time.Now().UTC().Add(15 * time.Minute)
 				testutil.CreateTestDeviceCode(t, env, deviceCode, tc.code, "Test Key", expiresAt)
 
-				ts := setupDeviceCodeTestServer(t, env)
+				ts := setupTestServerWithEnv(t, env)
 				client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 				// Send code with alternative dash character
@@ -561,7 +551,7 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.PostForm("/auth/device/verify", "code=INVALID1")
@@ -576,7 +566,7 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 	t.Run("redirects to login when not authenticated", func(t *testing.T) {
 		env.CleanDB(t)
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
 
 		resp, err := client.PostForm("/auth/device/verify", "code=TEST-1234")
@@ -601,7 +591,7 @@ func TestDeviceVerify_HTTP_Integration(t *testing.T) {
 		expiredSessionID := "expired-session-id"
 		testutil.CreateTestWebSession(t, env, expiredSessionID, user.ID, time.Now().UTC().Add(-1*time.Hour))
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		// Can't use WithSession because it creates a valid session - manually create client
 		client := testutil.NewTestClient(t, ts)
 
@@ -673,8 +663,6 @@ func TestDeviceCodeFlow_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("complete flow from code request to token", func(t *testing.T) {
@@ -682,7 +670,7 @@ func TestDeviceCodeFlow_HTTP_Integration(t *testing.T) {
 
 		user := testutil.CreateTestUser(t, env, "flow@example.com", "Flow User")
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		// Step 1: Request device code
@@ -743,7 +731,7 @@ func TestDeviceCodeFlow_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "reauth@example.com", "Re-auth User")
 		keyName := "MacBook-Pro (Confab CLI)"
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		// First auth flow
@@ -831,7 +819,7 @@ func TestDeviceCodeFlow_HTTP_Integration(t *testing.T) {
 
 		user := testutil.CreateTestUser(t, env, "multikey@example.com", "Multi-key User")
 
-		ts := setupDeviceCodeTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts)
 
 		keyNames := []string{"MacBook-Pro (Confab CLI)", "iMac (Confab CLI)", "Work Laptop (Confab CLI)"}

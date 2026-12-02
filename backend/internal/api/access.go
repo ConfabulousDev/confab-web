@@ -14,9 +14,9 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
-// CanonicalAccessResult contains the result of checking canonical session access.
+// canonicalAccessResult contains the result of checking canonical session access.
 // This is used by endpoints that support the unified access model (CF-132).
-type CanonicalAccessResult struct {
+type canonicalAccessResult struct {
 	// ViewerUserID is the authenticated user's ID, or nil if unauthenticated
 	ViewerUserID *int64
 	// AccessInfo contains the access type and related metadata
@@ -25,7 +25,7 @@ type CanonicalAccessResult struct {
 	Session *db.SessionDetail
 }
 
-// CheckCanonicalAccess checks session access using the unified canonical access model.
+// checkCanonicalAccess checks session access using the unified canonical access model.
 // This implements the common access control pattern used by session and sync endpoints.
 //
 // IMPORTANT: Routes using this function should apply auth.OptionalAuth middleware
@@ -43,12 +43,12 @@ type CanonicalAccessResult struct {
 //   - err != nil: Database error occurred
 //   - result.AccessInfo.AccessType == db.SessionAccessNone: No access (check AuthMayHelp for 401 vs 404)
 //   - result.Session != nil: Access granted, session details available
-func CheckCanonicalAccess(
+func checkCanonicalAccess(
 	ctx context.Context,
 	database *db.DB,
 	sessionID string,
-) (*CanonicalAccessResult, error) {
-	result := &CanonicalAccessResult{}
+) (*canonicalAccessResult, error) {
+	result := &canonicalAccessResult{}
 
 	// Step 1: Extract viewer identity from context (set by OptionalAuth middleware)
 	if userID, ok := auth.GetUserID(ctx); ok {
@@ -104,13 +104,13 @@ func viewerAdminCheck(database *db.DB, viewerUserID *int64) dbaccess.AdminCheck 
 	}
 }
 
-// RequireCanonicalRead checks canonical session access and writes the appropriate error response.
+// requireCanonicalRead checks canonical session access and writes the appropriate error response.
 // Returns the access result if access was granted, or nil if an error response was already written.
 // This is the standard pattern for read endpoints that follow session access — use this instead
-// of manually calling CheckCanonicalAccess + RespondCanonicalAccessError + AccessNone check.
-func RequireCanonicalRead(ctx context.Context, w http.ResponseWriter, database *db.DB, sessionID string) *CanonicalAccessResult {
-	result, err := CheckCanonicalAccess(ctx, database, sessionID)
-	if RespondCanonicalAccessError(ctx, w, err, sessionID) {
+// of manually calling checkCanonicalAccess + respondCanonicalAccessError + AccessNone check.
+func requireCanonicalRead(ctx context.Context, w http.ResponseWriter, database *db.DB, sessionID string) *canonicalAccessResult {
+	result, err := checkCanonicalAccess(ctx, database, sessionID)
+	if respondCanonicalAccessError(ctx, w, err, sessionID) {
 		return nil
 	}
 	if result.AccessInfo.AccessType == db.SessionAccessNone {
@@ -124,10 +124,10 @@ func RequireCanonicalRead(ctx context.Context, w http.ResponseWriter, database *
 	return result
 }
 
-// RespondCanonicalAccessError writes the appropriate HTTP error response for access control failures.
+// respondCanonicalAccessError writes the appropriate HTTP error response for access control failures.
 // This handles the common error cases: not found, owner inactive, and internal errors.
 // Returns true if an error response was written, false if no error occurred.
-func RespondCanonicalAccessError(ctx context.Context, w http.ResponseWriter, err error, sessionID string) bool {
+func respondCanonicalAccessError(ctx context.Context, w http.ResponseWriter, err error, sessionID string) bool {
 	if err == nil {
 		return false
 	}

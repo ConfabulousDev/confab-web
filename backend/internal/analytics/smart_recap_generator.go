@@ -13,6 +13,16 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/recapquota"
 )
 
+// admin_settings keys for smart recap, shared with the admin package (which
+// writes them) so the reader and writer cannot drift.
+const (
+	// SmartRecapPromptSettingKey holds the admin's custom instructions section.
+	SmartRecapPromptSettingKey = "smart_recap_system_prompt"
+	// SmartRecapRegenRequestedAtSettingKey holds the RFC3339Nano timestamp of the
+	// last "Regenerate All" request; cards computed before it are stale (category 4).
+	SmartRecapRegenRequestedAtSettingKey = "smart_recap_regen_requested_at"
+)
+
 // SmartRecapGeneratorConfig holds configuration for the smart recap generator.
 type SmartRecapGeneratorConfig struct {
 	Provider            string // LLM vendor: LLMProviderAnthropic or LLMProviderOpenAI (empty means anthropic)
@@ -51,27 +61,26 @@ func NewSmartRecapGenerator(store *Store, database *db.DB, config SmartRecapGene
 // resolveSystemPrompt fetches the custom instructions from admin_settings (if any)
 // and assembles the full system prompt. Returns a fully assembled prompt string.
 func (g *SmartRecapGenerator) resolveSystemPrompt(ctx context.Context) string {
-	setting, err := g.settingsStore.Get(ctx, "smart_recap_system_prompt")
+	setting, err := g.settingsStore.Get(ctx, SmartRecapPromptSettingKey)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to fetch custom smart recap prompt, using default", "error", err)
 	}
 	if err != nil || setting == nil {
-		return BuildSmartRecapSystemPrompt(nil)
+		return buildSmartRecapSystemPrompt(nil)
 	}
-	return BuildSmartRecapSystemPrompt(&setting.Value)
+	return buildSmartRecapSystemPrompt(&setting.Value)
 }
 
 // GenerateInput contains all the information needed to generate a smart recap.
-// Provide either FileCollection (convenience) or Transcript+IDMap (streaming).
-// If Transcript is set, FileCollection is not used for transcript preparation.
+// Transcript and IDMap come from the provider's SessionProvider.PrepareTranscript;
+// an empty Transcript fails generation with "no content to analyze".
 type GenerateInput struct {
-	SessionID      string
-	UserID         int64
-	LineCount      int64
-	FileCollection *FileCollection // used when all files are in memory
-	Transcript     string          // pre-built XML transcript (streaming path)
-	IDMap          map[int]string  // sequential ID -> UUID map (streaming path)
-	CardStats      map[string]any
+	SessionID  string
+	UserID     int64
+	LineCount  int64
+	Transcript string         // pre-built XML transcript
+	IDMap      map[int]string // sequential ID -> message ID map
+	CardStats  map[string]any
 }
 
 // GenerateResult contains the result of a generation attempt.
@@ -120,7 +129,7 @@ func (g *SmartRecapGenerator) generate(ctx context.Context, input GenerateInput,
 	systemPrompt := g.resolveSystemPrompt(ctx)
 
 	// Create the analyzer and generate
-	analyzer := NewSmartRecapAnalyzer(llm, g.config.Model, SmartRecapAnalyzerConfig{
+	analyzer := newSmartRecapAnalyzer(llm, g.config.Model, smartRecapAnalyzerConfig{
 		MaxOutputTokens:     g.config.MaxOutputTokens,
 		MaxTranscriptTokens: g.config.MaxTranscriptTokens,
 		SystemPrompt:        systemPrompt,

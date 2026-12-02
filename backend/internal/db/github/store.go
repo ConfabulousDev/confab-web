@@ -1,3 +1,5 @@
+// Package github provides CRUD for session_github_links (PR and commit links
+// associated with sessions).
 package github
 
 import (

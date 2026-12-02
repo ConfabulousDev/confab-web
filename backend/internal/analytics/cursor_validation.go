@@ -62,7 +62,7 @@ func parseCursorJSONL(ctx context.Context, raw []byte, fileName string) ([]*Curs
 			continue
 		}
 
-		if schemaErrors := ValidateCursorLine(line); len(schemaErrors) > 0 {
+		if schemaErrors := validateCursorLine(line); len(schemaErrors) > 0 {
 			lineErrors = append(lineErrors, LineValidationError{
 				Line:        lineNum,
 				RawJSON:     truncateJSON(string(line), 200),
@@ -73,7 +73,7 @@ func parseCursorJSONL(ctx context.Context, raw []byte, fileName string) ([]*Curs
 
 		if rawLine.Role == "" || rawLine.Message == nil {
 			// Not a conversation row and not a recognized marker — already
-			// recorded by ValidateCursorLine above; skip materializing.
+			// recorded by validateCursorLine above; skip materializing.
 			continue
 		}
 
@@ -90,12 +90,12 @@ func parseCursorJSONL(ctx context.Context, raw []byte, fileName string) ([]*Curs
 	return messages, lineErrors
 }
 
-// ValidateCursorLine validates a single raw Cursor JSONL line. Conversation
+// validateCursorLine validates a single raw Cursor JSONL line. Conversation
 // rows require role ∈ {user, assistant} and a message.content array of blocks;
 // each block requires a recognized type with its mandatory fields. turn_ended
 // markers require a status. Unknown tool names and unknown block types are
 // accepted (forward-compat), matching Claude's validator policy.
-func ValidateCursorLine(raw json.RawMessage) []ValidationError {
+func validateCursorLine(raw json.RawMessage) []ValidationError {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return []ValidationError{{Path: "", Message: "line is not a JSON object"}}

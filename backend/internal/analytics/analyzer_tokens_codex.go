@@ -5,7 +5,6 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/codex"
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/shopspring/decimal"
 )
 
 // computeCodexTokens sums token usage across rollouts and computes cost.
@@ -85,8 +84,6 @@ func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.
 		out.CacheCreationTokens,
 		out.CacheReadTokens,
 	)
-	out.FastTurns = 0
-	out.FastCostUSD = decimal.Zero
 
 	out.TokensV2 = buildV2Tree(models.ProviderCodex, byModel)
 }

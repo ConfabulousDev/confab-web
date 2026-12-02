@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -20,9 +19,6 @@ import (
 )
 
 const (
-	// ProviderPassword is the provider name for password-based auth
-	ProviderPassword = "password"
-
 	// BcryptCost is the cost factor for bcrypt hashing. Defined in dbauth,
 	// which needs it for its unknown-user dummy hash and cannot import auth.
 	BcryptCost = dbauth.BcryptCost
@@ -65,13 +61,6 @@ func HashPassword(password string) (string, error) {
 	return string(bytes), nil
 }
 
-// CheckPassword compares a password against a bcrypt hash
-// Uses constant-time comparison to prevent timing attacks
-func CheckPassword(hash, password string) bool {
-	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
-	return err == nil
-}
-
 // HandlePasswordLogin handles POST /auth/password/login
 func HandlePasswordLogin(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 	authStore := &dbauth.Store{DB: database}
@@ -107,7 +96,7 @@ func HandlePasswordLogin(database *db.DB, config *OAuthConfig) http.HandlerFunc 
 		// CF-483: demo identity is never loginable. Match the demo email
 		// is always rejected with the same generic copy as a missing
 		// user so we don't leak that the email is the configured demo.
-		if IsDemoLoginEmail(config.DemoIdentityEmail, email) {
+		if isDemoLoginEmail(config.DemoIdentityEmail, email) {
 			log.Warn("password login attempt on demo identity rejected", "email", email)
 			redirectWithError(w, r, "Invalid email or password")
 			return
@@ -140,29 +129,10 @@ func HandlePasswordLogin(database *db.DB, config *OAuthConfig) http.HandlerFunc 
 
 		log.Info("Password login successful", "user_id", user.ID, "email", email)
 
-		// Create web session (same as OAuth)
-		sessionID, err := generateRandomString(32)
-		if err != nil {
-			http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		// Create web session and set the session cookie
+		if !startWebSession(ctx, w, authStore, user.ID) {
 			return
 		}
-
-		expiresAt := time.Now().UTC().Add(SessionDuration)
-		if err := authStore.CreateWebSession(ctx, sessionID, user.ID, expiresAt); err != nil {
-			http.Error(w, "Failed to save session", http.StatusInternalServerError)
-			return
-		}
-
-		// Set session cookie
-		http.SetCookie(w, &http.Cookie{
-			Name:     SessionCookieName,
-			Value:    sessionID,
-			Path:     "/",
-			Expires:  expiresAt,
-			HttpOnly: true,
-			Secure:   cookieSecure(),
-			SameSite: http.SameSiteLaxMode,
-		})
 
 		// Post-login redirect, same precedence as OAuth: CLI cookie, then the
 		// explicit target, then the frontend. The explicit target is the

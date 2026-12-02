@@ -148,9 +148,9 @@ func containsAny(s string, substrs []string) bool {
 // Incremental Sync - Chunk Operations
 // ============================================================================
 
-// MaxLineNumber is the upper bound for chunk line numbers. The %08d formatting
+// maxLineNumber is the upper bound for chunk line numbers. The %08d formatting
 // requires values to fit in 8 digits so that lexicographic order equals numeric order.
-const MaxLineNumber = 99999999
+const maxLineNumber = 99999999
 
 // sessionChunksPrefix returns the per-(user, provider, session) prefix that
 // covers every chunk file for a session. The trailing slash makes it usable
@@ -181,8 +181,8 @@ func (s *S3Storage) UploadChunk(ctx context.Context, userID int64, provider stri
 	}
 
 	// Validate line number bounds: must be positive and fit in 8-digit zero-padding
-	if firstLine < 1 || lastLine < firstLine || lastLine > MaxLineNumber {
-		return "", fmt.Errorf("invalid line range [%d, %d]: must satisfy 1 <= firstLine <= lastLine <= %d", firstLine, lastLine, MaxLineNumber)
+	if firstLine < 1 || lastLine < firstLine || lastLine > maxLineNumber {
+		return "", fmt.Errorf("invalid line range [%d, %d]: must satisfy 1 <= firstLine <= lastLine <= %d", firstLine, lastLine, maxLineNumber)
 	}
 
 	key := chunkPrefix(userID, provider, externalID, fileName) +

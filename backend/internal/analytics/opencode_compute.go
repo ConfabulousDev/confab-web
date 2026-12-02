@@ -186,8 +186,6 @@ func computeOpenCodeTokens(log *slog.Logger, out *ComputeResult, rollouts [][]*O
 	out.CacheReadTokens = totalCacheRead
 	out.CacheCreationTokens = totalCacheWrite
 	out.EstimatedCostUSD = totalCost
-	out.FastTurns = 0
-	out.FastCostUSD = decimal.Zero
 
 	out.TokensV2 = &TokensV2Data{
 		TotalCostUSD:       totalCost.String(),
@@ -444,14 +442,7 @@ func computeOpenCodeAgentsAndSkills(out *ComputeResult, messages []*OpenCodeMess
 
 func computeOpenCodeRedactions(out *ComputeResult, messages []*OpenCodeMessage) {
 	count := func(s string) {
-		matches := redactionPattern.FindAllStringSubmatch(s, -1)
-		for _, m := range matches {
-			if len(m) < 2 || m[1] == "TYPE" {
-				continue
-			}
-			out.RedactionCounts[m[1]]++
-			out.TotalRedactions++
-		}
+		out.TotalRedactions += countRedactionsInString(s, &out.RedactionCounts)
 	}
 
 	for _, msg := range messages {

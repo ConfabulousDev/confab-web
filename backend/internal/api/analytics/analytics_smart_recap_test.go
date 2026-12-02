@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -30,17 +29,8 @@ func TestSmartRecap_ReturnsCachedCardWithoutStalenessCheck(t *testing.T) {
 		t.Skip("Skipping integration test in short mode")
 	}
 
-	// Set up smart recap config (with fake API key - we won't actually call the API)
-	os.Setenv("SMART_RECAP_ENABLED", "true")
-	os.Setenv("ANTHROPIC_API_KEY", "test-api-key-not-used")
-	os.Setenv("SMART_RECAP_MODEL", "claude-haiku-4-5-20251101")
-	os.Setenv("SMART_RECAP_QUOTA_LIMIT", "20")
-	defer func() {
-		os.Unsetenv("SMART_RECAP_ENABLED")
-		os.Unsetenv("ANTHROPIC_API_KEY")
-		os.Unsetenv("SMART_RECAP_MODEL")
-		os.Unsetenv("SMART_RECAP_QUOTA_LIMIT")
-	}()
+	// Smart recap config with a fake API key - the API is never called
+	setSmartRecapEnv(t, "test-api-key-not-used")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -363,17 +353,16 @@ func TestSmartRecap_ErrorPropagation(t *testing.T) {
 		t.Skip("Skipping integration test in short mode")
 	}
 
-	// Set up smart recap config (with fake API key - generation will fail)
-	os.Setenv("SMART_RECAP_ENABLED", "true")
-	os.Setenv("ANTHROPIC_API_KEY", "invalid-api-key-that-will-fail")
-	os.Setenv("SMART_RECAP_MODEL", "claude-haiku-4-5-20251101")
-	os.Setenv("SMART_RECAP_QUOTA_LIMIT", "20")
-	defer func() {
-		os.Unsetenv("SMART_RECAP_ENABLED")
-		os.Unsetenv("ANTHROPIC_API_KEY")
-		os.Unsetenv("SMART_RECAP_MODEL")
-		os.Unsetenv("SMART_RECAP_QUOTA_LIMIT")
-	}()
+	// Smart recap config with a local LLM stub that rejects the key, so
+	// generation fails without any outbound network call.
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`))
+	}))
+	t.Cleanup(llm.Close)
+	setSmartRecapEnv(t, "invalid-api-key-that-will-fail")
+	t.Setenv("TEST_SMART_RECAP_BASE_URL", llm.URL)
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -444,17 +433,8 @@ func TestSmartRecap_CacheHitVsMissPath(t *testing.T) {
 		t.Skip("Skipping integration test in short mode")
 	}
 
-	// Set up smart recap config
-	os.Setenv("SMART_RECAP_ENABLED", "true")
-	os.Setenv("ANTHROPIC_API_KEY", "test-api-key-not-used")
-	os.Setenv("SMART_RECAP_MODEL", "claude-haiku-4-5-20251101")
-	os.Setenv("SMART_RECAP_QUOTA_LIMIT", "20")
-	defer func() {
-		os.Unsetenv("SMART_RECAP_ENABLED")
-		os.Unsetenv("ANTHROPIC_API_KEY")
-		os.Unsetenv("SMART_RECAP_MODEL")
-		os.Unsetenv("SMART_RECAP_QUOTA_LIMIT")
-	}()
+	// Smart recap config with a fake API key - the API is never called
+	setSmartRecapEnv(t, "test-api-key-not-used")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -620,16 +600,8 @@ func TestSuggestedTitle_IncludedInAnalyticsResponse(t *testing.T) {
 		env.CleanDB(t)
 
 		// Enable smart recap so the cache-hit path runs through attachOrGenerateSmartRecap
-		os.Setenv("SMART_RECAP_ENABLED", "true")
-		os.Setenv("ANTHROPIC_API_KEY", "test-api-key-not-used")
-		os.Setenv("SMART_RECAP_MODEL", "claude-haiku-4-5-20251101")
-		os.Setenv("SMART_RECAP_QUOTA_LIMIT", "20")
-		defer func() {
-			os.Unsetenv("SMART_RECAP_ENABLED")
-			os.Unsetenv("ANTHROPIC_API_KEY")
-			os.Unsetenv("SMART_RECAP_MODEL")
-			os.Unsetenv("SMART_RECAP_QUOTA_LIMIT")
-		}()
+		// Smart recap config with a fake API key - the API is never called
+		setSmartRecapEnv(t, "test-api-key-not-used")
 
 		user := testutil.CreateTestUser(t, env, "cachetitle@test.com", "Cache Title User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -769,6 +741,17 @@ func TestSmartRecap_CacheMissTriggersGeneration_OpenAI(t *testing.T) {
 	if card.InputTokens != 210 || card.OutputTokens != 90 {
 		t.Errorf("saved tokens = %d/%d, want 210/90 from OpenAI usage", card.InputTokens, card.OutputTokens)
 	}
+}
+
+// setSmartRecapEnv enables smart recap with the default (anthropic) LLM
+// provider and the given API key. t.Setenv restores the previous values.
+func setSmartRecapEnv(t *testing.T, apiKey string) {
+	t.Helper()
+	t.Setenv("SMART_RECAP_ENABLED", "true")
+	t.Setenv("SMART_RECAP_LLM_PROVIDER", "")
+	t.Setenv("ANTHROPIC_API_KEY", apiKey)
+	t.Setenv("SMART_RECAP_MODEL", "claude-haiku-4-5-20251101")
+	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "20")
 }
 
 // runCacheMissGeneration drives a cache-miss analytics request against the given

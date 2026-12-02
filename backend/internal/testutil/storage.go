@@ -23,7 +23,7 @@ func VerifyFileInS3(t *testing.T, env *TestEnvironment, s3Key string) []byte {
 func MinioCredentials(t *testing.T, env *TestEnvironment) (endpoint, accessKey, secretKey string) {
 	t.Helper()
 
-	endpoint, err := env.MinioContainer.ConnectionString(env.Ctx)
+	endpoint, err := env.minioContainer.ConnectionString(env.Ctx)
 	if err != nil {
 		t.Fatalf("failed to get minio endpoint: %v", err)
 	}

@@ -72,7 +72,7 @@ func (h *Handlers) HandleSessionInsightsProviderShare(w http.ResponseWriter, r *
 		httputil.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	share, err := h.analyticsStore.AdminProviderShare(ctx, f)
@@ -104,7 +104,7 @@ func (h *Handlers) HandleSessionInsightsPoints(w http.ResponseWriter, r *http.Re
 		httputil.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	res, err := h.analyticsStore.AdminSessionPoints(ctx, f, analytics.SessionInsightsPointLimit)

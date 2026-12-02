@@ -34,16 +34,16 @@ type eventUserMessagePayload struct {
 	Message string `json:"message"`
 }
 
-// EventMsgUserText returns the human-typed text carried by an `event_msg`
+// eventMsgUserText returns the human-typed text carried by an `event_msg`
 // payload, or "" when the payload is any other event (including an
 // item_completed wrapping something that is not a UserMessage) or fails to
 // decode. Surrounding whitespace is trimmed, so a whitespace-only message
 // returns "" — callers use the empty string to mean "nothing derivable" and
 // must not write it anywhere a real message is expected.
 //
-// Takes the payload rather than the whole line so a caller that has already
-// peeled the envelope (the rollout parser) can reuse it directly.
-func EventMsgUserText(payload json.RawMessage) string {
+// Takes the payload rather than the whole line: UserMessageFromLine peels the
+// envelope and delegates here, and the payload shapes are tested on their own.
+func eventMsgUserText(payload json.RawMessage) string {
 	var pt payloadType
 	if err := json.Unmarshal(payload, &pt); err != nil {
 		return ""
@@ -95,5 +95,5 @@ func UserMessageFromLine(line string) string {
 	if l.Type != "event_msg" {
 		return ""
 	}
-	return EventMsgUserText(l.Payload)
+	return eventMsgUserText(l.Payload)
 }

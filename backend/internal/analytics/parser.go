@@ -152,14 +152,6 @@ func (l *TranscriptLine) GetTimestamp() (time.Time, error) {
 	return time.Parse(time.RFC3339Nano, l.Timestamp)
 }
 
-// GetStopReason returns the stop reason for assistant messages.
-func (l *TranscriptLine) GetStopReason() string {
-	if l.Message == nil {
-		return ""
-	}
-	return l.Message.StopReason
-}
-
 // GetMessageID returns the API message ID for assistant messages.
 // Multiple transcript lines can share the same message ID (one per content block).
 func (l *TranscriptLine) GetMessageID() string {

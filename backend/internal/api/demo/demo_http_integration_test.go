@@ -10,7 +10,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/api/apitest"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
-	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -30,7 +29,7 @@ import (
 //   * B1: API key minting rejected when the demo cookie is presented.
 //   * B2: HandleLogout preserves the shared demo session row.
 //   * Banner script injection (happy path).
-//   * D1: EnforceReadOnly catches writes regardless of group.
+//   (D1, EnforceReadOnly across route groups, is unit-tested in internal/auth/demo_test.go.)
 //   * Regression: DEMO_IDENTITY_EMAIL="" is zero behavior change.
 // =============================================================================
 
@@ -214,9 +213,6 @@ func TestDemo_PasswordLoginRejectedForDemoEmail(t *testing.T) {
 	ts, _ := setupDemoServer(t, env)
 
 	client := testutil.NewTestClient(t, ts)
-	client.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
 
 	form := "email=" + demoEmail + "&password=does-not-matter-1234567"
 	resp, err := client.PostForm("/auth/password/login", form)
@@ -252,9 +248,6 @@ func TestDemo_CLIAuthorizeNotImpersonatedWhenNoCookie(t *testing.T) {
 	ts, _ := setupDemoServer(t, env)
 
 	client := testutil.NewTestClient(t, ts)
-	client.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
 
 	resp, err := client.Get("/auth/cli/authorize?callback=http://localhost:1234/&name=Test+Key")
 	if err != nil {
@@ -269,8 +262,6 @@ func TestDemo_CLIAuthorizeNotImpersonatedWhenNoCookie(t *testing.T) {
 	}
 
 	// No API key was created.
-	store := &dbauth.Store{DB: env.DB}
-	_ = store // silence unused if helper not yet present
 	var count int
 	if err := env.DB.Conn().QueryRowContext(context.Background(),
 		`SELECT count(*) FROM api_keys`,
@@ -294,19 +285,21 @@ func TestDemo_CLIAuthorizeRejectsDemoCookie(t *testing.T) {
 	ts, demoCookie := setupDemoServer(t, env)
 
 	client := demoClient(t, ts, demoCookie)
-	client.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
 
-	resp, err := client.Get("/auth/cli/authorize?callback=http://localhost:1234/&name=Test+Key")
+	// confirmed=1 skips the login-selector bounce, so without the read-only
+	// guard this request would mint a key.
+	resp, err := client.Get("/auth/cli/authorize?callback=http://localhost:1234/&name=Test+Key&confirmed=1")
 	if err != nil {
 		t.Fatalf("GET cli authorize with demo cookie: %v", err)
 	}
 	defer resp.Body.Close()
 
-	// Must redirect/refuse — never reach the key-mint code path.
-	if resp.StatusCode == http.StatusOK {
-		t.Errorf("status = 200, want redirect/refusal (demo cookie must not mint API keys)")
+	// Must redirect to /login with access_denied — never reach the key-mint code path.
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		t.Errorf("status = %d, want 3xx redirect (demo cookie must not mint API keys)", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "error=access_denied") {
+		t.Errorf("Location = %q, want /login?error=access_denied", loc)
 	}
 
 	var count int
@@ -347,9 +340,6 @@ func TestDemo_LogoutPreservesSharedSessionRow(t *testing.T) {
 
 	// Logout with the demo cookie attached.
 	client := demoClient(t, ts, demoCookie)
-	client.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
 	resp, err := client.Get("/auth/logout")
 	if err != nil {
 		t.Fatalf("GET logout: %v", err)
@@ -426,17 +416,16 @@ func TestDemo_RegressionEnvUnsetNoBehaviorChange(t *testing.T) {
 		realToken := testutil.CreateTestWebSessionWithToken(t, env, realUser.ID)
 
 		var pre int
-		_ = env.DB.Conn().QueryRowContext(context.Background(),
+		if err := env.DB.Conn().QueryRowContext(context.Background(),
 			`SELECT count(*) FROM web_sessions WHERE id = $1`, db.HashToken(realToken),
-		).Scan(&pre)
+		).Scan(&pre); err != nil {
+			t.Fatalf("pre-count: %v", err)
+		}
 		if pre != 1 {
 			t.Fatalf("pre count = %d, want 1", pre)
 		}
 
 		client := testutil.NewTestClient(t, ts).WithSession(realToken)
-		client.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		}
 		resp, err := client.Get("/auth/logout")
 		if err != nil {
 			t.Fatalf("logout: %v", err)
@@ -444,9 +433,11 @@ func TestDemo_RegressionEnvUnsetNoBehaviorChange(t *testing.T) {
 		resp.Body.Close()
 
 		var post int
-		_ = env.DB.Conn().QueryRowContext(context.Background(),
+		if err := env.DB.Conn().QueryRowContext(context.Background(),
 			`SELECT count(*) FROM web_sessions WHERE id = $1`, db.HashToken(realToken),
-		).Scan(&post)
+		).Scan(&post); err != nil {
+			t.Fatalf("post-count: %v", err)
+		}
 		if post != 0 {
 			t.Errorf("post count = %d, want 0 (real-user logout must still delete row)", post)
 		}

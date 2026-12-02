@@ -86,7 +86,7 @@ type recapLLMResponse struct {
 	OutputTokens int
 }
 
-// recapLLM is the seam between SmartRecapAnalyzer and an LLM vendor.
+// recapLLM is the seam between smartRecapAnalyzer and an LLM vendor.
 type recapLLM interface {
 	Generate(ctx context.Context, req recapLLMRequest) (recapLLMResponse, error)
 }

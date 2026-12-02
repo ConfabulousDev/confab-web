@@ -330,98 +330,6 @@ func TestAuthenticatePasswordInactiveUser(t *testing.T) {
 	}
 }
 
-// TestUpdateUserPassword tests password update functionality
-func TestUpdateUserPassword(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-	store := &dbauth.Store{DB: env.DB}
-
-	ctx := context.Background()
-
-	// Create test user
-	oldPassword := "oldpassword"
-	oldHash := hashPassword(t, oldPassword)
-	user, err := store.CreatePasswordUser(ctx, "update@example.com", oldHash, false)
-	if err != nil {
-		t.Fatalf("CreatePasswordUser failed: %v", err)
-	}
-
-	t.Run("updates password successfully", func(t *testing.T) {
-		newPassword := "newpassword123"
-		newHash := hashPassword(t, newPassword)
-
-		err := store.UpdateUserPassword(ctx, user.ID, newHash)
-		if err != nil {
-			t.Fatalf("UpdateUserPassword failed: %v", err)
-		}
-
-		// Old password should fail
-		_, err = store.AuthenticatePassword(ctx, "update@example.com", oldPassword)
-		if err != db.ErrInvalidCredentials {
-			t.Error("old password should no longer work")
-		}
-
-		// New password should work
-		_, err = store.AuthenticatePassword(ctx, "update@example.com", newPassword)
-		if err != nil {
-			t.Errorf("new password should work: %v", err)
-		}
-	})
-
-	t.Run("resets failed attempts and lockout", func(t *testing.T) {
-		// Create a locked user
-		hash := hashPassword(t, "lockedpwd")
-		lockedUser, err := store.CreatePasswordUser(ctx, "lockedupdate@example.com", hash, false)
-		if err != nil {
-			t.Fatalf("CreatePasswordUser failed: %v", err)
-		}
-
-		// Lock the account
-		for range dbauth.MaxFailedAttempts {
-			store.AuthenticatePassword(ctx, "lockedupdate@example.com", "wrongpassword")
-		}
-
-		// Update password
-		newHash := hashPassword(t, "newpwd123")
-		err = store.UpdateUserPassword(ctx, lockedUser.ID, newHash)
-		if err != nil {
-			t.Fatalf("UpdateUserPassword failed: %v", err)
-		}
-
-		// Should be able to login now (lockout cleared)
-		_, err = store.AuthenticatePassword(ctx, "lockedupdate@example.com", "newpwd123")
-		if err != nil {
-			t.Errorf("should be able to login after password reset: %v", err)
-		}
-	})
-
-	t.Run("fails for non-existent user", func(t *testing.T) {
-		newHash := hashPassword(t, "whatever")
-		err := store.UpdateUserPassword(ctx, 99999, newHash)
-		if err == nil {
-			t.Error("expected error for non-existent user")
-		}
-	})
-
-	t.Run("fails for user without password identity", func(t *testing.T) {
-		// Create an OAuth user (no password identity)
-		oauthUser, err := store.FindOrCreateUserByOAuth(ctx, testutil.TestGitHubUser("oauth-only"), true)
-		if err != nil {
-			t.Fatalf("FindOrCreateUserByOAuth failed: %v", err)
-		}
-
-		newHash := hashPassword(t, "whatever")
-		err = store.UpdateUserPassword(ctx, oauthUser.ID, newHash)
-		if err == nil {
-			t.Error("expected error for user without password identity")
-		}
-	})
-}
-
 // TestGetUserByEmail tests email lookup
 func TestGetUserByEmail(t *testing.T) {
 	if testing.Short() {
@@ -570,6 +478,79 @@ func TestPasswordCredentialsTimestamps(t *testing.T) {
 		}
 		if user.UpdatedAt.Before(before) || user.UpdatedAt.After(after) {
 			t.Errorf("updated_at outside expected range: %v", user.UpdatedAt)
+		}
+	})
+}
+
+// TestBootstrapPasswordAdmin tests the store-level admin bootstrap: it creates
+// an admin only when the users table is empty, and is a non-error no-op
+// otherwise (7ys0).
+func TestBootstrapPasswordAdmin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	t.Run("creates admin on empty database", func(t *testing.T) {
+		env.CleanDB(t)
+
+		user, created, err := store.BootstrapPasswordAdmin(ctx, "boot@example.com", hashPassword(t, "bootpass"))
+		if err != nil {
+			t.Fatalf("BootstrapPasswordAdmin failed: %v", err)
+		}
+		if !created || user == nil {
+			t.Fatalf("expected created=true with a user, got created=%v user=%v", created, user)
+		}
+		if user.Email != "boot@example.com" || user.Name == nil || *user.Name != "boot" {
+			t.Errorf("unexpected user: email=%q name=%v", user.Email, user.Name)
+		}
+
+		isAdmin, err := store.IsUserAdmin(ctx, user.ID)
+		if err != nil {
+			t.Fatalf("IsUserAdmin failed: %v", err)
+		}
+		if !isAdmin {
+			t.Error("bootstrapped user should be admin")
+		}
+
+		if _, err := store.AuthenticatePassword(ctx, "boot@example.com", "bootpass"); err != nil {
+			t.Errorf("bootstrapped admin should be able to log in: %v", err)
+		}
+	})
+
+	t.Run("no-op when users already exist", func(t *testing.T) {
+		env.CleanDB(t)
+		testutil.CreateTestUser(t, env, "existing@example.com", "Existing")
+
+		user, created, err := store.BootstrapPasswordAdmin(ctx, "boot2@example.com", hashPassword(t, "bootpass"))
+		if err != nil {
+			t.Fatalf("BootstrapPasswordAdmin should not error when users exist: %v", err)
+		}
+		if created || user != nil {
+			t.Errorf("expected created=false and nil user, got created=%v user=%v", created, user)
+		}
+
+		if _, err := store.GetUserByEmail(ctx, "boot2@example.com"); err != db.ErrUserNotFound {
+			t.Errorf("expected no user created, GetUserByEmail returned %v", err)
+		}
+	})
+
+	t.Run("second call is a no-op", func(t *testing.T) {
+		env.CleanDB(t)
+
+		if _, created, err := store.BootstrapPasswordAdmin(ctx, "first@example.com", hashPassword(t, "pw")); err != nil || !created {
+			t.Fatalf("first bootstrap: created=%v err=%v", created, err)
+		}
+		user, created, err := store.BootstrapPasswordAdmin(ctx, "first@example.com", hashPassword(t, "pw"))
+		if err != nil {
+			t.Fatalf("second bootstrap should not error (no duplicate-email error): %v", err)
+		}
+		if created || user != nil {
+			t.Errorf("second bootstrap: expected created=false nil user, got created=%v user=%v", created, user)
 		}
 	})
 }

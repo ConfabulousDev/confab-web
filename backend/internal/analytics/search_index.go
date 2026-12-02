@@ -34,15 +34,10 @@ func (c *SearchIndexContent) CombinedText() string {
 	return strings.Join(parts, "\n")
 }
 
-// ExtractSearchContent builds the search index content for a session.
-// It queries metadata and recap from the DB, and extracts user messages from the file collection.
-func ExtractSearchContent(ctx context.Context, db *sql.DB, sessionID string, fc *FileCollection) (*SearchIndexContent, error) {
-	return ExtractSearchContentWithUserMessages(ctx, db, sessionID, ExtractUserMessagesText(fc))
-}
-
-// ExtractSearchContentWithUserMessages builds search index content with pre-extracted user messages.
-// Use this when user messages were extracted via streaming (UserMessagesBuilder).
-func ExtractSearchContentWithUserMessages(ctx context.Context, db *sql.DB, sessionID string, userMessagesText string) (*SearchIndexContent, error) {
+// extractSearchContent builds the search index content for a session: metadata
+// (Weight A) and recap (Weight B) are queried from the DB; userMessagesText is
+// the provider's pre-extracted Weight C text (SessionProvider.SearchText).
+func extractSearchContent(ctx context.Context, db *sql.DB, sessionID string, userMessagesText string) (*SearchIndexContent, error) {
 	content := &SearchIndexContent{}
 
 	// Weight A: metadata from sessions table
@@ -204,31 +199,18 @@ func splitJSONArray(s string) []string {
 	return parts
 }
 
-// ExtractUserMessagesText extracts text from human messages in the transcript.
-// Skips tool results, skill expansions, and command expansions.
-// Truncates output at maxUserMessagesBytes.
-func ExtractUserMessagesText(fc *FileCollection) string {
-	if fc == nil {
-		return ""
-	}
-
-	var umb UserMessagesBuilder
-	for _, tf := range fc.AllFiles() {
-		umb.ProcessFile(tf)
-	}
-	return umb.Finish()
-}
-
-// UserMessagesBuilder accumulates user message text incrementally across files.
+// userMessagesBuilder accumulates the Claude Weight C search text (human
+// messages only; tool results, skill expansions, and command expansions are
+// skipped) incrementally across files, truncated at maxUserMessagesBytes.
 // Use ProcessFile for each transcript file, then call Finish to get the result.
-type UserMessagesBuilder struct {
+type userMessagesBuilder struct {
 	b          strings.Builder
 	totalBytes int
 	full       bool // true once maxUserMessagesBytes reached
 }
 
 // ProcessFile adds human messages from a transcript file.
-func (u *UserMessagesBuilder) ProcessFile(tf *TranscriptFile) {
+func (u *userMessagesBuilder) ProcessFile(tf *TranscriptFile) {
 	if u.full {
 		return
 	}
@@ -275,6 +257,6 @@ func (u *UserMessagesBuilder) ProcessFile(tf *TranscriptFile) {
 }
 
 // Finish returns the accumulated user messages text.
-func (u *UserMessagesBuilder) Finish() string {
+func (u *userMessagesBuilder) Finish() string {
 	return u.b.String()
 }

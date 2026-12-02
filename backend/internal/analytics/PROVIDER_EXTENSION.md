@@ -30,7 +30,7 @@ Each provider's `Rollout` is **not safe for concurrent use**. The API handler an
 
 ## Lazy-materialize for multi-file sessions
 
-For providers whose session spans multiple files on disk (Claude's main + agent files, Codex's main + subagent rollouts), cache parsed files on the rollout during the first traversal so subsequent methods reuse them without a second S3 download. See `claudeRollout.cachedAgents` / `codexRollout.cachedAgents` for the reference implementations. The caching is invisible to callers; it just makes `ComputeCards` + `PrepareTranscript` on the same rollout cheap.
+For providers whose session spans multiple files on disk (e.g. Codex's main + subagent rollouts), cache parsed files on the rollout during the first traversal so subsequent methods reuse them without a second S3 download. See `codexRollout.cachedAgents` / `cursorRollout.cachedAgents` (populated in `materialize`) for the reference implementations. The caching is invisible to callers; it just makes `ComputeCards` + `PrepareTranscript` on the same rollout cheap. Claude is the deliberate exception: `claudeRollout` caches nothing and re-streams agents on every traversal, because a session can carry hundreds of agent files (5m68).
 
 ## Registration
 

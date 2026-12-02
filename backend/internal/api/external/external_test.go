@@ -3,7 +3,6 @@ package external_test
 import (
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,16 +19,14 @@ import (
 // Condensed Transcript API — HTTP Integration Tests
 //
 // Tests the external condensed transcript endpoint through the full HTTP stack
-// including authentication (API key), rate limiting, canonical access model,
-// and transcript download from S3.
+// including authentication (API key), the canonical access model, and
+// transcript download from S3.
 // =============================================================================
 
 func TestCondensedTranscript_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("owner can fetch own session transcript by UUID", func(t *testing.T) {
@@ -263,7 +260,7 @@ func TestCondensedTranscript_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
 		apiKey := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "Test Key")
 
-		// Create session with SyncLines: -1 so no sync file is created
+		// CreateTestSession creates no sync file
 		sessionID := testutil.CreateTestSession(t, env, user.ID, "ext-no-transcript")
 
 		ts := apitest.NewServer(t, env, apitest.Options{})
@@ -309,8 +306,6 @@ func TestSessionFiles_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("list files by UUID returns transcript and agent files", func(t *testing.T) {
@@ -487,8 +482,6 @@ func TestSessionFileDownload_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("download file by UUID returns raw JSONL content", func(t *testing.T) {

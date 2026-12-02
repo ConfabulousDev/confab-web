@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
@@ -117,7 +116,7 @@ func HandleGoogleCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 			"name", user.Name)
 
 		// CF-483: never let the demo email log in via OAuth.
-		if IsDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
+		if isDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
 			log.Warn("Google OAuth login attempt for demo identity rejected", "email", user.Email)
 			redirectDemoLoginRejected(w, r, frontendURL)
 			return
@@ -160,29 +159,10 @@ func HandleGoogleCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 			return
 		}
 
-		// Create web session
-		sessionID, err := generateRandomString(32)
-		if err != nil {
-			http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		// Create web session and set the session cookie
+		if !startWebSession(ctx, w, authStore, dbUser.ID) {
 			return
 		}
-
-		expiresAt := time.Now().UTC().Add(SessionDuration)
-		if err := authStore.CreateWebSession(ctx, sessionID, dbUser.ID, expiresAt); err != nil {
-			http.Error(w, "Failed to save session", http.StatusInternalServerError)
-			return
-		}
-
-		// Set session cookie
-		http.SetCookie(w, &http.Cookie{
-			Name:     SessionCookieName,
-			Value:    sessionID,
-			Path:     "/",
-			Expires:  expiresAt,
-			HttpOnly: true,
-			Secure:   cookieSecure(),
-			SameSite: http.SameSiteLaxMode,
-		})
 
 		// Handle email mismatch check and post-login redirect
 		expectedEmail, emailMismatch := checkExpectedEmailMismatch(w, r, user.Email, "google")
@@ -262,7 +242,3 @@ func getGoogleUser(accessToken string) (*googleUser, error) {
 
 	return &user, nil
 }
-
-// ============================================================================
-// Generic OIDC (Okta, Auth0, Azure AD, Keycloak, etc.)
-// ============================================================================

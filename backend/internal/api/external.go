@@ -79,7 +79,7 @@ func (s *Server) serveCondensedTranscript(w http.ResponseWriter, r *http.Request
 	dbCtx, dbCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 	defer dbCancel()
 
-	result := RequireCanonicalRead(dbCtx, w, s.db, sessionID)
+	result := requireCanonicalRead(dbCtx, w, s.db, sessionID)
 	if result == nil {
 		return
 	}
@@ -270,7 +270,7 @@ func (s *Server) serveSessionFiles(w http.ResponseWriter, r *http.Request, sessi
 	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 	defer cancel()
 
-	result := RequireCanonicalRead(ctx, w, s.db, sessionID)
+	result := requireCanonicalRead(ctx, w, s.db, sessionID)
 	if result == nil {
 		return
 	}
@@ -308,7 +308,7 @@ func (s *Server) serveSessionFileDownload(w http.ResponseWriter, r *http.Request
 	dbCtx, dbCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 	defer dbCancel()
 
-	result := RequireCanonicalRead(dbCtx, w, s.db, sessionID)
+	result := requireCanonicalRead(dbCtx, w, s.db, sessionID)
 	if result == nil {
 		return
 	}

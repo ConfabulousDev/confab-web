@@ -1,3 +1,4 @@
+// Package events provides append-only inserts into the session_events table.
 package events
 
 import (

@@ -235,9 +235,7 @@ func TestLoadConfig_FatalsWhenCSRFSecretKeyMissing(t *testing.T) {
 	// CSRF_SECRET_KEY missing
 
 	got := withFatalRecover(t, func() { loadConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, got, "CSRF_SECRET_KEY")
 	if !strings.Contains(got.msg, "missing required env var") {
 		t.Errorf("fatal msg: got %q", got.msg)
 	}
@@ -252,9 +250,7 @@ func TestLoadConfig_FatalsWhenCSRFSecretKeyTooShort(t *testing.T) {
 	t.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
 
 	got := withFatalRecover(t, func() { loadConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, got, "CSRF_SECRET_KEY")
 	if !strings.Contains(got.msg, "invalid env var") {
 		t.Errorf("fatal msg: got %q", got.msg)
 	}
@@ -269,9 +265,7 @@ func TestLoadConfig_FatalsWhenDatabaseURLMissing(t *testing.T) {
 	// DATABASE_URL missing
 
 	got := withFatalRecover(t, func() { loadConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, got, "DATABASE_URL")
 }
 
 func TestLoadConfig_FatalsWhenFrontendURLMissing(t *testing.T) {
@@ -283,9 +277,7 @@ func TestLoadConfig_FatalsWhenFrontendURLMissing(t *testing.T) {
 	// FRONTEND_URL missing
 
 	got := withFatalRecover(t, func() { loadConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, got, "FRONTEND_URL")
 }
 
 func TestLoadConfig_FatalsWhenAllowedOriginsMissing(t *testing.T) {
@@ -297,9 +289,7 @@ func TestLoadConfig_FatalsWhenAllowedOriginsMissing(t *testing.T) {
 	// ALLOWED_ORIGINS missing
 
 	got := withFatalRecover(t, func() { loadConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, got, "ALLOWED_ORIGINS")
 }
 
 func TestLoadConfig_FatalsWhenAllowedEmailDomainsInvalid(t *testing.T) {
@@ -343,5 +333,153 @@ func TestBuildPprofMux_RoutesEachRegisteredEndpoint(t *testing.T) {
 				t.Errorf("path %s: status = %d, want 200; body=%s", p, rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestLoadConfig_PopulatesCSRFKeyAndS3Config(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+
+	cfg := loadConfig()
+
+	if cfg.OAuthConfig.CSRFSecretKey != "this-is-a-32-character-long-secret-key" {
+		t.Errorf("CSRFSecretKey: got %q", cfg.OAuthConfig.CSRFSecretKey)
+	}
+	if cfg.S3Config.Endpoint != "s3.example.com" || cfg.S3Config.BucketName != "test-bucket" || !cfg.S3Config.UseSSL {
+		t.Errorf("S3Config not loaded from env: %+v", cfg.S3Config)
+	}
+}
+
+// PORT and EMAIL_RATE_LIMIT_PER_HOUR are parsed with fmt.Sscanf and the HTTP
+// timeouts with time.ParseDuration; an unparseable value silently keeps the
+// default rather than failing startup.
+func TestLoadConfig_KeepsDefaultsForUnparseableNumbers(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("PORT", "not-a-port")
+	t.Setenv("HTTP_READ_TIMEOUT", "soon")
+	t.Setenv("HTTP_WRITE_TIMEOUT", "30")
+	t.Setenv("EMAIL_RATE_LIMIT_PER_HOUR", "lots")
+
+	cfg := loadConfig()
+
+	if cfg.Port != 8080 {
+		t.Errorf("Port: want default 8080, got %d", cfg.Port)
+	}
+	if cfg.ReadTimeout != 30*time.Second || cfg.WriteTimeout != 30*time.Second {
+		t.Errorf("timeouts: want 30s/30s defaults, got %s/%s", cfg.ReadTimeout, cfg.WriteTimeout)
+	}
+	if cfg.EmailConfig.RateLimitPerHour != 100 {
+		t.Errorf("RateLimitPerHour: want default 100, got %d", cfg.EmailConfig.RateLimitPerHour)
+	}
+}
+
+// Each OAuth provider is enabled only when every one of its vars is set.
+func TestLoadConfig_DoesNotEnablePartiallyConfiguredOAuth(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("GITHUB_CLIENT_ID", "gh-client")
+	t.Setenv("GITHUB_CLIENT_SECRET", "gh-secret") // no GITHUB_REDIRECT_URL
+	t.Setenv("GOOGLE_CLIENT_ID", "g-client")      // no secret / redirect
+	t.Setenv("OIDC_ISSUER_URL", "https://issuer.example.com")
+	t.Setenv("OIDC_CLIENT_ID", "oidc-client")
+	t.Setenv("OIDC_CLIENT_SECRET", "oidc-secret") // no OIDC_REDIRECT_URL
+
+	cfg := loadConfig()
+
+	if cfg.OAuthConfig.GitHubEnabled || cfg.OAuthConfig.GoogleEnabled || cfg.OAuthConfig.OIDCEnabled {
+		t.Errorf("partial provider config must not enable it: github=%v google=%v oidc=%v",
+			cfg.OAuthConfig.GitHubEnabled, cfg.OAuthConfig.GoogleEnabled, cfg.OAuthConfig.OIDCEnabled)
+	}
+	if cfg.OAuthConfig.GitHubClientID != "" || cfg.OAuthConfig.OIDCDisplayName != "" {
+		t.Errorf("disabled providers must not carry credentials: %+v", cfg.OAuthConfig)
+	}
+}
+
+func TestLoadConfig_PartialOAuthAloneFatalsAsNoAuthMethod(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("AUTH_PASSWORD_ENABLED", "")
+	t.Setenv("GITHUB_CLIENT_ID", "gh-client") // incomplete GitHub config
+
+	got := withFatalRecover(t, func() { loadConfig() })
+	if got == nil || got.msg != "no authentication method configured" {
+		t.Fatalf("want no-auth-method fatal, got %+v", got)
+	}
+}
+
+// OAUTH_AUTO_LINK_EMAIL is off unless exactly "true" (cm4f).
+func TestLoadConfig_OAuthAutoLinkEmailRequiresLiteralTrue(t *testing.T) {
+	for _, tc := range []struct {
+		val  string
+		want bool
+	}{{"", false}, {"1", false}, {"TRUE", false}, {"true", true}} {
+		t.Run("val="+tc.val, func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("OAUTH_AUTO_LINK_EMAIL", tc.val)
+			if got := loadConfig().OAuthConfig.AutoLinkEmail; got != tc.want {
+				t.Errorf("AutoLinkEmail for %q = %v, want %v", tc.val, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_NormalizesDemoIdentityEmail(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("DEMO_IDENTITY_EMAIL", "  Demo@Example.COM ")
+
+	cfg := loadConfig()
+
+	if cfg.OAuthConfig.DemoIdentityEmail != "demo@example.com" {
+		t.Errorf("DemoIdentityEmail: want demo@example.com, got %q", cfg.OAuthConfig.DemoIdentityEmail)
+	}
+}
+
+func TestLoadConfig_DemoIdentityEmailUnsetOrBlankIsOff(t *testing.T) {
+	for _, val := range []string{"", "   "} {
+		clearServerEnv(t)
+		setRequiredServerEnv(t)
+		t.Setenv("DEMO_IDENTITY_EMAIL", val)
+		if got := loadConfig().OAuthConfig.DemoIdentityEmail; got != "" {
+			t.Errorf("DemoIdentityEmail for %q: want empty, got %q", val, got)
+		}
+	}
+}
+
+func TestLoadConfig_FatalsOnInvalidDemoIdentityEmail(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("DEMO_IDENTITY_EMAIL", "not-an-email")
+
+	requireFatalVar(t, withFatalRecover(t, func() { loadConfig() }), "DEMO_IDENTITY_EMAIL")
+}
+
+// AllowCredentials=true forbids a wildcard origin; it must fail startup
+// wherever it appears in the list.
+func TestLoadConfig_FatalsOnWildcardAllowedOrigin(t *testing.T) {
+	for _, origins := range []string{"*", "http://a.example.com, * ,http://b.example.com"} {
+		t.Run(origins, func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("ALLOWED_ORIGINS", origins)
+
+			got := withFatalRecover(t, func() { loadConfig() })
+			requireFatalVar(t, got, "ALLOWED_ORIGINS")
+			if got.msg != "invalid env var" {
+				t.Errorf("fatal msg: got %q", got.msg)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_AcceptsExplicitOriginList(t *testing.T) {
+	clearServerEnv(t)
+	setRequiredServerEnv(t)
+	t.Setenv("ALLOWED_ORIGINS", "http://a.example.com,https://*.example.com")
+
+	if got := withFatalRecover(t, func() { loadConfig() }); got != nil {
+		t.Fatalf("unexpected fatal %q %v", got.msg, got.args)
 	}
 }

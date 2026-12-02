@@ -19,7 +19,7 @@ import (
 // The active pricing table lives in memory (activePricing, an atomic.Pointer —
 // NOT a DB table), so the gap is computed in Go: SQL extracts the distinct
 // (provider, model-key, session, last-computed) tuples from the tokens_v2 tree,
-// and UnpricedModels subtracts the families present in ActivePricingFamilies().
+// and UnpricedModels subtracts the families present in activePricingFamilies().
 // Keys are normalized to bounded-cardinality families via the same
 // normalizeV2ModelKey + getModelFamily logic the cost surfaces use, so the result
 // can't blow up keyed by raw dated ids.
@@ -36,12 +36,11 @@ type UnpricedModel struct {
 	LastSeen     time.Time `json:"last_seen"`
 }
 
-// ActivePricingFamilies returns the set of family keys in the currently-active
+// activePricingFamilies returns the set of family keys in the currently-active
 // pricing table (e.g. "opus-4-5", "gpt-5"). It reads the same lock-free
 // atomic.Pointer LookupPricing uses, so it reflects any runtime price refresh.
-// Exported so the admin pricing-gap surface can diff stored model families
-// against priced ones without re-deriving the table.
-func ActivePricingFamilies() map[string]struct{} {
+// UnpricedModels diffs stored model families against it.
+func activePricingFamilies() map[string]struct{} {
 	table := *activePricing.Load()
 	fams := make(map[string]struct{}, len(table))
 	for family := range table {
@@ -78,7 +77,7 @@ type unpricedBucket struct {
 // synthetic sentinel are excluded since neither is a real model. Rows are ordered
 // by session count desc, then (provider, family) for stable output.
 func (s *Store) UnpricedModels(ctx context.Context) ([]UnpricedModel, error) {
-	priced := ActivePricingFamilies()
+	priced := activePricingFamilies()
 
 	rows, err := s.db.QueryContext(ctx, unpricedModelScanSQL)
 	if err != nil {

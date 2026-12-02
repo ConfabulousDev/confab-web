@@ -403,12 +403,7 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 	sessionStore := &dbsession.Store{DB: s.db}
 	externalID, provider, err := sessionStore.VerifySessionOwnership(dbCtx, req.SessionID, userID)
 	if err != nil {
-		if errors.Is(err, db.ErrSessionNotFound) {
-			respondError(w, http.StatusNotFound, "Session not found")
-			return
-		}
-		if errors.Is(err, db.ErrForbidden) {
-			respondError(w, http.StatusForbidden, "Access denied")
+		if respondOwnershipError(w, err) {
 			return
 		}
 		log.Error("Failed to verify session ownership", "error", err, "session_id", req.SessionID)
@@ -752,12 +747,7 @@ func (s *Server) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 	sessionStore := &dbsession.Store{DB: s.db}
 	_, _, err := sessionStore.VerifySessionOwnership(dbCtx, req.SessionID, userID)
 	if err != nil {
-		if errors.Is(err, db.ErrSessionNotFound) {
-			respondError(w, http.StatusNotFound, "Session not found")
-			return
-		}
-		if errors.Is(err, db.ErrForbidden) {
-			respondError(w, http.StatusForbidden, "Access denied")
+		if respondOwnershipError(w, err) {
 			return
 		}
 		log.Error("Failed to verify session ownership", "error", err, "session_id", req.SessionID)
@@ -839,8 +829,8 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 	dbCtx, dbCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 	defer dbCancel()
 
-	result, err := CheckCanonicalAccess(dbCtx, s.db, sessionID)
-	if RespondCanonicalAccessError(dbCtx, w, err, sessionID) {
+	result, err := checkCanonicalAccess(dbCtx, s.db, sessionID)
+	if respondCanonicalAccessError(dbCtx, w, err, sessionID) {
 		return
 	}
 
@@ -1003,40 +993,6 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// extractTextFromMessage extracts the first text content from a message entry
-// Handles both string content and array content (multimodal messages)
-func extractTextFromMessage(entry map[string]any) string {
-	message, ok := entry["message"].(map[string]any)
-	if !ok {
-		return ""
-	}
-
-	content := message["content"]
-	if content == nil {
-		return ""
-	}
-
-	// Case 1: content is a string
-	if str, ok := content.(string); ok {
-		return str
-	}
-
-	// Case 2: content is an array of content blocks (multimodal)
-	if arr, ok := content.([]any); ok {
-		for _, block := range arr {
-			if blockMap, ok := block.(map[string]any); ok {
-				if blockType, _ := blockMap["type"].(string); blockType == "text" {
-					if text, ok := blockMap["text"].(string); ok && text != "" {
-						return text
-					}
-				}
-			}
-		}
-	}
-
-	return ""
-}
-
 // clampFutureTimestamp returns ts unless it is more than 48h in the future, in
 // which case it returns nil. Out-of-range-future timestamps (hostile or clock-
 // skewed) would otherwise sort a session to the top of every most-recent ordering
@@ -1152,12 +1108,7 @@ func (s *Server) handleUpdateSessionSummary(w http.ResponseWriter, r *http.Reque
 	sessionStore := &dbsession.Store{DB: s.db}
 	err := sessionStore.UpdateSessionSummary(ctx, externalID, userID, req.Summary)
 	if err != nil {
-		if errors.Is(err, db.ErrSessionNotFound) {
-			respondError(w, http.StatusNotFound, "Session not found")
-			return
-		}
-		if errors.Is(err, db.ErrForbidden) {
-			respondError(w, http.StatusForbidden, "Access denied")
+		if respondOwnershipError(w, err) {
 			return
 		}
 		log.Error("Failed to update session summary", "error", err, "external_id", externalID)

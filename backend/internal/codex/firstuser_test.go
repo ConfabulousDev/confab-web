@@ -125,8 +125,8 @@ func TestUserMessageFromLine_TrimsSurroundingWhitespace(t *testing.T) {
 	}
 }
 
-// EventMsgUserText is the shape authority a caller holding an already-decoded
-// event_msg payload (the rollout parser) can reuse, so it is exercised on its own.
+// eventMsgUserText is the payload-shape authority behind UserMessageFromLine,
+// so it is exercised on its own.
 func TestEventMsgUserText(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -142,8 +142,8 @@ func TestEventMsgUserText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := EventMsgUserText([]byte(tt.payload)); got != tt.want {
-				t.Errorf("EventMsgUserText() = %q, want %q", got, tt.want)
+			if got := eventMsgUserText([]byte(tt.payload)); got != tt.want {
+				t.Errorf("eventMsgUserText() = %q, want %q", got, tt.want)
 			}
 		})
 	}

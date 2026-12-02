@@ -1,8 +1,11 @@
 package analytics
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -343,4 +346,23 @@ func TestBuildCostDistribution_PercentilesExcludeSubCent(t *testing.T) {
 	decEqual(t, card.Stats.P90, "0.46")
 	decEqual(t, card.Stats.P99, "0.496")
 	decEqual(t, card.Stats.Avg, "0.30") // 1.50 / 5 priced values
+}
+
+// TestDegradedTrendsCards pins the timeout-degrade shape for both v2 cost cards:
+// TimedOut set, an empty (non-nil, so it serializes as []) row/bucket list, and
+// no stats or coverage counts.
+func TestDegradedTrendsCards(t *testing.T) {
+	ctx := context.Background()
+	req := TrendsRequest{StartTS: 0, EndTS: 7 * 86400, Owners: []string{"a@example.com"}, Repos: []string{"o/r"}, Models: []string{"opus-4-5"}}
+	err := errors.New("context deadline exceeded")
+
+	cbm := degradedCostByModelCard(ctx, 1, req, time.Now(), err)
+	if !cbm.TimedOut || cbm.Rows == nil || len(cbm.Rows) != 0 || cbm.CoveredSessionCount != 0 || cbm.TotalSessionCount != 0 {
+		t.Errorf("degradedCostByModelCard = %+v, want empty non-nil rows and TimedOut", cbm)
+	}
+
+	cd := degradedCostDistributionCard(ctx, 1, req, time.Now(), err)
+	if !cd.TimedOut || cd.Buckets == nil || len(cd.Buckets) != 0 || cd.Stats != nil || cd.CoveredSessionCount != 0 || cd.TotalSessionCount != 0 {
+		t.Errorf("degradedCostDistributionCard = %+v, want empty non-nil buckets, nil stats, TimedOut", cd)
+	}
 }

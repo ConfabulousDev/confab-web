@@ -10,8 +10,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// ModelPricing contains pricing per million tokens.
-// Uses 5-minute cache pricing per Anthropic's pricing page.
+// ModelPricing contains pricing per million tokens. Cache writes carry two
+// tiers: CacheWrite (5-minute) and CacheWrite1h (1-hour); see CalculateTotalCost.
 type ModelPricing struct {
 	Input        decimal.Decimal // Per million input tokens
 	Output       decimal.Decimal // Per million output tokens

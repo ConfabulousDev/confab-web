@@ -1,13 +1,14 @@
 package analytics
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 )
 
 // parseRaw is a tiny test helper: parse a JSONL line into map form, as
-// loadOpenCodeMessages does before calling ValidateOpenCodeLine.
+// parseOpenCodeJSONL does before calling ValidateOpenCodeLine.
 func parseRaw(t *testing.T, line string) map[string]any {
 	t.Helper()
 	var raw map[string]any
@@ -173,5 +174,37 @@ func TestValidateOpenCodeLine_RealCapture_AssistantMessage(t *testing.T) {
 	errors := ValidateOpenCodeLine(parseRaw(t, line))
 	if len(errors) != 0 {
 		t.Errorf("real-capture assistant line should validate cleanly: %+v", errors)
+	}
+}
+
+// TestParseOpenCodeJSONL_ErrorBranches: a line that is not JSON and a line that
+// decodes as a map but not as a typed OpenCodeMessage are each recorded and
+// dropped, valid lines are kept, and blank lines don't advance the line number.
+func TestParseOpenCodeJSONL_ErrorBranches(t *testing.T) {
+	valid := `{"info":{"id":"m1","sessionID":"s","role":"user","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"time":{"created":1}},"parts":[]}`
+	typedMismatch := `{"info":{"id":"m2","sessionID":"s","role":"user","time":{"created":"soon"}},"parts":[]}`
+	raw := []byte(valid + "\n\n" + "not json\n" + typedMismatch + "\n")
+
+	messages, lineErrors := parseOpenCodeJSONL(context.Background(), raw, "main.jsonl")
+	if len(messages) != 1 || messages[0].Info.ID != "m1" {
+		t.Fatalf("messages = %+v, want only m1", messages)
+	}
+
+	var sawJSON, sawTyped bool
+	for _, le := range lineErrors {
+		for _, e := range le.Errors {
+			switch {
+			case le.Line == 2 && strings.HasPrefix(e.Message, "json unmarshal failed"):
+				sawJSON = true
+			case le.Line == 3 && strings.HasPrefix(e.Message, "typed unmarshal failed"):
+				sawTyped = true
+			}
+		}
+	}
+	if !sawJSON {
+		t.Errorf("missing json-unmarshal error on line 2: %+v", lineErrors)
+	}
+	if !sawTyped {
+		t.Errorf("missing typed-unmarshal error on line 3: %+v", lineErrors)
 	}
 }

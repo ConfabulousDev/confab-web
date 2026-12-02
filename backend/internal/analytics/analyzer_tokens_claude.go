@@ -15,10 +15,6 @@ type TokensResult struct {
 	CacheReadTokens     int64
 	EstimatedCostUSD    decimal.Decimal
 
-	// Fast mode breakdown
-	FastTurns   int
-	FastCostUSD decimal.Decimal
-
 	// TokensV2 is the per-provider → per-model breakdown built alongside the flat
 	// totals. by_provider has a single canonical-agent key ("claude-code"); model
 	// keys are getModelFamily() families, with fast turns under "<family> · fast".
@@ -127,7 +123,6 @@ func (a *TokensAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 	if isMain {
 		a.mainFile = file
 		a.result.EstimatedCostUSD = decimal.Zero
-		a.result.FastCostUSD = decimal.Zero
 	}
 
 	for _, group := range file.AssistantMessageGroups() {
@@ -151,11 +146,6 @@ func (a *TokensAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 		cost := CalculateTotalCost(pricing, usage)
 		a.result.EstimatedCostUSD = a.result.EstimatedCostUSD.Add(cost)
 		a.accumulateV2(group.Model, group.IsFastMode, usage, cost)
-
-		if group.IsFastMode {
-			a.result.FastTurns++
-			a.result.FastCostUSD = a.result.FastCostUSD.Add(cost)
-		}
 	}
 }
 
@@ -187,11 +177,6 @@ func (a *TokensAnalyzer) Finalize(hasAgentFile func(string) bool) {
 			cost := CalculateTotalCost(pricing, usage)
 			a.result.EstimatedCostUSD = a.result.EstimatedCostUSD.Add(cost)
 			a.accumulateV2(a.mainModel, usage.Speed == SpeedFast, usage, cost)
-
-			if usage.Speed == SpeedFast {
-				a.result.FastTurns++
-				a.result.FastCostUSD = a.result.FastCostUSD.Add(cost)
-			}
 		}
 	}
 }

@@ -15,10 +15,6 @@ type ComputeResult struct {
 	CacheReadTokens     int64
 	EstimatedCostUSD    decimal.Decimal
 
-	// Fast mode breakdown (from TokensAnalyzer)
-	FastTurns   int
-	FastCostUSD decimal.Decimal
-
 	// Hierarchical per-provider/per-model token breakdown (from TokensAnalyzer).
 	// Populated by every provider (Claude and Codex via buildV2Tree, OpenCode
 	// directly), but may be nil when a session has no real per-model token data

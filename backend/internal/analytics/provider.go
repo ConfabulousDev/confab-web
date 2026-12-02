@@ -37,6 +37,48 @@ type ParseInput struct {
 	ExternalID string
 }
 
+// download fetches one of the session's sync files, merging its stored chunks.
+// Its method value is the AgentDownloader every provider's rollout keeps for
+// lazily loading subagent files.
+func (in ParseInput) download(ctx context.Context, fileName string) ([]byte, error) {
+	return in.Store.DownloadAndMergeChunks(ctx, in.UserID, in.Provider, in.ExternalID, fileName)
+}
+
+// listMainAndAgentSyncFiles resolves a session's main transcript file name (the
+// first 'transcript' sync_files row by id) and its subagent file names
+// (file_type='agent', in insertion order). mainFileName is "" when the session
+// has no transcript row yet. Shared by the Codex, OpenCode and Cursor parse
+// paths and the session title recompute; Claude lists its own files because it
+// also needs workflow journals.
+func listMainAndAgentSyncFiles(ctx context.Context, conn *sql.DB, sessionID string) (mainFileName string, agentFileNames []string, err error) {
+	rows, err := conn.QueryContext(ctx, `
+		SELECT file_name, file_type
+		FROM sync_files
+		WHERE session_id = $1 AND file_type IN ('transcript', 'agent')
+		ORDER BY id ASC
+	`, sessionID)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var fileName, fileType string
+		if err := rows.Scan(&fileName, &fileType); err != nil {
+			return "", nil, err
+		}
+		switch fileType {
+		case "transcript":
+			if mainFileName == "" {
+				mainFileName = fileName
+			}
+		case "agent":
+			agentFileNames = append(agentFileNames, fileName)
+		}
+	}
+	return mainFileName, agentFileNames, rows.Err()
+}
+
 // Rollout is a provider-specific parsed session representation.
 type Rollout any
 

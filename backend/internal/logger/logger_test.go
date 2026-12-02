@@ -76,18 +76,22 @@ func TestWarnAndErrorLevels(t *testing.T) {
 	}
 }
 
-func TestIsDebugAndSetDebugForTest(t *testing.T) {
-	cleanup := SetDebugForTest(true)
-	if !IsDebug() {
-		t.Error("IsDebug() = false after SetDebugForTest(true)")
+func TestParseLevel(t *testing.T) {
+	cases := map[string]slog.Level{
+		"":        slog.LevelInfo,
+		"debug":   slog.LevelDebug,
+		"DEBUG":   slog.LevelDebug,
+		"info":    slog.LevelInfo,
+		"warn":    slog.LevelWarn,
+		"Warning": slog.LevelWarn,
+		"error":   slog.LevelError,
+		"verbose": slog.LevelInfo, // unknown values fall back to info
 	}
-	cleanup()
-
-	cleanup = SetDebugForTest(false)
-	if IsDebug() {
-		t.Error("IsDebug() = true after SetDebugForTest(false)")
+	for in, want := range cases {
+		if got := parseLevel(in); got != want {
+			t.Errorf("parseLevel(%q) = %v, want %v", in, got, want)
+		}
 	}
-	cleanup()
 }
 
 func TestSetOutputForTestRestoresOriginalHandler(t *testing.T) {

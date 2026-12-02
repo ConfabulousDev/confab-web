@@ -43,8 +43,8 @@ func (s *Store) UpdateAPIKeyLastUsed(ctx context.Context, keyID int64) error {
 	return nil
 }
 
-// CountAPIKeys returns the number of API keys for a user
-func (s *Store) CountAPIKeys(ctx context.Context, userID int64) (int, error) {
+// countAPIKeys returns the number of API keys for a user
+func (s *Store) countAPIKeys(ctx context.Context, userID int64) (int, error) {
 	query := `SELECT COUNT(*) FROM api_keys WHERE user_id = $1`
 	var count int
 	err := s.conn().QueryRowContext(ctx, query, userID).Scan(&count)
@@ -58,7 +58,7 @@ func (s *Store) CountAPIKeys(ctx context.Context, userID int64) (int, error) {
 // Returns db.ErrAPIKeyLimitExceeded if the user already has db.MaxAPIKeysPerUser keys
 func (s *Store) CreateAPIKeyWithReturn(ctx context.Context, userID int64, keyHash, name string) (int64, time.Time, error) {
 	// Check if user has reached the limit
-	count, err := s.CountAPIKeys(ctx, userID)
+	count, err := s.countAPIKeys(ctx, userID)
 	if err != nil {
 		return 0, time.Time{}, err
 	}

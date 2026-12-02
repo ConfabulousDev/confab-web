@@ -1,3 +1,5 @@
+// Package codex provides the codex_rollouts sidecar store, which records the
+// Codex parent-child thread tree and per-thread metadata.
 package codex
 
 import (

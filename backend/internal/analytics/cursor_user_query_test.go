@@ -32,6 +32,10 @@ func TestParseCursorUserPrompt(t *testing.T) {
 			if got := parseCursorUserPrompt(tc.in); got != tc.want {
 				t.Errorf("parseCursorUserPrompt(%q) = %q, want %q", tc.in, got, tc.want)
 			}
+			// The exported wrapper the sync handler calls must agree exactly.
+			if got := ExtractCursorUserPrompt(tc.in); got != tc.want {
+				t.Errorf("ExtractCursorUserPrompt(%q) = %q, want %q", tc.in, got, tc.want)
+			}
 		})
 	}
 }

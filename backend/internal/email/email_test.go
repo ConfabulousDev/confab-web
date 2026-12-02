@@ -45,7 +45,7 @@ func (m *mockService) reset() {
 
 func TestRateLimiter(t *testing.T) {
 	t.Run("allows requests under limit", func(t *testing.T) {
-		limiter := NewEmailRateLimiter()
+		limiter := newEmailRateLimiter()
 		userID := int64(1)
 
 		// Should allow up to the limit
@@ -60,7 +60,7 @@ func TestRateLimiter(t *testing.T) {
 	})
 
 	t.Run("denies requests over limit", func(t *testing.T) {
-		limiter := NewEmailRateLimiter()
+		limiter := newEmailRateLimiter()
 		userID := int64(1)
 
 		// Fill up the limit
@@ -75,7 +75,7 @@ func TestRateLimiter(t *testing.T) {
 	})
 
 	t.Run("AllowN checks capacity without recording", func(t *testing.T) {
-		limiter := NewEmailRateLimiter()
+		limiter := newEmailRateLimiter()
 		userID := int64(1)
 
 		// Record 3 emails
@@ -100,7 +100,7 @@ func TestRateLimiter(t *testing.T) {
 	})
 
 	t.Run("different users have separate limits", func(t *testing.T) {
-		limiter := NewEmailRateLimiter()
+		limiter := newEmailRateLimiter()
 		user1 := int64(1)
 		user2 := int64(2)
 
@@ -482,6 +482,18 @@ var providerWordingCases = []struct {
 		forbids:  []string{"Claude Code session", "shared a session transcript with you"},
 	},
 	{
+		name:     "cursor canonical",
+		provider: "cursor",
+		wants:    []string{"Cursor session transcript"},
+		forbids:  []string{"Claude Code session", "Codex session", "shared a session transcript with you"},
+	},
+	{
+		name:     "opencode canonical",
+		provider: "opencode",
+		wants:    []string{"OpenCode session transcript"},
+		forbids:  []string{"Claude Code session", "Codex session", "shared a session transcript with you"},
+	},
+	{
 		name:     "empty falls back to neutral",
 		provider: "",
 		wants:    []string{"shared a session transcript with you"},
@@ -672,6 +684,8 @@ func TestHumanProviderLabel_KnownProvidersDoNotLog(t *testing.T) {
 	}{
 		{"claude-code", "claude-code"},
 		{"codex", "codex"},
+		{"cursor", "cursor"},
+		{"opencode", "opencode"},
 		{"legacy Claude Code display form", "Claude Code"},
 	}
 	for _, tc := range cases {

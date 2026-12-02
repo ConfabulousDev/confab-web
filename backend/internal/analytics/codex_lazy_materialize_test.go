@@ -45,15 +45,15 @@ func TestCodexRollout_SubagentsCachedAcrossComputeAndPrepareTranscript(t *testin
 		return agentBytes, nil
 	}
 
-	agentFileInfo := make([]codexAgentFileInfo, agentCount)
-	for i := range agentFileInfo {
-		agentFileInfo[i] = codexAgentFileInfo{FileName: "subagent-" + string(rune('a'+i)) + ".jsonl"}
+	agentFileNames := make([]string, agentCount)
+	for i := range agentFileNames {
+		agentFileNames[i] = "subagent-" + string(rune('a'+i)) + ".jsonl"
 	}
 
 	rollout := &codexRollout{
-		main:          main,
-		agentFileInfo: agentFileInfo,
-		downloader:    downloader,
+		main:           main,
+		agentFileNames: agentFileNames,
+		downloader:     downloader,
 	}
 
 	sp := &codexProvider{}
@@ -88,9 +88,9 @@ func TestCodexRollout_AggregatesSubagentsIntoSlice(t *testing.T) {
 	}
 
 	rollout := &codexRollout{
-		main:          main,
-		agentFileInfo: []codexAgentFileInfo{{FileName: "sub.jsonl"}},
-		downloader:    downloader,
+		main:           main,
+		agentFileNames: []string{"sub.jsonl"},
+		downloader:     downloader,
 	}
 
 	sp := &codexProvider{}

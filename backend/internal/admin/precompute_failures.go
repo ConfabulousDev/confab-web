@@ -46,7 +46,7 @@ type ReleasePrecomputeFailuresResponse struct {
 // HandleListPrecomputeFailures lists sessions the worker has quarantined from a
 // precompute bucket, newest first.
 func (h *Handlers) HandleListPrecomputeFailures(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	rows, err := h.analyticsStore.ListQuarantined(ctx)
@@ -89,7 +89,7 @@ func (h *Handlers) HandleReleasePrecomputeFailure(w http.ResponseWriter, r *http
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	released, err := h.analyticsStore.ReleaseQuarantined(ctx, req.SessionID, req.Bucket)
@@ -100,7 +100,7 @@ func (h *Handlers) HandleReleasePrecomputeFailure(w http.ResponseWriter, r *http
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionPrecomputeRelease, map[string]any{
+	auditLog(r, h.db, ActionPrecomputeRelease, map[string]any{
 		"session_id": req.SessionID,
 		"bucket":     req.Bucket,
 		"released":   released,
@@ -111,7 +111,7 @@ func (h *Handlers) HandleReleasePrecomputeFailure(w http.ResponseWriter, r *http
 // HandleReleaseAllPrecomputeFailures releases every quarantine, for recovery
 // after an outage quarantined many sessions at once. Audited.
 func (h *Handlers) HandleReleaseAllPrecomputeFailures(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	released, err := h.analyticsStore.ReleaseAllQuarantined(ctx)
@@ -121,7 +121,7 @@ func (h *Handlers) HandleReleaseAllPrecomputeFailures(w http.ResponseWriter, r *
 		return
 	}
 
-	AuditLogFromRequest(r, h.DB, ActionPrecomputeReleaseAll, map[string]any{
+	auditLog(r, h.db, ActionPrecomputeReleaseAll, map[string]any{
 		"released": released,
 	})
 	httputil.RespondJSON(w, http.StatusOK, ReleasePrecomputeFailuresResponse{Released: released})

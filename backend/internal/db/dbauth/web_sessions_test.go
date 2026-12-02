@@ -421,3 +421,108 @@ func TestWebSession_ExpiryBoundary(t *testing.T) {
 		t.Error("session should be expired after waiting")
 	}
 }
+
+// TestUpsertSharedSession tests the CF-483 shared demo session upsert: the
+// first call inserts a hashed row, and a repeat call with the same ID updates
+// user_id/expires_at in place instead of failing on the primary key.
+func TestUpsertSharedSession(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	user1 := testutil.CreateTestUser(t, env, "shared1@test.com", "Shared One")
+	user2 := testutil.CreateTestUser(t, env, "shared2@test.com", "Shared Two")
+	sessionID := "shared_demo_session"
+
+	if err := store.UpsertSharedSession(ctx, sessionID, user1.ID, time.Now().UTC().Add(time.Hour)); err != nil {
+		t.Fatalf("UpsertSharedSession (insert) failed: %v", err)
+	}
+	session, err := store.GetWebSession(ctx, sessionID, 0)
+	if err != nil {
+		t.Fatalf("GetWebSession after insert failed: %v", err)
+	}
+	if session.ID != db.HashToken(sessionID) {
+		t.Errorf("session.ID = %s, want sha256(raw) %s", session.ID, db.HashToken(sessionID))
+	}
+	if session.UserID != user1.ID {
+		t.Errorf("session.UserID = %d, want %d", session.UserID, user1.ID)
+	}
+
+	newExpiry := time.Now().UTC().Add(48 * time.Hour)
+	if err := store.UpsertSharedSession(ctx, sessionID, user2.ID, newExpiry); err != nil {
+		t.Fatalf("UpsertSharedSession (conflict update) failed: %v", err)
+	}
+	session, err = store.GetWebSession(ctx, sessionID, 0)
+	if err != nil {
+		t.Fatalf("GetWebSession after update failed: %v", err)
+	}
+	if session.UserID != user2.ID {
+		t.Errorf("session.UserID after upsert = %d, want %d", session.UserID, user2.ID)
+	}
+	if session.ExpiresAt.Sub(newExpiry).Abs() > time.Second {
+		t.Errorf("session.ExpiresAt = %v, want ~%v", session.ExpiresAt, newExpiry)
+	}
+
+	var rows int
+	if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM web_sessions`).Scan(&rows); err != nil {
+		t.Fatalf("count web_sessions: %v", err)
+	}
+	if rows != 1 {
+		t.Errorf("expected exactly 1 web_sessions row after upsert, got %d", rows)
+	}
+}
+
+// TestDeleteOtherSessionsForUser tests that every session for the user except
+// the kept one is deleted, other users are untouched, and the count is returned.
+func TestDeleteOtherSessionsForUser(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	user := testutil.CreateTestUser(t, env, "prune@test.com", "Prune User")
+	other := testutil.CreateTestUser(t, env, "bystander@test.com", "Bystander")
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	testutil.CreateTestWebSession(t, env, "keep_session", user.ID, expiresAt)
+	testutil.CreateTestWebSession(t, env, "drop_session_1", user.ID, expiresAt)
+	testutil.CreateTestWebSession(t, env, "drop_session_2", user.ID, expiresAt)
+	testutil.CreateTestWebSession(t, env, "other_user_session", other.ID, expiresAt)
+
+	n, err := store.DeleteOtherSessionsForUser(ctx, user.ID, "keep_session")
+	if err != nil {
+		t.Fatalf("DeleteOtherSessionsForUser failed: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("deleted count = %d, want 2", n)
+	}
+
+	if _, err := store.GetWebSession(ctx, "keep_session", 0); err != nil {
+		t.Errorf("kept session should still exist: %v", err)
+	}
+	for _, id := range []string{"drop_session_1", "drop_session_2"} {
+		if _, err := store.GetWebSession(ctx, id, 0); err == nil {
+			t.Errorf("session %s should have been deleted", id)
+		}
+	}
+	if _, err := store.GetWebSession(ctx, "other_user_session", 0); err != nil {
+		t.Errorf("other user's session should be untouched: %v", err)
+	}
+
+	n, err = store.DeleteOtherSessionsForUser(ctx, user.ID, "keep_session")
+	if err != nil {
+		t.Fatalf("second DeleteOtherSessionsForUser failed: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("second call deleted count = %d, want 0", n)
+	}
+}

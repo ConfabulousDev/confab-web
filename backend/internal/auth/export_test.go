@@ -1,6 +1,11 @@
 package auth
 
-import "testing"
+import (
+	"net/http"
+	"testing"
+
+	"github.com/ConfabulousDev/confab-web/internal/db"
+)
 
 // Test-only hooks for the external auth_test package. Integration tests must
 // live in auth_test because internal/testutil imports this package; these
@@ -31,4 +36,10 @@ func SessionAuthResultForTest(r *sessionAuthResult) (userID int64, email string,
 		return 0, "", false, false
 	}
 	return r.userID, r.userEmail, r.userReadOnly, true
+}
+
+// TrySessionAuthForTest runs the unexported trySessionAuth and reports whether
+// it resolved a user.
+func TrySessionAuthForTest(r *http.Request, database *db.DB) bool {
+	return trySessionAuth(r, database) != nil
 }

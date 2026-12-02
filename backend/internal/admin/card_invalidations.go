@@ -245,7 +245,7 @@ func (h *Handlers) respondExecute(
 	})
 
 	if res != nil {
-		AuditLogFromRequest(r, h.DB, ActionCardInvalidate, map[string]any{
+		auditLog(r, h.db, ActionCardInvalidate, map[string]any{
 			"correlation_id":    res.CorrelationID.String(),
 			"card_types":        countReq.CardTypes,
 			"providers":         countReq.Providers,
@@ -298,7 +298,7 @@ func formatEndDate(end *time.Time) string {
 
 // HandleListCardInvalidations is the handler for GET /api/v1/admin/cards/invalidations.
 func (h *Handlers) HandleListCardInvalidations(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
 	defer cancel()
 
 	if corrID := r.URL.Query().Get("correlation_id"); corrID != "" {

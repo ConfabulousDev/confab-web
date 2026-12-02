@@ -556,7 +556,7 @@ func TestUpdateSessionSuggestedTitle_VisibleInSessionList(t *testing.T) {
 	store := &dbsession.Store{DB: env.DB}
 
 	user := testutil.CreateTestUser(t, env, "listtest@test.com", "List Test User")
-	sessionID := testutil.CreateTestSession(t, env, user.ID, "list-external-id")
+	sessionID := testutil.CreateTestSessionFull(t, env, user.ID, "list-external-id", testutil.TestSessionFullOpts{Summary: "s"})
 
 	ctx := context.Background()
 
@@ -567,10 +567,7 @@ func TestUpdateSessionSuggestedTitle_VisibleInSessionList(t *testing.T) {
 	}
 
 	// Verify title appears in session list
-	sessions, err := store.ListUserSessions(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, user.ID)
 
 	if len(sessions) != 1 {
 		t.Fatalf("Expected 1 session, got %d", len(sessions))
@@ -658,49 +655,11 @@ func TestUpdateSessionSummary_Forbidden(t *testing.T) {
 }
 
 // =============================================================================
-// ListUserSessions Tests
+// Session list visibility Tests
 // =============================================================================
 
-// TestListUserSessions_OwnedOnly tests listing only owned sessions
-func TestListUserSessions_OwnedOnly(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	user := testutil.CreateTestUser(t, env, "list@test.com", "List User")
-
-	// Create multiple sessions
-	testutil.CreateTestSession(t, env, user.ID, "session-1")
-	testutil.CreateTestSession(t, env, user.ID, "session-2")
-	testutil.CreateTestSession(t, env, user.ID, "session-3")
-
-	ctx := context.Background()
-
-	sessions, err := store.ListUserSessions(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
-
-	if len(sessions) != 3 {
-		t.Errorf("expected 3 sessions, got %d", len(sessions))
-	}
-
-	for _, s := range sessions {
-		if !s.IsOwner {
-			t.Error("all sessions should be owned by user")
-		}
-		if s.AccessType != "owner" {
-			t.Errorf("AccessType = %s, want owner", s.AccessType)
-		}
-	}
-}
-
-// TestListUserSessions_Empty tests listing when user has no sessions
-func TestListUserSessions_Empty(t *testing.T) {
+// TestListUserSessionsPaginated_Empty tests listing when user has no sessions
+func TestListUserSessionsPaginated_Empty(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -711,20 +670,15 @@ func TestListUserSessions_Empty(t *testing.T) {
 
 	user := testutil.CreateTestUser(t, env, "empty@test.com", "Empty User")
 
-	ctx := context.Background()
-
-	sessions, err := store.ListUserSessions(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, user.ID)
 
 	if len(sessions) != 0 {
 		t.Errorf("expected 0 sessions, got %d", len(sessions))
 	}
 }
 
-// TestListUserSessions_WithShared tests including shared sessions
-func TestListUserSessions_WithShared(t *testing.T) {
+// TestListUserSessionsPaginated_ExpiredShareExcluded tests that expired shares are excluded
+func TestListUserSessionsPaginated_ExpiredShareExcluded(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -737,73 +691,14 @@ func TestListUserSessions_WithShared(t *testing.T) {
 	recipient := testutil.CreateTestUser(t, env, "recipient@test.com", "Recipient")
 
 	// Create owner's session
-	ownerSession := testutil.CreateTestSession(t, env, owner.ID, "owner-session")
-
-	// Create recipient's own session
-	testutil.CreateTestSession(t, env, recipient.ID, "recipient-session")
-
-	// Share owner's session with recipient
-	testutil.CreateTestShare(t, env, ownerSession, false, nil, []string{"recipient@test.com"})
-
-	ctx := context.Background()
-
-	// List shared sessions view (includes owned for deduplication)
-	sessions, err := store.ListUserSessions(ctx, recipient.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
-
-	if len(sessions) != 2 {
-		t.Errorf("expected 2 sessions (1 owned + 1 shared), got %d", len(sessions))
-	}
-
-	// Verify we have both owned and shared
-	var hasOwned, hasShared bool
-	for _, s := range sessions {
-		if s.IsOwner {
-			hasOwned = true
-		} else {
-			hasShared = true
-			if s.AccessType != "private_share" {
-				t.Errorf("shared session AccessType = %s, want private_share", s.AccessType)
-			}
-		}
-	}
-	if !hasOwned {
-		t.Error("should have owned session")
-	}
-	if !hasShared {
-		t.Error("should have shared session")
-	}
-}
-
-// TestListUserSessions_ExpiredShareExcluded tests that expired shares are excluded
-func TestListUserSessions_ExpiredShareExcluded(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	owner := testutil.CreateTestUser(t, env, "owner@test.com", "Owner")
-	recipient := testutil.CreateTestUser(t, env, "recipient@test.com", "Recipient")
-
-	// Create owner's session
-	ownerSession := testutil.CreateTestSession(t, env, owner.ID, "owner-session")
+	ownerSession := testutil.CreateTestSessionFull(t, env, owner.ID, "owner-session", testutil.TestSessionFullOpts{Summary: "s"})
 
 	// Create expired share
 	expiredTime := time.Now().Add(-time.Hour)
 	testutil.CreateTestShare(t, env, ownerSession, false, &expiredTime, []string{"recipient@test.com"})
 
-	ctx := context.Background()
-
 	// List shared sessions - expired should be excluded
-	sessions, err := store.ListUserSessions(ctx, recipient.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, recipient.ID)
 
 	if len(sessions) != 0 {
 		t.Errorf("expected 0 sessions (expired share excluded), got %d", len(sessions))
@@ -863,11 +758,11 @@ func TestGetUserByID_NotFound(t *testing.T) {
 }
 
 // =============================================================================
-// ListUserSessions GitHub PRs Tests
+// Session list GitHub PRs Tests
 // =============================================================================
 
-// TestListUserSessions_IncludesGitHubPRs tests that github_prs is returned
-func TestListUserSessions_IncludesGitHubPRs(t *testing.T) {
+// TestListUserSessionsPaginated_IncludesGitHubPRs tests that github_prs is returned
+func TestListUserSessionsPaginated_IncludesGitHubPRs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -877,19 +772,14 @@ func TestListUserSessions_IncludesGitHubPRs(t *testing.T) {
 	store := &dbsession.Store{DB: env.DB}
 
 	user := testutil.CreateTestUser(t, env, "pr@test.com", "PR User")
-	sessionID := testutil.CreateTestSession(t, env, user.ID, "session-with-prs")
-
-	ctx := context.Background()
+	sessionID := testutil.CreateTestSessionFull(t, env, user.ID, "session-with-prs", testutil.TestSessionFullOpts{Summary: "s"})
 
 	// Create GitHub PR links (out of order to verify sorting by created_at)
 	testutil.CreateTestGitHubLink(t, env, sessionID, "pull_request", "456")
 	time.Sleep(10 * time.Millisecond) // Ensure different created_at times
 	testutil.CreateTestGitHubLink(t, env, sessionID, "pull_request", "123")
 
-	sessions, err := store.ListUserSessions(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, user.ID)
 
 	if len(sessions) != 1 {
 		t.Fatalf("expected 1 session, got %d", len(sessions))
@@ -909,8 +799,8 @@ func TestListUserSessions_IncludesGitHubPRs(t *testing.T) {
 	}
 }
 
-// TestListUserSessions_GitHubPRsEmpty tests that sessions without PRs have empty array
-func TestListUserSessions_GitHubPRsEmpty(t *testing.T) {
+// TestListUserSessionsPaginated_GitHubPRsEmpty tests that sessions without PRs have empty array
+func TestListUserSessionsPaginated_GitHubPRsEmpty(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -920,14 +810,9 @@ func TestListUserSessions_GitHubPRsEmpty(t *testing.T) {
 	store := &dbsession.Store{DB: env.DB}
 
 	user := testutil.CreateTestUser(t, env, "noprs@test.com", "No PRs User")
-	testutil.CreateTestSession(t, env, user.ID, "session-no-prs")
+	testutil.CreateTestSessionFull(t, env, user.ID, "session-no-prs", testutil.TestSessionFullOpts{Summary: "s"})
 
-	ctx := context.Background()
-
-	sessions, err := store.ListUserSessions(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, user.ID)
 
 	if len(sessions) != 1 {
 		t.Fatalf("expected 1 session, got %d", len(sessions))
@@ -938,8 +823,8 @@ func TestListUserSessions_GitHubPRsEmpty(t *testing.T) {
 	}
 }
 
-// TestListUserSessions_GitHubPRsExcludesCommits tests that commits are not included
-func TestListUserSessions_GitHubPRsExcludesCommits(t *testing.T) {
+// TestListUserSessionsPaginated_GitHubPRsExcludesCommits tests that commits are not included
+func TestListUserSessionsPaginated_GitHubPRsExcludesCommits(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -949,18 +834,13 @@ func TestListUserSessions_GitHubPRsExcludesCommits(t *testing.T) {
 	store := &dbsession.Store{DB: env.DB}
 
 	user := testutil.CreateTestUser(t, env, "mixed@test.com", "Mixed Links User")
-	sessionID := testutil.CreateTestSession(t, env, user.ID, "session-mixed-links")
-
-	ctx := context.Background()
+	sessionID := testutil.CreateTestSessionFull(t, env, user.ID, "session-mixed-links", testutil.TestSessionFullOpts{Summary: "s"})
 
 	// Create a PR and a commit link
 	testutil.CreateTestGitHubLink(t, env, sessionID, "pull_request", "42")
 	testutil.CreateTestGitHubLink(t, env, sessionID, "commit", "abc123def")
 
-	sessions, err := store.ListUserSessions(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, user.ID)
 
 	if len(sessions) != 1 {
 		t.Fatalf("expected 1 session, got %d", len(sessions))
@@ -975,8 +855,8 @@ func TestListUserSessions_GitHubPRsExcludesCommits(t *testing.T) {
 	}
 }
 
-// TestListUserSessions_GitHubPRsSharedView tests PRs are included in shared view
-func TestListUserSessions_GitHubPRsSharedView(t *testing.T) {
+// TestListUserSessionsPaginated_GitHubPRsSharedView tests PRs are included in shared view
+func TestListUserSessionsPaginated_GitHubPRsSharedView(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -988,9 +868,7 @@ func TestListUserSessions_GitHubPRsSharedView(t *testing.T) {
 	owner := testutil.CreateTestUser(t, env, "owner@test.com", "Owner")
 	recipient := testutil.CreateTestUser(t, env, "recipient@test.com", "Recipient")
 
-	sessionID := testutil.CreateTestSession(t, env, owner.ID, "shared-session-with-prs")
-
-	ctx := context.Background()
+	sessionID := testutil.CreateTestSessionFull(t, env, owner.ID, "shared-session-with-prs", testutil.TestSessionFullOpts{Summary: "s"})
 
 	// Create GitHub PR link
 	testutil.CreateTestGitHubLink(t, env, sessionID, "pull_request", "999")
@@ -999,10 +877,7 @@ func TestListUserSessions_GitHubPRsSharedView(t *testing.T) {
 	testutil.CreateTestShare(t, env, sessionID, false, nil, []string{"recipient@test.com"})
 
 	// List from recipient's shared view
-	sessions, err := store.ListUserSessions(ctx, recipient.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, recipient.ID)
 
 	// Find the shared session
 	var sharedSession *db.SessionListItem
@@ -1026,12 +901,12 @@ func TestListUserSessions_GitHubPRsSharedView(t *testing.T) {
 }
 
 // =============================================================================
-// ShareAllSessions ListUserSessions Tests
+// ShareAllSessions session list Tests
 // =============================================================================
 
-// TestListUserSessions_ShareAllSessions_SharedView tests that all non-owned sessions
+// TestListUserSessionsPaginated_ShareAllSessions_SharedView tests that all non-owned sessions
 // appear in the shared view when ShareAllSessions is enabled.
-func TestListUserSessions_ShareAllSessions_SharedView(t *testing.T) {
+func TestListUserSessionsPaginated_ShareAllSessions_SharedView(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -1048,18 +923,13 @@ func TestListUserSessions_ShareAllSessions_SharedView(t *testing.T) {
 	viewer := testutil.CreateTestUser(t, env, "viewer@test.com", "Viewer")
 
 	// Create sessions by owner (no shares needed)
-	testutil.CreateTestSession(t, env, owner.ID, "owner-session-1")
-	testutil.CreateTestSession(t, env, owner.ID, "owner-session-2")
+	testutil.CreateTestSessionFull(t, env, owner.ID, "owner-session-1", testutil.TestSessionFullOpts{Summary: "s"})
+	testutil.CreateTestSessionFull(t, env, owner.ID, "owner-session-2", testutil.TestSessionFullOpts{Summary: "s"})
 
 	// Create viewer's own session
-	testutil.CreateTestSession(t, env, viewer.ID, "viewer-session")
+	testutil.CreateTestSessionFull(t, env, viewer.ID, "viewer-session", testutil.TestSessionFullOpts{Summary: "s"})
 
-	ctx := context.Background()
-
-	sessions, err := store.ListUserSessions(ctx, viewer.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
+	sessions := listAllSessions(t, store, viewer.ID)
 
 	// Should see: 1 owned + 2 system-shared (all of owner's sessions)
 	if len(sessions) != 3 {
@@ -1085,54 +955,6 @@ func TestListUserSessions_ShareAllSessions_SharedView(t *testing.T) {
 	}
 	if sharedCount != 2 {
 		t.Errorf("expected 2 shared sessions, got %d", sharedCount)
-	}
-}
-
-// TestListUserSessions_ShareAllSessions_PrivateShareTakesPrecedence tests that
-// private shares still take priority over system_share in deduplication.
-func TestListUserSessions_ShareAllSessions_PrivateShareTakesPrecedence(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	// Enable ShareAllSessions
-	env.DB.ShareAllSessions = true
-	defer func() { env.DB.ShareAllSessions = false }()
-
-	owner := testutil.CreateTestUser(t, env, "owner@test.com", "Owner")
-	recipient := testutil.CreateTestUser(t, env, "recipient@test.com", "Recipient")
-
-	// Create owner's session and share it privately with recipient
-	sessionID := testutil.CreateTestSession(t, env, owner.ID, "shared-session")
-	testutil.CreateTestShare(t, env, sessionID, false, nil, []string{"recipient@test.com"})
-
-	ctx := context.Background()
-
-	sessions, err := store.ListUserSessions(ctx, recipient.ID)
-	if err != nil {
-		t.Fatalf("ListUserSessions failed: %v", err)
-	}
-
-	// Find the shared session (not owned)
-	var sharedSession *db.SessionListItem
-	for i := range sessions {
-		if !sessions[i].IsOwner {
-			sharedSession = &sessions[i]
-			break
-		}
-	}
-
-	if sharedSession == nil {
-		t.Fatal("expected to find shared session")
-	}
-
-	// Private share should take precedence over system_share
-	if sharedSession.AccessType != "private_share" {
-		t.Errorf("expected access_type = private_share (takes precedence), got %s", sharedSession.AccessType)
 	}
 }
 
@@ -2833,5 +2655,50 @@ func TestFilterOptions_EveryOptionYieldsResults(t *testing.T) {
 		if len(r.Sessions) == 0 {
 			t.Errorf("owner option %q orphaned: yields zero sessions", owner)
 		}
+	}
+}
+
+// listAllSessions returns the first page (up to 50) of the user's visible
+// sessions from ListUserSessionsPaginated, failing the test on error.
+func listAllSessions(t *testing.T, store *dbsession.Store, userID int64) []db.SessionListItem {
+	t.Helper()
+	result, err := store.ListUserSessionsPaginated(context.Background(), userID, db.SessionListParams{PageSize: 50})
+	if err != nil {
+		t.Fatalf("ListUserSessionsPaginated failed: %v", err)
+	}
+	return result.Sessions
+}
+
+// TestGetSessionIDByExternalID covers the by-external-id lookup at the store
+// level: the owner resolves the session, while another user with no session
+// for that external_id, and an unknown external_id, both get
+// ErrSessionNotFound (never another user's session).
+func TestGetSessionIDByExternalID(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+	ctx := context.Background()
+
+	owner := testutil.CreateTestUser(t, env, "lookup-owner@test.com", "Owner")
+	other := testutil.CreateTestUser(t, env, "lookup-other@test.com", "Other")
+	sessionID := testutil.CreateTestSession(t, env, owner.ID, "lookup-ext")
+
+	got, err := store.GetSessionIDByExternalID(ctx, "lookup-ext", owner.ID)
+	if err != nil {
+		t.Fatalf("GetSessionIDByExternalID(owner) failed: %v", err)
+	}
+	if got != sessionID {
+		t.Errorf("GetSessionIDByExternalID(owner) = %s, want %s", got, sessionID)
+	}
+
+	if _, err := store.GetSessionIDByExternalID(ctx, "lookup-ext", other.ID); !errors.Is(err, db.ErrSessionNotFound) {
+		t.Errorf("GetSessionIDByExternalID(other user) error = %v, want ErrSessionNotFound", err)
+	}
+	if _, err := store.GetSessionIDByExternalID(ctx, "no-such-ext", owner.ID); !errors.Is(err, db.ErrSessionNotFound) {
+		t.Errorf("GetSessionIDByExternalID(unknown) error = %v, want ErrSessionNotFound", err)
 	}
 }

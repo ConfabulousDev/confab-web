@@ -19,7 +19,7 @@ GitHub link CRUD for associating pull requests and commits with sessions.
 
 ## How to Extend
 
-1. **New link type**: Add a new `link_type` value (e.g., `"issue"`). The schema uses a text column, so no migration is needed for the enum. Update the session list CTEs in `db/session/` to aggregate the new type if it should appear in list views.
+1. **New link type**: Add a new `models.GitHubLinkType` value (e.g., `"issue"`) and a migration widening the `link_type` CHECK constraint on `session_github_links` (currently `IN ('commit', 'pull_request')`, migration `000013`). Update the session list CTEs in `db/session/` to aggregate the new type if it should appear in list views.
 2. **Bulk upsert**: Add a batch version of `CreateGitHubLink` using multi-row INSERT with a values builder, following the pattern in `access/shares.go`.
 
 ## Invariants
@@ -27,6 +27,7 @@ GitHub link CRUD for associating pull requests and commits with sessions.
 - The unique constraint on `(session_id, link_type, owner, repo, ref)` ensures one link per PR number or commit SHA per session. Re-syncing the same link updates metadata without creating duplicates.
 - `overwriteTitle = false` uses `COALESCE(session_github_links.title, EXCLUDED.title)` in the ON CONFLICT clause -- this preserves manually-set titles while allowing automatic enrichment to fill in missing titles.
 - Invalid UUID session IDs are caught and returned as `ErrSessionNotFound` in `GetGitHubLinksForSession`.
+- Read queries share `githubLinkColumns` and the `githubLinkScanTargets` helper; change both together (their order must match).
 
 ## Design Decisions
 

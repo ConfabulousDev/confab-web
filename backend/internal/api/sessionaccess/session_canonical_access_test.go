@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/api"
-	"github.com/ConfabulousDev/confab-web/internal/auth"
+	"github.com/ConfabulousDev/confab-web/internal/api/apitest"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	dbuser "github.com/ConfabulousDev/confab-web/internal/db/user"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -986,12 +986,14 @@ func TestHandleGetSession_Precedence_RecipientOverSystem(t *testing.T) {
 
 	testutil.AssertStatus(t, w, http.StatusOK)
 
-	// Access granted - recipient share takes precedence
-	// (We can't directly verify which share was used, but access should work)
+	// Access granted - recipient share takes precedence (access_type on the wire)
 	var session db.SessionDetail
 	testutil.ParseJSONResponse(t, w, &session)
 	if session.ID != sessionID {
 		t.Errorf("expected session ID %s, got %s", sessionID, session.ID)
+	}
+	if session.AccessType != db.SessionAccessRecipient {
+		t.Errorf("access_type = %q, want %q", session.AccessType, db.SessionAccessRecipient)
 	}
 }
 
@@ -1030,6 +1032,9 @@ func TestHandleGetSession_Precedence_SystemOverPublic(t *testing.T) {
 	testutil.ParseJSONResponse(t, w, &session)
 	if session.ID != sessionID {
 		t.Errorf("expected session ID %s, got %s", sessionID, session.ID)
+	}
+	if session.AccessType != db.SessionAccessSystem {
+		t.Errorf("access_type = %q, want %q", session.AccessType, db.SessionAccessSystem)
 	}
 }
 
@@ -1207,7 +1212,24 @@ func TestHandleGetSession_InactiveOwnerBlocksOwnerAccess(t *testing.T) {
 
 // =============================================================================
 // API Key Authentication Tests
+//
+// API-key auth runs in the auth.OptionalAuth middleware, not in
+// HandleGetSession, so these go through the production router (apitest) with
+// a real Authorization header rather than calling the handler directly.
 // =============================================================================
+
+// getSessionWithAPIKey issues GET /api/v1/sessions/{id} through the
+// production router, authenticated with the given raw API key.
+func getSessionWithAPIKey(t *testing.T, env *testutil.TestEnvironment, sessionID, rawKey string) *http.Response {
+	t.Helper()
+	ts := apitest.NewServer(t, env, apitest.Options{})
+	resp, err := testutil.NewTestClient(t, ts).WithAPIKey(rawKey).Get("/api/v1/sessions/" + sessionID)
+	if err != nil {
+		t.Fatalf("GET session: %v", err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
 
 // TestHandleGetSession_APIKeyOwnerAccess tests that API key owners can access their sessions
 func TestHandleGetSession_APIKeyOwnerAccess(t *testing.T) {
@@ -1220,25 +1242,13 @@ func TestHandleGetSession_APIKeyOwnerAccess(t *testing.T) {
 
 	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
 	sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session")
+	key := testutil.CreateTestAPIKeyWithToken(t, env, owner.ID, "owner-key")
 
-	// Request with API key owner access (simulated via OptionalAuth middleware)
-	req := httptest.NewRequest("GET", "/api/v1/sessions/"+sessionID, nil)
-
-	rctx := chi.NewRouteContext()
-	rctx.URLParams.Add("id", sessionID)
-	// Set up context with route params and authenticated user (simulates OptionalAuth middleware)
-	reqCtx := context.WithValue(req.Context(), chi.RouteCtxKey, rctx)
-	reqCtx = auth.SetUserIDForTest(reqCtx, owner.ID)
-	req = req.WithContext(reqCtx)
-
-	w := httptest.NewRecorder()
-	handler := api.HandleGetSession(env.DB)
-	handler(w, req)
-
-	testutil.AssertStatus(t, w, http.StatusOK)
+	resp := getSessionWithAPIKey(t, env, sessionID, key.RawToken)
+	testutil.RequireStatus(t, resp, http.StatusOK)
 
 	var session db.SessionDetail
-	testutil.ParseJSONResponse(t, w, &session)
+	testutil.ParseJSON(t, resp, &session)
 
 	if session.ID != sessionID {
 		t.Errorf("expected session ID %s, got %s", sessionID, session.ID)
@@ -1261,25 +1271,13 @@ func TestHandleGetSession_APIKeyCrossUserDenied(t *testing.T) {
 	attacker := testutil.CreateTestUser(t, env, "attacker@example.com", "Attacker")
 	sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session")
 
-	// Create API key for attacker (not owner)
-	attackerRawKey := "cfb_test_attacker_key_12345"
-	attackerKeyHash := auth.HashAPIKey(attackerRawKey)
-	testutil.CreateTestAPIKey(t, env, attacker.ID, attackerKeyHash, "attacker-key")
+	// Attacker tries to access owner's session with their own (valid) API key
+	attackerKey := testutil.CreateTestAPIKeyWithToken(t, env, attacker.ID, "attacker-key")
 
-	// Attacker tries to access owner's session with their API key
-	req := httptest.NewRequest("GET", "/api/v1/sessions/"+sessionID, nil)
-	req.Header.Set("Authorization", "Bearer "+attackerRawKey)
-
-	rctx := chi.NewRouteContext()
-	rctx.URLParams.Add("id", sessionID)
-	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-	w := httptest.NewRecorder()
-	handler := api.HandleGetSession(env.DB)
-	handler(w, req)
+	resp := getSessionWithAPIKey(t, env, sessionID, attackerKey.RawToken)
 
 	// Should return 404 (not 401/403) to not reveal session existence
-	testutil.AssertStatus(t, w, http.StatusNotFound)
+	testutil.RequireStatus(t, resp, http.StatusNotFound)
 }
 
 // TestHandleGetSession_APIKeyInvalidDenied tests that invalid API key is rejected
@@ -1294,20 +1292,10 @@ func TestHandleGetSession_APIKeyInvalidDenied(t *testing.T) {
 	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
 	sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session")
 
-	// Request with invalid API key
-	req := httptest.NewRequest("GET", "/api/v1/sessions/"+sessionID, nil)
-	req.Header.Set("Authorization", "Bearer cfb_invalid_key_that_does_not_exist")
-
-	rctx := chi.NewRouteContext()
-	rctx.URLParams.Add("id", sessionID)
-	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-	w := httptest.NewRecorder()
-	handler := api.HandleGetSession(env.DB)
-	handler(w, req)
+	resp := getSessionWithAPIKey(t, env, sessionID, "cfb_invalid_key_that_does_not_exist")
 
 	// Invalid API key = unauthenticated = 404 (no public share)
-	testutil.AssertStatus(t, w, http.StatusNotFound)
+	testutil.RequireStatus(t, resp, http.StatusNotFound)
 }
 
 // TestHandleGetSession_APIKeyInactiveUserDenied tests that API key for inactive user is rejected
@@ -1321,11 +1309,7 @@ func TestHandleGetSession_APIKeyInactiveUserDenied(t *testing.T) {
 
 	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
 	sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session")
-
-	// Create API key for owner
-	rawKey := "cfb_test_inactive_user_key_12345"
-	keyHash := auth.HashAPIKey(rawKey)
-	testutil.CreateTestAPIKey(t, env, owner.ID, keyHash, "test-key")
+	key := testutil.CreateTestAPIKeyWithToken(t, env, owner.ID, "test-key")
 
 	// Deactivate owner
 	userStore := &dbuser.Store{DB: env.DB}
@@ -1334,21 +1318,12 @@ func TestHandleGetSession_APIKeyInactiveUserDenied(t *testing.T) {
 		t.Fatalf("failed to deactivate owner: %v", err)
 	}
 
-	// Request with API key of inactive user
-	req := httptest.NewRequest("GET", "/api/v1/sessions/"+sessionID, nil)
-	req.Header.Set("Authorization", "Bearer "+rawKey)
+	resp := getSessionWithAPIKey(t, env, sessionID, key.RawToken)
 
-	rctx := chi.NewRouteContext()
-	rctx.URLParams.Add("id", sessionID)
-	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-	w := httptest.NewRecorder()
-	handler := api.HandleGetSession(env.DB)
-	handler(w, req)
-
-	// Inactive user's API key = unauthenticated = 404 (falls through to no access)
-	// Note: We silently reject inactive users in tryAPIKeyAuth rather than return 403
-	testutil.AssertStatus(t, w, http.StatusNotFound)
+	// Inactive user's API key = unauthenticated = 404 (falls through to no access).
+	// OptionalAuth (tryAPIKeyAuth) silently ignores inactive users' keys rather
+	// than returning 403.
+	testutil.RequireStatus(t, resp, http.StatusNotFound)
 }
 
 // TestHandleGetSession_InactiveOwnerBlocksAllAccess tests that inactive owner blocks all access types

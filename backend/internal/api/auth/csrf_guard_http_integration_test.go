@@ -8,14 +8,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
-// noRedirectClient returns a client that does not follow redirects, so we can
-// observe the guard's 403 vs. the handler's login redirect.
-func noRedirectClient() *http.Client {
-	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-}
-
 // TestCrossOriginGuard_BlocksStateChangingAuthRoutes is the wire-level check for
 // 56mw: a cross-site request to /auth/cli/authorize (state-changing GET) or
 // /auth/device/verify (POST) is rejected with 403 before reaching the handler,
@@ -27,9 +19,10 @@ func TestCrossOriginGuard_BlocksStateChangingAuthRoutes(t *testing.T) {
 	}
 
 	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-	ts := setupDeviceCodeTestServer(t, env)
-	client := noRedirectClient()
+	ts := setupTestServerWithEnv(t, env)
+	// TestClient does not follow redirects, so we can observe the guard's 403
+	// vs. the handler's login redirect.
+	client := testutil.NewTestClient(t, ts).Client
 
 	type tc struct {
 		name        string

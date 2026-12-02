@@ -25,20 +25,17 @@ func init() {
 // transcript row yet — precompute treats a nil rollout as an empty session
 // and skips it.
 func (p *opencodeProvider) Parse(ctx context.Context, input ParseInput) (Rollout, error) {
-	main, agentFileInfo, mainErrors, err := loadOpenCodeMainAndListAgents(ctx, input)
+	main, agentFileNames, mainErrors, err := loadOpenCodeMainAndListAgents(ctx, input)
 	if err != nil {
 		return nil, err
 	}
 	if main == nil {
 		return nil, nil
 	}
-	downloader := func(ctx context.Context, fileName string) ([]byte, error) {
-		return input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, fileName)
-	}
 	return &opencodeRollout{
 		main:             main,
-		agentFileInfo:    agentFileInfo,
-		downloader:       downloader,
+		agentFileNames:   agentFileNames,
+		downloader:       input.download,
 		validationErrors: mainErrors,
 	}, nil
 }
@@ -86,19 +83,19 @@ func (p *opencodeProvider) DisplayName() string {
 // cap (storage.MaxAgentFiles) is enforced silently — Codex parity, just log.
 func (r *opencodeRollout) materialize(ctx context.Context) [][]*OpenCodeMessage {
 	if r.cachedAgents == nil {
-		limit := len(r.agentFileInfo)
+		limit := len(r.agentFileNames)
 		if limit > storage.MaxAgentFiles {
 			slog.WarnContext(ctx, "opencode subagent file count exceeds cap; dropping overflow",
 				"cap", storage.MaxAgentFiles, "count", limit)
 			limit = storage.MaxAgentFiles
 		}
 		r.cachedAgents = make([][]*OpenCodeMessage, 0, limit)
-		for _, info := range r.agentFileInfo[:limit] {
-			messages, lineErrors, err := r.loadSubagent(ctx, info.FileName)
+		for _, fileName := range r.agentFileNames[:limit] {
+			messages, lineErrors, err := r.loadSubagent(ctx, fileName)
 			if err != nil {
 				r.validationErrors = append(r.validationErrors, LineValidationError{
 					Errors: []ValidationError{{
-						Path:    info.FileName,
+						Path:    fileName,
 						Message: err.Error(),
 					}},
 				})
@@ -108,7 +105,7 @@ func (r *opencodeRollout) materialize(ctx context.Context) [][]*OpenCodeMessage 
 			// can correlate anomalies back to the source file.
 			for i := range lineErrors {
 				for j := range lineErrors[i].Errors {
-					lineErrors[i].Errors[j].Path = fmt.Sprintf("%s:%s", info.FileName, lineErrors[i].Errors[j].Path)
+					lineErrors[i].Errors[j].Path = fmt.Sprintf("%s:%s", fileName, lineErrors[i].Errors[j].Path)
 				}
 			}
 			r.validationErrors = append(r.validationErrors, lineErrors...)
@@ -138,35 +135,9 @@ func (r *opencodeRollout) loadSubagent(ctx context.Context, fileName string) ([]
 // loadOpenCodeMainAndListAgents loads the main transcript and lists subagent
 // rollout file names (file_type='agent'). Returns (nil, nil, nil, nil) when
 // the session has no transcript row yet.
-func loadOpenCodeMainAndListAgents(ctx context.Context, input ParseInput) ([]*OpenCodeMessage, []opencodeAgentFileInfo, []LineValidationError, error) {
-	rows, err := input.DB.QueryContext(ctx, `
-		SELECT file_name, file_type
-		FROM sync_files
-		WHERE session_id = $1 AND file_type IN ('transcript', 'agent')
-		ORDER BY id ASC
-	`, input.SessionID)
+func loadOpenCodeMainAndListAgents(ctx context.Context, input ParseInput) ([]*OpenCodeMessage, []string, []LineValidationError, error) {
+	mainFileName, agentFileNames, err := listMainAndAgentSyncFiles(ctx, input.DB, input.SessionID)
 	if err != nil {
-		return nil, nil, nil, err
-	}
-	defer rows.Close()
-
-	var mainFileName string
-	var agentFileInfo []opencodeAgentFileInfo
-	for rows.Next() {
-		var fileName, fileType string
-		if err := rows.Scan(&fileName, &fileType); err != nil {
-			return nil, nil, nil, err
-		}
-		switch fileType {
-		case "transcript":
-			if mainFileName == "" {
-				mainFileName = fileName
-			}
-		case "agent":
-			agentFileInfo = append(agentFileInfo, opencodeAgentFileInfo{FileName: fileName})
-		}
-	}
-	if err := rows.Err(); err != nil {
 		return nil, nil, nil, err
 	}
 	if mainFileName == "" {
@@ -176,7 +147,7 @@ func loadOpenCodeMainAndListAgents(ctx context.Context, input ParseInput) ([]*Op
 		return nil, nil, nil, nil
 	}
 
-	raw, err := input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, mainFileName)
+	raw, err := input.download(ctx, mainFileName)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -184,7 +155,7 @@ func loadOpenCodeMainAndListAgents(ctx context.Context, input ParseInput) ([]*Op
 		return nil, nil, nil, nil
 	}
 	messages, lineErrors := parseOpenCodeJSONL(ctx, raw, mainFileName)
-	return messages, agentFileInfo, lineErrors, nil
+	return messages, agentFileNames, lineErrors, nil
 }
 
 // parseOpenCodeJSONL does the two-pass parse: first to map[string]interface{}

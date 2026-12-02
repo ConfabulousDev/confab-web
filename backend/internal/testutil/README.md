@@ -69,6 +69,19 @@ docker load. If it flakes, use `make coverage`. Keep `-coverpkg`: without it
 a package is credited only with its own tests, which badly under-reports
 packages such as `internal/api` whose HTTP tests live in subpackages.
 
+## Files
+
+| File | Role |
+|------|------|
+| `containers.go` | `TestEnvironment`, `SetupTestEnvironment` (Postgres 16 + MinIO containers, migrations, test bucket, S3 client), `Cleanup`, `CleanDB`, and the unexported container wait strategies |
+| `containers_test.go` | Pins the wait-strategy timeouts (60s/30s Postgres, 90s MinIO) so they are not tightened back into flakes |
+| `migrate.go` | Unexported `runMigrations`: applies the embedded `db/migrations` via golang-migrate |
+| `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port, sets `INSECURE_DEV_MODE` and `BACKEND_URL`), `SetEnvForTest` |
+| `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
+| `client_test.go` | Unit tests (no Docker) for `TestClient` request building and `SetEnvForTest` restore |
+| `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts) and `httptest`-recorder helpers |
+| `storage.go` | `VerifyFileInS3`, `MinioCredentials` |
+
 ## Architecture
 
 ### Test Infrastructure Components
@@ -87,21 +100,33 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 3. **TestClient** - HTTP client with authentication support
    - API key authentication (Bearer token)
    - Session cookie authentication
-   - Automatic CSRF token handling
+   - Sets the `Origin` and `Sec-Fetch-Site: same-origin` headers the CSRF middleware checks
    - JSON request/response helpers
 
 4. **Helper Functions** - Create test data and make HTTP requests
-   - `CreateTestUser()` - Insert user into database
+   - `CreateTestUser()` - Insert an active user plus a GitHub identity
    - `CreateTestSession()` - Insert session into database (session_type defaults to `'claude-code'`)
    - `CreateTestSessionWithProvider()` - Insert session with explicit `session_type` (e.g. `'codex'`)
    - `CreateTestSessionLegacyClaudeCode()` - Insert session with legacy `'Claude Code'` value, for exercising read-side normalization
-   - `CreateTestAPIKeyWithToken()` - Create API key and return raw token
-   - `CreateTestWebSessionWithToken()` - Create web session and return token
-   - `CreateTestSyncFile()` - Insert sync file into database
+   - `CreateTestSessionWithGitInfo()` / `CreateTestSessionWithGitInfoMap()` - Insert session with a `repo_url`-only or caller-supplied `git_info` blob
+   - `SetSessionUpstream()` - Rewrite a session's `git_info` so its tracking remote points at an upstream (fork→upstream collapse tests)
+   - `CreateTestSessionFull()` (`TestSessionFullOpts`, `TestGitRemote`) - Insert a listable session with git info, summary, first user message and a sync file
+   - `CreateTestSyncFile()` - Insert or update a sync file row
+   - `CreateTestShare()` / `CreateTestSystemShare()` - Insert a public, recipient-only, or system share
+   - `CreateTestAPIKey()` / `CreateTestAPIKeyWithToken()` - Insert an API key by hash, or generate one and return the raw token
+   - `CreateTestWebSession()` / `CreateTestWebSessionWithToken()` - Insert a web session (stored hashed, like production), optionally generating the token
+   - `CreateTestDeviceCode()` / `AuthorizeTestDeviceCode()` - Device-code flow rows (device code stored hashed)
+   - `CreateTestGitHubLink()` - Insert a PR or commit link
+   - `CreateTestSearchIndex()` - Upsert a `session_search_index` row with a weight-A tsvector
    - `SeedTokensV2Card()` - Upsert a `session_card_tokens_v2` row (per-model tree) at the current version, for exercising per-model cost aggregation without the analyzer
    - `MakeSessionListable()` - Backfill a summary + synced lines onto an already-created session so it passes the `db.ListableSessionPredicate` gate (0407); use for bare `CreateTestSessionWithProvider` sessions that must surface in filter dropdowns
+   - `UploadTestChunk()` / `UploadTestTranscript()` / `MinimalTranscript()` - Put transcript chunks in MinIO
+   - `VerifyFileInS3()` / `MinioCredentials()` - Read back an object, or get the MinIO endpoint and credentials
+   - `TestGitHubUser()` - Build a GitHub `models.OAuthUserInfo`
+   - `AuthenticatedRequest()` / `ParseJSONResponse()` / `AssertStatus()` - `httptest` request/recorder helpers for handler-level tests
    - `ParseJSON()` - Decode JSON response
    - `RequireStatus()` - Check HTTP status code
+   - `SetEnvForTest()` - Set an env var and restore its previous value at cleanup
 
 ## Test Patterns
 
@@ -128,8 +153,8 @@ func TestMyEndpoint_HTTP_Integration(t *testing.T) {
         user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
         apiKey := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "Test Key")
 
-        // Start server with production router
-        ts := setupTestServerWithEnv(t, env)
+        // Start server with production router (internal/api/apitest)
+        ts := apitest.NewServer(t, env, apitest.Options{})
 
         // Create authenticated client
         client := testutil.NewTestClient(t, ts).WithAPIKey(apiKey.RawToken)
@@ -158,31 +183,14 @@ func TestMyEndpoint_HTTP_Integration(t *testing.T) {
         // ...
     })
 }
-
-// Helper to set up test server with required environment
-func setupTestServerWithEnv(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
-    t.Helper()
-
-    testutil.SetEnvForTest(t, "CSRF_SECRET_KEY", "test-csrf-secret-key-32-bytes!!")
-    testutil.SetEnvForTest(t, "ALLOWED_ORIGINS", "http://localhost:3000")
-    testutil.SetEnvForTest(t, "FRONTEND_URL", "http://localhost:3000")
-    testutil.SetEnvForTest(t, "INSECURE_DEV_MODE", "true")
-
-    oauthConfig := auth.OAuthConfig{
-        GitHubClientID:     "test-github-client-id",
-        GitHubClientSecret: "test-github-client-secret",
-        GitHubRedirectURL:  "http://localhost:3000/auth/github/callback",
-        GoogleClientID:     "test-google-client-id",
-        GoogleClientSecret: "test-google-client-secret",
-        GoogleRedirectURL:  "http://localhost:3000/auth/google/callback",
-    }
-
-    apiServer := api.NewServer(env.DB, env.Storage, oauthConfig, nil)
-    handler := apiServer.SetupRoutes()
-
-    return testutil.StartTestServer(t, env, handler)
-}
 ```
+
+`apitest.NewServer` sets the env vars the router needs (`CSRF_SECRET_KEY`,
+`ALLOWED_ORIGINS`, `FRONTEND_URL`, `INSECURE_DEV_MODE`), builds a test
+`auth.OAuthConfig`, and calls `testutil.StartTestServer` with
+`api.NewServer(...).SetupRoutes()`. Tests that need a different setup (e.g.
+`internal/admin`'s `setupTestServer`) build their own handler and call
+`testutil.StartTestServer` directly.
 
 ### Authentication Methods
 
@@ -215,7 +223,7 @@ resp, err := client.Patch("/api/v1/sessions/"+sessionID+"/title", body)
    - Creates S3 bucket
    ↓
 3. For each test case:
-   - CleanDB() truncates all tables
+   - CleanDB() truncates the core tables (users, sessions, shares, keys, ...) with CASCADE
    - Create test data
    - Start test server (random port)
    - Make HTTP requests
@@ -229,7 +237,7 @@ resp, err := client.Patch("/api/v1/sessions/"+sessionID+"/title", body)
 
 ## Best Practices
 
-1. **Always call `env.CleanDB(t)` at the start of each test case** for isolation
+1. **Call `env.CleanDB(t)` at the start of each test case** for isolation
 2. **Use HTTP tests for endpoint testing** - they exercise the full middleware chain
 3. **Verify both HTTP response AND database state** to ensure correctness
 4. **Test error cases** (404s, validation failures, auth failures, etc.)

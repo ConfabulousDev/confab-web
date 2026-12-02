@@ -412,11 +412,11 @@ func TestAnnotatedItem_UnmarshalJSON_BoolMessageID(t *testing.T) {
 }
 
 // =============================================================================
-// BuildSmartRecapSystemPrompt tests
+// buildSmartRecapSystemPrompt tests
 // =============================================================================
 
 func TestBuildSmartRecapSystemPrompt_NilUsesDefault(t *testing.T) {
-	prompt := BuildSmartRecapSystemPrompt(nil)
+	prompt := buildSmartRecapSystemPrompt(nil)
 
 	// Should contain the default instructions
 	defaultInstructions := DefaultSmartRecapInstructions()
@@ -438,7 +438,7 @@ func TestBuildSmartRecapSystemPrompt_NilUsesDefault(t *testing.T) {
 }
 
 func TestBuildSmartRecapSystemPrompt_EmptyStringOmitsInstructions(t *testing.T) {
-	prompt := BuildSmartRecapSystemPrompt(new(""))
+	prompt := buildSmartRecapSystemPrompt(new(""))
 
 	// Should NOT contain default instructions
 	defaultInstructions := DefaultSmartRecapInstructions()
@@ -461,7 +461,7 @@ func TestBuildSmartRecapSystemPrompt_EmptyStringOmitsInstructions(t *testing.T) 
 
 func TestBuildSmartRecapSystemPrompt_CustomInstructions(t *testing.T) {
 	custom := "You are a pirate analyst. Analyze sessions with nautical metaphors."
-	prompt := BuildSmartRecapSystemPrompt(new(custom))
+	prompt := buildSmartRecapSystemPrompt(new(custom))
 
 	// Should contain custom instructions
 	if !strings.Contains(prompt, custom) {
@@ -520,5 +520,119 @@ func TestSmartRecapFixedSections_AllNonEmpty(t *testing.T) {
 	}
 	if !strings.Contains(example, "JSON") {
 		t.Error("example should mention 'JSON'")
+	}
+}
+
+// =============================================================================
+// prepareStats tests
+// =============================================================================
+
+func TestPrepareStats_EmptyMap(t *testing.T) {
+	if got := prepareStats(nil); got != "" {
+		t.Errorf("prepareStats(nil) = %q, want empty", got)
+	}
+	if got := prepareStats(map[string]any{}); got != "" {
+		t.Errorf("prepareStats({}) = %q, want empty", got)
+	}
+}
+
+func TestPrepareStats_AllCards(t *testing.T) {
+	duration := int64(90_000)        // 1.5 minutes
+	avgThinking := int64(6 * 60_000) // 6 minutes, above the 5-minute floor
+	utilization := 42.5
+	stats := map[string]any{
+		"tokens": TokensCardData{
+			Input: 100, Output: 50, CacheRead: 300, CacheCreation: 10, EstimatedUSD: "1.23",
+		},
+		"session": SessionCardData{DurationMs: &duration, CompactionAuto: 1, CompactionManual: 2},
+		"conversation": ConversationCardData{
+			UserTurns: 3, AssistantTurns: 4, AvgUserThinkingMs: &avgThinking, AssistantUtilizationPct: &utilization,
+		},
+		"code_activity":     CodeActivityCardData{FilesRead: 5, FilesModified: 2, LinesAdded: 10, LinesRemoved: 4},
+		"tools":             ToolsCardData{TotalCalls: 8, ErrorCount: 2},
+		"agents_and_skills": AgentsAndSkillsCardData{AgentInvocations: 1, SkillInvocations: 2},
+		"redactions":        RedactionsCardData{TotalRedactions: 3},
+	}
+
+	want := `<session_stats>
+  <tokens>
+    <input>100</input>
+    <output>50</output>
+    <cost_usd>1.23</cost_usd>
+    <cache_hit_rate_percent>75.0</cache_hit_rate_percent>
+  </tokens>
+  <session>
+    <duration_minutes>1.5</duration_minutes>
+    <compactions>3</compactions>
+  </session>
+  <conversation>
+    <user_turns>3</user_turns>
+    <assistant_turns>4</assistant_turns>
+    <avg_user_response_minutes>6.0</avg_user_response_minutes>
+    <assistant_utilization_percent>42.5</assistant_utilization_percent>
+  </conversation>
+  <code_activity>
+    <files_read>5</files_read>
+    <files_modified>2</files_modified>
+    <lines_added>10</lines_added>
+    <lines_removed>4</lines_removed>
+  </code_activity>
+  <tools>
+    <total_calls>8</total_calls>
+    <error_rate_percent>25.0</error_rate_percent>
+  </tools>
+  <agents_and_skills>
+    <agent_invocations>1</agent_invocations>
+    <skill_invocations>2</skill_invocations>
+  </agents_and_skills>
+  <redactions>
+    <total>3</total>
+  </redactions>
+</session_stats>`
+	if got := prepareStats(stats); got != want {
+		t.Errorf("prepareStats mismatch\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestPrepareStats_OmitsUnremarkableValues pins the suppression rules: $0 cost,
+// a >= 95% cache hit rate, zero duration/compactions, short user think time,
+// and empty code/tools/agents/redactions sections are all left out.
+func TestPrepareStats_OmitsUnremarkableValues(t *testing.T) {
+	zero := int64(0)
+	shortThinking := int64(60_000) // 1 minute, below the 5-minute floor
+	stats := map[string]any{
+		"tokens":            TokensCardData{Input: 5, Output: 1, CacheRead: 95, EstimatedUSD: "0.00"},
+		"session":           SessionCardData{DurationMs: &zero},
+		"conversation":      ConversationCardData{UserTurns: 1, AssistantTurns: 1, AvgUserThinkingMs: &shortThinking},
+		"code_activity":     CodeActivityCardData{LinesAdded: 7}, // no files read/modified → whole section omitted
+		"tools":             ToolsCardData{TotalCalls: 0, ErrorCount: 0},
+		"agents_and_skills": AgentsAndSkillsCardData{},
+		"redactions":        RedactionsCardData{},
+		"unknown_card":      "ignored",
+	}
+
+	want := `<session_stats>
+  <tokens>
+    <input>5</input>
+    <output>1</output>
+  </tokens>
+  <session>
+  </session>
+  <conversation>
+    <user_turns>1</user_turns>
+    <assistant_turns>1</assistant_turns>
+  </conversation>
+</session_stats>`
+	if got := prepareStats(stats); got != want {
+		t.Errorf("prepareStats mismatch\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestPrepareStats_IgnoresPointerCardValues documents that only the value
+// types ToResponse().Cards produces are recognized.
+func TestPrepareStats_IgnoresPointerCardValues(t *testing.T) {
+	got := prepareStats(map[string]any{"tools": &ToolsCardData{TotalCalls: 3}})
+	if got != "<session_stats>\n</session_stats>" {
+		t.Errorf("prepareStats = %q, want an empty session_stats envelope", got)
 	}
 }

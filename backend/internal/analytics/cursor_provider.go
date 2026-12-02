@@ -31,13 +31,11 @@ type cursorProvider struct{}
 type cursorRollout struct {
 	main             []*CursorMessage
 	agentFileNames   []string
-	downloader       cursorAgentDownloader
+	downloader       AgentDownloader
 	cachedAgents     [][]*CursorMessage
 	validationErrors []LineValidationError
 	bounds           CursorSessionBounds
 }
-
-type cursorAgentDownloader func(ctx context.Context, fileName string) ([]byte, error)
 
 func init() {
 	RegisterProvider(&cursorProvider{}, models.ProviderCursor)
@@ -67,13 +65,10 @@ func (p *cursorProvider) Parse(ctx context.Context, input ParseInput) (Rollout, 
 		return nil, err
 	}
 	bounds.Model = model
-	downloader := func(ctx context.Context, fileName string) ([]byte, error) {
-		return input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, fileName)
-	}
 	return &cursorRollout{
 		main:             messages,
 		agentFileNames:   agentFileNames,
-		downloader:       downloader,
+		downloader:       input.download,
 		validationErrors: lineErrors,
 		bounds:           bounds,
 	}, nil
@@ -177,34 +172,8 @@ func (p *cursorProvider) DisplayName() string { return "Cursor" }
 // (found=false → nil rollout) from "empty/parsed transcript". Agent files are
 // listed even when the main transcript exists but is empty.
 func loadCursorMainAndListAgents(ctx context.Context, input ParseInput) ([]*CursorMessage, []string, []LineValidationError, bool, error) {
-	rows, err := input.DB.QueryContext(ctx, `
-		SELECT file_name, file_type
-		FROM sync_files
-		WHERE session_id = $1 AND file_type IN ('transcript', 'agent')
-		ORDER BY id ASC
-	`, input.SessionID)
+	mainFileName, agentFileNames, err := listMainAndAgentSyncFiles(ctx, input.DB, input.SessionID)
 	if err != nil {
-		return nil, nil, nil, false, err
-	}
-	defer rows.Close()
-
-	var mainFileName string
-	var agentFileNames []string
-	for rows.Next() {
-		var fileName, fileType string
-		if err := rows.Scan(&fileName, &fileType); err != nil {
-			return nil, nil, nil, false, err
-		}
-		switch fileType {
-		case "transcript":
-			if mainFileName == "" {
-				mainFileName = fileName
-			}
-		case "agent":
-			agentFileNames = append(agentFileNames, fileName)
-		}
-	}
-	if err := rows.Err(); err != nil {
 		return nil, nil, nil, false, err
 	}
 	if mainFileName == "" {
@@ -215,7 +184,7 @@ func loadCursorMainAndListAgents(ctx context.Context, input ParseInput) ([]*Curs
 		return nil, nil, nil, false, nil
 	}
 
-	raw, err := input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, mainFileName)
+	raw, err := input.download(ctx, mainFileName)
 	if err != nil {
 		return nil, nil, nil, false, err
 	}

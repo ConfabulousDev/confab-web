@@ -198,6 +198,43 @@ func TestCreateResponse_NonJSONErrorBodyReturnsPlainError(t *testing.T) {
 	}
 }
 
+func TestCreateResponse_ErrorBodyWithoutMessageReturnsPlainError(t *testing.T) {
+	// Valid JSON that is not an OpenAI error object (no error.message) must not
+	// be surfaced as an empty *APIError.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"detail":"overloaded"}`))
+	}))
+	defer server.Close()
+
+	_, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+	if err == nil {
+		t.Fatal("expected error for 503")
+	}
+	if apiErr, ok := errors.AsType[*APIError](err); ok {
+		t.Fatalf("body without error.message must not produce *APIError, got %v", apiErr)
+	}
+	want := `API error (status 503): {"detail":"overloaded"}`
+	if err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+}
+
+func TestCreateResponse_MalformedSuccessBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("not json"))
+	}))
+	defer server.Close()
+
+	resp, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+	if err == nil {
+		t.Fatalf("expected parse error, got response %+v", resp)
+	}
+	if !strings.HasPrefix(err.Error(), "failed to parse response: ") {
+		t.Errorf("error = %q, want failed to parse response prefix", err.Error())
+	}
+}
+
 func TestCreateResponse_ContextCancellation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)

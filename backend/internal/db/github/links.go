@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -10,9 +11,26 @@ import (
 )
 
 // githubLinkColumns is the shared SELECT column list for session_github_links,
-// in the order the row scanners expect. Kept in one place so the read queries
+// in the order githubLinkScanTargets expects. Kept in one place so the read queries
 // cannot drift — a parallel column list is a ghost-field bug waiting to happen.
 const githubLinkColumns = "id, session_id, link_type, url, owner, repo, ref, title, source, created_at"
+
+// githubLinkScanTargets returns Scan destinations for link in githubLinkColumns
+// order. Change both together.
+func githubLinkScanTargets(link *models.GitHubLink) []any {
+	return []any{
+		&link.ID,
+		&link.SessionID,
+		&link.LinkType,
+		&link.URL,
+		&link.Owner,
+		&link.Repo,
+		&link.Ref,
+		&link.Title,
+		&link.Source,
+		&link.CreatedAt,
+	}
+}
 
 // CreateGitHubLink creates or updates a GitHub link for a session (upsert).
 // On conflict (same session, link_type, owner, repo, ref), it updates source and url.
@@ -66,19 +84,7 @@ func (s *Store) GetGitHubLinksForSession(ctx context.Context, sessionID string) 
 	var links []models.GitHubLink
 	for rows.Next() {
 		var link models.GitHubLink
-		err := rows.Scan(
-			&link.ID,
-			&link.SessionID,
-			&link.LinkType,
-			&link.URL,
-			&link.Owner,
-			&link.Repo,
-			&link.Ref,
-			&link.Title,
-			&link.Source,
-			&link.CreatedAt,
-		)
-		if err != nil {
+		if err := rows.Scan(githubLinkScanTargets(&link)...); err != nil {
 			return nil, fmt.Errorf("failed to scan github link: %w", err)
 		}
 		links = append(links, link)
@@ -120,20 +126,9 @@ func (s *Store) GetGitHubLinkByID(ctx context.Context, linkID int64) (*models.Gi
 		FROM session_github_links
 		WHERE id = $1`
 	var link models.GitHubLink
-	err := s.conn().QueryRowContext(ctx, query, linkID).Scan(
-		&link.ID,
-		&link.SessionID,
-		&link.LinkType,
-		&link.URL,
-		&link.Owner,
-		&link.Repo,
-		&link.Ref,
-		&link.Title,
-		&link.Source,
-		&link.CreatedAt,
-	)
+	err := s.conn().QueryRowContext(ctx, query, linkID).Scan(githubLinkScanTargets(&link)...)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, db.ErrGitHubLinkNotFound
 		}
 		return nil, fmt.Errorf("failed to get github link: %w", err)

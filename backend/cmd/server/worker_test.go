@@ -170,9 +170,7 @@ func TestLoadWorkerConfig_FatalsWhenMaxSessionsMissing(t *testing.T) {
 	clearServerEnv(t)
 
 	got := withFatalRecover(t, func() { loadWorkerConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, got, "WORKER_MAX_SESSIONS")
 	if !strings.Contains(got.msg, "missing required env var") {
 		t.Errorf("fatal msg: %q", got.msg)
 	}
@@ -278,10 +276,7 @@ func TestLoadS3Config_FatalsWhenS3EndpointMissing(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
 	t.Setenv("BUCKET_NAME", "bucket")
 
-	got := withFatalRecover(t, func() { loadS3Config() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "S3_ENDPOINT")
 }
 
 func TestLoadS3Config_FatalsWhenAWSAccessKeyIDMissing(t *testing.T) {
@@ -290,10 +285,7 @@ func TestLoadS3Config_FatalsWhenAWSAccessKeyIDMissing(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
 	t.Setenv("BUCKET_NAME", "bucket")
 
-	got := withFatalRecover(t, func() { loadS3Config() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "AWS_ACCESS_KEY_ID")
 }
 
 func TestLoadS3Config_FatalsWhenAWSSecretAccessKeyMissing(t *testing.T) {
@@ -302,10 +294,7 @@ func TestLoadS3Config_FatalsWhenAWSSecretAccessKeyMissing(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
 	t.Setenv("BUCKET_NAME", "bucket")
 
-	got := withFatalRecover(t, func() { loadS3Config() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "AWS_SECRET_ACCESS_KEY")
 }
 
 func TestLoadS3Config_FatalsWhenBucketNameMissing(t *testing.T) {
@@ -314,10 +303,7 @@ func TestLoadS3Config_FatalsWhenBucketNameMissing(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
 
-	got := withFatalRecover(t, func() { loadS3Config() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "BUCKET_NAME")
 }
 
 // ---------- loadPrecomputeConfig ----------
@@ -473,6 +459,25 @@ func TestLoadPrecomputeConfig_ParsesMaxOutputTokensAndTranscriptTokens(t *testin
 	}
 }
 
+// Unparseable or non-positive token caps are ignored, leaving 0 (the analyzer
+// then applies DefaultMaxOutputTokens / DefaultMaxTranscriptTokens).
+func TestLoadPrecomputeConfig_IgnoresInvalidTokenCaps(t *testing.T) {
+	for _, val := range []string{"abc", "0", "-5"} {
+		t.Run("val="+val, func(t *testing.T) {
+			clearServerEnv(t)
+			t.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", val)
+			t.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", val)
+
+			cfg := loadPrecomputeConfig()
+
+			if cfg.MaxOutputTokens != 0 || cfg.MaxTranscriptTokens != 0 {
+				t.Errorf("token caps for %q: got output=%d transcript=%d, want 0/0",
+					val, cfg.MaxOutputTokens, cfg.MaxTranscriptTokens)
+			}
+		})
+	}
+}
+
 func TestLoadPrecomputeConfig_LoadsRegularAndSmartRecapThresholdsWithCorrectPrefixes(t *testing.T) {
 	clearServerEnv(t)
 	t.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "42")
@@ -496,6 +501,9 @@ func TestLoadPrecomputeConfig_FatalsOnNegativeQuotaLimit(t *testing.T) {
 	if got == nil {
 		t.Fatal("expected logFatal")
 	}
+	if got.msg != "invalid SMART_RECAP_QUOTA_LIMIT" {
+		t.Errorf("fatal msg: got %q", got.msg)
+	}
 }
 
 func TestLoadPrecomputeConfig_FatalsOnNonIntegerQuotaLimit(t *testing.T) {
@@ -505,6 +513,9 @@ func TestLoadPrecomputeConfig_FatalsOnNonIntegerQuotaLimit(t *testing.T) {
 	got := withFatalRecover(t, func() { loadPrecomputeConfig() })
 	if got == nil {
 		t.Fatal("expected logFatal")
+	}
+	if got.msg != "invalid SMART_RECAP_QUOTA_LIMIT" {
+		t.Errorf("fatal msg: got %q", got.msg)
 	}
 }
 
@@ -871,7 +882,7 @@ func TestWorkerRunOnce_DryRunModeLogsButDoesNotProcess(t *testing.T) {
 	}
 }
 
-func TestWorkerRunOnce_ProcessesAllThreeBuckets(t *testing.T) {
+func TestWorkerRunOnce_ProcessesAllFourBuckets(t *testing.T) {
 	fp := &fakePrecomputer{
 		findStaleFn: func(context.Context, int) ([]analytics.StaleSession, error) {
 			return []analytics.StaleSession{sess("r1"), sess("r2")}, nil
@@ -882,10 +893,16 @@ func TestWorkerRunOnce_ProcessesAllThreeBuckets(t *testing.T) {
 		findSearchIndexFn: func(context.Context, int) ([]analytics.StaleSession, error) {
 			return []analytics.StaleSession{sess("si1"), sess("si2"), sess("si3")}, nil
 		},
+		findTitleFn: func(context.Context, int) ([]analytics.StaleSession, error) {
+			return []analytics.StaleSession{sess("t1")}, nil
+		},
 	}
 	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10})
 	w.runOnce(context.Background())
 
+	if len(fp.titleCalls) != 1 {
+		t.Errorf("session-title bucket: want 1 call, got %d", len(fp.titleCalls))
+	}
 	if len(fp.regularCalls) != 2 {
 		t.Errorf("regular bucket: want 2 calls, got %d", len(fp.regularCalls))
 	}
@@ -913,6 +930,9 @@ func TestWorkerRunOnce_FindStaleSessionsErrorSkipsRemainingBuckets(t *testing.T)
 	if fp.findSearchIndexCalls != 0 {
 		t.Errorf("FindStaleSearchIndexSessions should not be called when bucket1 fails; calls=%d", fp.findSearchIndexCalls)
 	}
+	if fp.findTitleCalls != 0 {
+		t.Errorf("FindTitleRecomputeSessions should not be called when bucket1 fails; calls=%d", fp.findTitleCalls)
+	}
 	if len(fp.regularCalls) != 0 {
 		t.Error("PrecomputeRegularCards must not be called when bucket1 Find fails")
 	}
@@ -927,8 +947,8 @@ func TestWorkerRunOnce_FindSmartRecapErrorSkipsSearchIndexAndProcessing(t *testi
 	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10})
 	w.runOnce(context.Background())
 
-	if fp.findSearchIndexCalls != 0 {
-		t.Errorf("FindStaleSearchIndexSessions should not be called when bucket2 fails; calls=%d", fp.findSearchIndexCalls)
+	if fp.findSearchIndexCalls != 0 || fp.findTitleCalls != 0 {
+		t.Errorf("later Find* must not run when bucket2 fails; search=%d title=%d", fp.findSearchIndexCalls, fp.findTitleCalls)
 	}
 	if len(fp.regularCalls) != 0 || len(fp.recapCalls) != 0 || len(fp.searchIdxCalls) != 0 {
 		t.Error("no Precompute* must be called when a Find error short-circuits the cycle")
@@ -950,11 +970,40 @@ func TestWorkerRunOnce_FindSearchIndexErrorSkipsProcessing(t *testing.T) {
 	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10})
 	w.runOnce(context.Background())
 
+	if fp.findTitleCalls != 0 {
+		t.Errorf("FindTitleRecomputeSessions should not be called when bucket3 fails; calls=%d", fp.findTitleCalls)
+	}
 	// Even though buckets 1 and 2 returned sessions, the early return on bucket 3's
 	// error happens before any processing starts.
 	if len(fp.regularCalls) != 0 || len(fp.recapCalls) != 0 || len(fp.searchIdxCalls) != 0 {
 		t.Errorf("no processing should happen when bucket3 Find fails; regular=%d recap=%d search=%d",
 			len(fp.regularCalls), len(fp.recapCalls), len(fp.searchIdxCalls))
+	}
+}
+
+// MaxSessions caps buckets 1, 2 and 4; bucket 3 (search index) has its own cap.
+func TestWorkerRunOnce_PassesPerBucketLimits(t *testing.T) {
+	limits := map[string]int{}
+	record := func(bucket string) func(context.Context, int) ([]analytics.StaleSession, error) {
+		return func(_ context.Context, limit int) ([]analytics.StaleSession, error) {
+			limits[bucket] = limit
+			return nil, nil
+		}
+	}
+	fp := &fakePrecomputer{
+		findStaleFn:       record("regular"),
+		findSmartRecapFn:  record("recap"),
+		findSearchIndexFn: record("search"),
+		findTitleFn:       record("title"),
+	}
+	w := newTestWorker(fp, WorkerConfig{MaxSessions: 7, MaxSearchIndexSessions: 13})
+	w.runOnce(context.Background())
+
+	want := map[string]int{"regular": 7, "recap": 7, "search": 13, "title": 7}
+	for bucket, wantLimit := range want {
+		if limits[bucket] != wantLimit {
+			t.Errorf("%s Find* limit = %d, want %d", bucket, limits[bucket], wantLimit)
+		}
 	}
 }
 

@@ -468,3 +468,88 @@ func TestTruncateToByteLimit(t *testing.T) {
 		})
 	}
 }
+
+// TestSingleFieldLengthValidators covers the max-length validators that share
+// errMaxLength: the value at the limit passes, one byte over fails with the
+// exact wire-facing message, and the empty string passes (none are required).
+func TestSingleFieldLengthValidators(t *testing.T) {
+	tests := []struct {
+		name     string
+		validate func(string) error
+		field    string
+		max      int
+	}{
+		{"ValidateCWD", ValidateCWD, "cwd", MaxCWDLength},
+		{"ValidateTranscriptPath", ValidateTranscriptPath, "transcript_path", MaxTranscriptPathLength},
+		{"ValidateSyncFileName", ValidateSyncFileName, "file_name", MaxSyncFileNameLength},
+		{"ValidateSummary", ValidateSummary, "summary", MaxSummaryLength},
+		{"ValidateFirstUserMessage", ValidateFirstUserMessage, "first_user_message", MaxFirstUserMessageLength},
+		{"ValidateAPIKeyName", ValidateAPIKeyName, "key name", MaxAPIKeyNameLength},
+		{"ValidateHostname", ValidateHostname, "hostname", MaxHostnameLength},
+		{"ValidateUsername", ValidateUsername, "username", MaxUsernameLength},
+		{"ValidateCursorModel", ValidateCursorModel, "model", MaxCursorModelLength},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.validate(""); err != nil {
+				t.Errorf("empty value: unexpected error %v", err)
+			}
+			if err := tt.validate(strings.Repeat("a", tt.max)); err != nil {
+				t.Errorf("value at max length: unexpected error %v", err)
+			}
+			err := tt.validate(strings.Repeat("a", tt.max+1))
+			if err == nil {
+				t.Fatal("value over max length: expected error")
+			}
+			want := fmt.Sprintf("%s exceeds maximum length of %d characters", tt.field, tt.max)
+			if err.Error() != want {
+				t.Errorf("error = %q, want %q", err.Error(), want)
+			}
+		})
+	}
+}
+
+func TestValidateFilterValues(t *testing.T) {
+	tooMany := make([]string, MaxFilterCount+1)
+	atCount := make([]string, MaxFilterCount)
+
+	tests := []struct {
+		name    string
+		values  []string
+		wantErr string
+	}{
+		{"nil", nil, ""},
+		{"at max count", atCount, ""},
+		{"value at max length", []string{strings.Repeat("a", FilterMaxLen)}, ""},
+		{"too many values", tooMany, fmt.Sprintf("repo filter exceeds maximum of %d values", MaxFilterCount)},
+		{"value too long", []string{"ok", strings.Repeat("a", FilterMaxLen+1)}, fmt.Sprintf("repo filter value exceeds maximum length of %d", FilterMaxLen)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateFilterValues("repo", tt.values)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("unexpected error %v", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tt.wantErr {
+				t.Errorf("error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateSearchQuery(t *testing.T) {
+	if err := ValidateSearchQuery(""); err != nil {
+		t.Errorf("empty query: unexpected error %v", err)
+	}
+	if err := ValidateSearchQuery(strings.Repeat("q", MaxSearchQueryLen)); err != nil {
+		t.Errorf("query at max length: unexpected error %v", err)
+	}
+	err := ValidateSearchQuery(strings.Repeat("q", MaxSearchQueryLen+1))
+	want := fmt.Sprintf("search query exceeds maximum length of %d", MaxSearchQueryLen)
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+}

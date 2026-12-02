@@ -2,7 +2,6 @@ package sessions_test
 
 import (
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
@@ -26,8 +25,6 @@ func TestListSessions_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -492,8 +489,6 @@ func TestGetSession_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("returns session details with sync files", func(t *testing.T) {
@@ -654,8 +649,6 @@ func TestUpdateSessionTitle_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("successfully sets custom title", func(t *testing.T) {
@@ -773,8 +766,6 @@ func TestLookupSessionByExternalID_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 

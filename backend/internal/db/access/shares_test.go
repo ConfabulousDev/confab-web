@@ -2,7 +2,9 @@ package access_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -758,5 +760,180 @@ func TestCountUserSharesSince_CountsOnlyOwnerSharesInWindow(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("expected 0 shares in future window, got %d", n)
+	}
+}
+
+// =============================================================================
+// Recipient resolution and listing
+// =============================================================================
+
+// TestCreateShare_ResolvesRecipientUserIDs pins the batch email → user_id
+// resolution: matching is case-insensitive, the email is stored as given, and
+// an email with no account is stored with a NULL user_id (pending signup).
+func TestCreateShare_ResolvesRecipientUserIDs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+	recipient := testutil.CreateTestUser(t, env, "recipient@example.com", "Recipient")
+	sessionID := testutil.CreateTestSession(t, env, owner.ID, "resolve-recipients")
+
+	ctx := context.Background()
+	emails := []string{"Recipient@Example.COM", "stranger@example.com"}
+	share, err := store.CreateShare(ctx, sessionID, owner.ID, false, nil, emails)
+	if err != nil {
+		t.Fatalf("CreateShare failed: %v", err)
+	}
+	if !slices.Equal(share.Recipients, emails) {
+		t.Errorf("Recipients = %v, want %v", share.Recipients, emails)
+	}
+
+	rows, err := env.DB.Conn().QueryContext(ctx,
+		`SELECT email, user_id FROM session_share_recipients WHERE share_id = $1`, share.ID)
+	if err != nil {
+		t.Fatalf("query recipients: %v", err)
+	}
+	defer rows.Close()
+	got := map[string]sql.NullInt64{}
+	for rows.Next() {
+		var email string
+		var uid sql.NullInt64
+		if err := rows.Scan(&email, &uid); err != nil {
+			t.Fatalf("scan recipient: %v", err)
+		}
+		got[email] = uid
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate recipients: %v", err)
+	}
+
+	if len(got) != 2 {
+		t.Fatalf("expected 2 recipient rows, got %d: %v", len(got), got)
+	}
+	if uid := got["Recipient@Example.COM"]; !uid.Valid || uid.Int64 != recipient.ID {
+		t.Errorf("mixed-case recipient user_id = %v, want %d", uid, recipient.ID)
+	}
+	if uid := got["stranger@example.com"]; uid.Valid {
+		t.Errorf("unknown recipient user_id = %d, want NULL", uid.Int64)
+	}
+
+	// The resolved recipient gets recipient access through the new share.
+	info, err := store.GetSessionAccessType(ctx, sessionID, &recipient.ID, nil)
+	if err != nil {
+		t.Fatalf("GetSessionAccessType failed: %v", err)
+	}
+	if info.AccessType != db.SessionAccessRecipient {
+		t.Errorf("AccessType = %v, want %v", info.AccessType, db.SessionAccessRecipient)
+	}
+}
+
+// TestListShares_LoadsRecipients asserts both owner list paths attach the
+// recipient emails (sorted) to non-public shares and leave public shares
+// without recipients.
+func TestListShares_LoadsRecipients(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+	sessionID := testutil.CreateTestSession(t, env, owner.ID, "list-recipients")
+	publicID := testutil.CreateTestShare(t, env, sessionID, true, nil, nil)
+	privateID := testutil.CreateTestShare(t, env, sessionID, false, nil,
+		[]string{"b@example.com", "a@example.com"})
+
+	wantRecipients := map[int64][]string{
+		publicID:  nil,
+		privateID: {"a@example.com", "b@example.com"},
+	}
+
+	ctx := context.Background()
+
+	shares, err := store.ListShares(ctx, sessionID, owner.ID)
+	if err != nil {
+		t.Fatalf("ListShares failed: %v", err)
+	}
+	if len(shares) != 2 {
+		t.Fatalf("ListShares: expected 2 shares, got %d", len(shares))
+	}
+	for _, sh := range shares {
+		want, ok := wantRecipients[sh.ID]
+		if !ok {
+			t.Fatalf("ListShares: unexpected share %d", sh.ID)
+		}
+		if !slices.Equal(sh.Recipients, want) {
+			t.Errorf("ListShares share %d: Recipients = %v, want %v", sh.ID, sh.Recipients, want)
+		}
+	}
+
+	all, err := store.ListAllUserShares(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("ListAllUserShares failed: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("ListAllUserShares: expected 2 shares, got %d", len(all))
+	}
+	for _, sh := range all {
+		want, ok := wantRecipients[sh.ID]
+		if !ok {
+			t.Fatalf("ListAllUserShares: unexpected share %d", sh.ID)
+		}
+		if !slices.Equal(sh.Recipients, want) {
+			t.Errorf("ListAllUserShares share %d: Recipients = %v, want %v", sh.ID, sh.Recipients, want)
+		}
+	}
+}
+
+// TestCreateSystemShare_SessionNotFound covers both not-found shapes: a
+// well-formed UUID with no row, and a malformed ID Postgres rejects as an
+// invalid UUID. Both map to db.ErrSessionNotFound.
+func TestCreateSystemShare_SessionNotFound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+	ctx := context.Background()
+
+	for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid"} {
+		if _, err := store.CreateSystemShare(ctx, id, nil); !errors.Is(err, db.ErrSessionNotFound) {
+			t.Errorf("CreateSystemShare(%q): expected ErrSessionNotFound, got %v", id, err)
+		}
+	}
+}
+
+// TestShareStore_InvalidUUIDIsSessionNotFound asserts every owner-scoped
+// sessions lookup maps a malformed session ID to db.ErrSessionNotFound rather
+// than leaking a Postgres syntax error.
+func TestShareStore_InvalidUUIDIsSessionNotFound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+	ctx := context.Background()
+
+	if _, err := store.CreateShare(ctx, "not-a-uuid", owner.ID, true, nil, nil); !errors.Is(err, db.ErrSessionNotFound) {
+		t.Errorf("CreateShare: expected ErrSessionNotFound, got %v", err)
+	}
+	if _, err := store.ListShares(ctx, "not-a-uuid", owner.ID); !errors.Is(err, db.ErrSessionNotFound) {
+		t.Errorf("ListShares: expected ErrSessionNotFound, got %v", err)
+	}
+	info := &db.SessionAccessInfo{AccessType: db.SessionAccessOwner}
+	if _, err := store.GetSessionDetailWithAccess(ctx, "not-a-uuid", &owner.ID, info, nil); !errors.Is(err, db.ErrSessionNotFound) {
+		t.Errorf("GetSessionDetailWithAccess: expected ErrSessionNotFound, got %v", err)
 	}
 }

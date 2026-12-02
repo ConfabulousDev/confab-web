@@ -285,7 +285,7 @@ func TestMiddleware_SetsContext(t *testing.T) {
 	}
 }
 
-func TestFromContext_ReturnsZeroWhenNotSet(t *testing.T) {
+func TestFromRequest_ReturnsZeroWhenNotSet(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	info := FromRequest(req)
 

@@ -45,7 +45,7 @@ func (a *SessionAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 
 	// Collect models from all files
 	for _, group := range file.AssistantMessageGroups() {
-		if group.Model != "" && group.Model != "<synthetic>" {
+		if group.Model != "" && group.Model != syntheticModelKey {
 			a.modelsUsed[group.Model] = true
 		}
 	}

@@ -580,7 +580,7 @@ func TestSmartRecapAnalyzer_AnalyzeParsesAnyVendorOutput(t *testing.T) {
 		InputTokens:  300,
 		OutputTokens: 40,
 	}}
-	analyzer := NewSmartRecapAnalyzer(fake, "gpt-6-luna", SmartRecapAnalyzerConfig{SystemPrompt: "SYS"})
+	analyzer := newSmartRecapAnalyzer(fake, "gpt-6-luna", smartRecapAnalyzerConfig{SystemPrompt: "SYS"})
 
 	result, err := analyzer.Analyze(context.Background(), GenerateInput{
 		Transcript: "<transcript>hello</transcript>",
@@ -608,7 +608,7 @@ func TestSmartRecapAnalyzer_AnalyzeParsesAnyVendorOutput(t *testing.T) {
 
 func TestSmartRecapAnalyzer_AnalyzePropagatesLLMError(t *testing.T) {
 	boom := errors.New("boom")
-	analyzer := NewSmartRecapAnalyzer(&fakeRecapLLM{err: boom}, "m", SmartRecapAnalyzerConfig{})
+	analyzer := newSmartRecapAnalyzer(&fakeRecapLLM{err: boom}, "m", smartRecapAnalyzerConfig{})
 	_, err := analyzer.Analyze(context.Background(), GenerateInput{Transcript: "x"}, nil)
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want wrapped boom", err)

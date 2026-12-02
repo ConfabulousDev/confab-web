@@ -228,7 +228,7 @@ func HandleGetSession(database *db.DB) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 		defer cancel()
 
-		result := RequireCanonicalRead(ctx, w, database, sessionID)
+		result := requireCanonicalRead(ctx, w, database, sessionID)
 		if result == nil {
 			return
 		}
@@ -319,7 +319,7 @@ func HandleUpdateSessionTitle(database *db.DB) http.HandlerFunc {
 
 		// Validate custom title length if provided
 		if req.CustomTitle != nil && len(*req.CustomTitle) > db.MaxCustomTitleLength {
-			respondError(w, http.StatusBadRequest, "Custom title exceeds maximum length of 255 characters")
+			respondError(w, http.StatusBadRequest, fmt.Sprintf("Custom title exceeds maximum length of %d characters", db.MaxCustomTitleLength))
 			return
 		}
 

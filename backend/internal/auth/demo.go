@@ -26,12 +26,12 @@ import (
 // pass-through so demo mode imposes zero behavior change on regular
 // deployments.
 
-// DemoSessionExpiry is the lifetime stamped on the shared demo session
+// demoSessionExpiry is the lifetime stamped on the shared demo session
 // row. Browsers cap cookie Max-Age at ~400 days regardless; the long
 // DB expiry is so GetWebSession's expires_at > NOW() guard never trips.
-const DemoSessionExpiry = 100 * 365 * 24 * time.Hour
+const demoSessionExpiry = 100 * 365 * 24 * time.Hour
 
-// ReadOnlyUserError is the structured 403 body returned by EnforceReadOnly.
+// ReadOnlyUserError is the structured 403 body returned by enforceReadOnly.
 type ReadOnlyUserError struct {
 	Error   string `json:"error"`   // always "read_only_user"
 	Message string `json:"message"` // human-readable
@@ -41,14 +41,14 @@ type ReadOnlyUserError struct {
 // after auth middleware resolves the user.
 type readOnlyKey struct{}
 
-// WithReadOnly returns ctx with the read-only flag stored.
-func WithReadOnly(ctx context.Context, readOnly bool) context.Context {
+// withReadOnly returns ctx with the read-only flag stored.
+func withReadOnly(ctx context.Context, readOnly bool) context.Context {
 	return context.WithValue(ctx, readOnlyKey{}, readOnly)
 }
 
-// ReadOnlyFromContext reports whether the request's resolved user is
+// readOnlyFromContext reports whether the request's resolved user is
 // read-only. Returns false when no user has been resolved.
-func ReadOnlyFromContext(ctx context.Context) bool {
+func readOnlyFromContext(ctx context.Context) bool {
 	v, _ := ctx.Value(readOnlyKey{}).(bool)
 	return v
 }
@@ -97,7 +97,7 @@ func BootstrapDemoIdentity(ctx context.Context, database *db.DB, email, csrfSecr
 	}
 
 	sharedID := DemoSessionCookieID(csrfSecret, email)
-	expiresAt := time.Now().UTC().Add(DemoSessionExpiry)
+	expiresAt := time.Now().UTC().Add(demoSessionExpiry)
 	if err := authStore.UpsertSharedSession(ctx, sharedID, user.ID, expiresAt); err != nil {
 		return fmt.Errorf("upsert shared demo session: %w", err)
 	}
@@ -144,7 +144,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 			log.Warn("demo auto-impersonate: upsert failed", "error", upsertErr)
 			return nil
 		}
-		expiresAt := time.Now().UTC().Add(DemoSessionExpiry)
+		expiresAt := time.Now().UTC().Add(demoSessionExpiry)
 		if err := authStore.UpsertSharedSession(ctx, sharedID, user.ID, expiresAt); err != nil {
 			log.Warn("demo auto-impersonate: shared session upsert failed", "error", err)
 			return nil
@@ -164,7 +164,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 			Name:     SessionCookieName,
 			Value:    sharedID,
 			Path:     "/",
-			Expires:  time.Now().UTC().Add(DemoSessionExpiry),
+			Expires:  time.Now().UTC().Add(demoSessionExpiry),
 			HttpOnly: true,
 			Secure:   cookieSecure(),
 			SameSite: http.SameSiteLaxMode,
@@ -178,7 +178,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 	}
 }
 
-// EnforceReadOnly is HTTP middleware that returns the structured 403
+// enforceReadOnly is HTTP middleware that returns the structured 403
 // body for mutating requests when the resolved user has read_only=true.
 // Pass-through when no user is in context or when read_only=false —
 // safe-by-default for non-demo deployments.
@@ -187,10 +187,10 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 // / OptionalAuth so it always runs AFTER user resolution (otherwise the
 // context wouldn't have the read-only flag yet). Don't mount it
 // standalone at a route group root — it must come after auth.
-func EnforceReadOnly(database *db.DB) func(http.Handler) http.Handler {
+func enforceReadOnly(database *db.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !ReadOnlyFromContext(r.Context()) {
+			if !readOnlyFromContext(r.Context()) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -235,12 +235,12 @@ func RenderDemoBannerScriptTag(email string) string {
 	return fmt.Sprintf(`<script>window.__DEMO_IDENTITY__ = "%s";</script>`, htmltemplate.JSEscapeString(email))
 }
 
-// IsDemoLoginEmail reports whether the provided email matches the
+// isDemoLoginEmail reports whether the provided email matches the
 // configured demo identity (case-insensitive). Used by HandlePasswordLogin
 // and all OAuth callbacks to short-circuit before the credential check.
 // Returns false when demoEmail is empty so non-demo deployments are
 // unchanged.
-func IsDemoLoginEmail(demoEmail, candidate string) bool {
+func isDemoLoginEmail(demoEmail, candidate string) bool {
 	if demoEmail == "" {
 		return false
 	}

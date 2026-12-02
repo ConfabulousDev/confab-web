@@ -55,7 +55,7 @@ var LegacyAliases = map[string]string{
 // Every SQL filter that wants "all provider rows" passes this slice as
 // pq.Array(AllowedProviders) to `session_type = ANY($N)`. Forgetting to
 // add a new value here is the silent-skip bug this package exists to
-// prevent — TestDispatchCoversAllowedProviders in internal/analytics is
+// prevent — TestRegistryCoversAllowedProviders in internal/analytics is
 // the gate that catches it at test time.
 var AllowedProviders = []string{
 	ProviderClaudeCode,

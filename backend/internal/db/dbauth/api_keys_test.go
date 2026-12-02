@@ -514,12 +514,12 @@ func TestReplaceAPIKey_AllowsReplaceAtLimit(t *testing.T) {
 	}
 
 	// Verify we still have exactly MaxAPIKeysPerUser keys
-	count, err := store.CountAPIKeys(context.Background(), user.ID)
+	keys, err := store.ListAPIKeys(context.Background(), user.ID)
 	if err != nil {
-		t.Fatalf("CountAPIKeys failed: %v", err)
+		t.Fatalf("ListAPIKeys failed: %v", err)
 	}
-	if count != db.MaxAPIKeysPerUser {
-		t.Errorf("expected %d keys, got %d", db.MaxAPIKeysPerUser, count)
+	if len(keys) != db.MaxAPIKeysPerUser {
+		t.Errorf("expected %d keys, got %d", db.MaxAPIKeysPerUser, len(keys))
 	}
 }
 
@@ -566,5 +566,46 @@ func TestReplaceAPIKey_DifferentUsers(t *testing.T) {
 	}
 	if userID2 != user2.ID {
 		t.Errorf("key2 returned userID = %d, want %d", userID2, user2.ID)
+	}
+}
+
+// TestUpdateAPIKeyLastUsed tests that last_used_at starts nil and is set by
+// UpdateAPIKeyLastUsed, and that an unknown key ID is a silent no-op.
+func TestUpdateAPIKeyLastUsed(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	user := testutil.CreateTestUser(t, env, "lastused@test.com", "Last Used")
+	_, keyHash, _ := auth.GenerateAPIKey()
+	keyID := testutil.CreateTestAPIKey(t, env, user.ID, keyHash, "Last Used Key")
+
+	keys, err := store.ListAPIKeys(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ListAPIKeys failed: %v", err)
+	}
+	if len(keys) != 1 || keys[0].LastUsedAt != nil {
+		t.Fatalf("expected one key with nil LastUsedAt before use, got %+v", keys)
+	}
+
+	if err := store.UpdateAPIKeyLastUsed(ctx, keyID); err != nil {
+		t.Fatalf("UpdateAPIKeyLastUsed failed: %v", err)
+	}
+
+	keys, err = store.ListAPIKeys(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ListAPIKeys failed: %v", err)
+	}
+	if len(keys) != 1 || keys[0].LastUsedAt == nil {
+		t.Fatalf("expected LastUsedAt to be set after UpdateAPIKeyLastUsed, got %+v", keys)
+	}
+
+	if err := store.UpdateAPIKeyLastUsed(ctx, 999999); err != nil {
+		t.Errorf("UpdateAPIKeyLastUsed on unknown key should be a no-op, got %v", err)
 	}
 }

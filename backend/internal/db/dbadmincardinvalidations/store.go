@@ -18,17 +18,17 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
-// DefaultBatchSize is the number of sessions processed in a single Execute transaction.
+// defaultBatchSize is the number of sessions processed in a single Execute transaction.
 // Each batch DELETEs from the selected card tables, marks session_title candidates, and
 // INSERTs audit rows inside one transaction. Independent commits let Execute tolerate
 // huge windows without a single giant transaction.
-const DefaultBatchSize = 1000
+const defaultBatchSize = 1000
 
 // Store provides admin_card_invalidations database operations.
 type Store struct {
 	DB *db.DB
 
-	// BatchSize overrides DefaultBatchSize when > 0. Used by tests.
+	// BatchSize overrides defaultBatchSize when > 0. Used by tests.
 	BatchSize int
 }
 
@@ -38,7 +38,7 @@ func (s *Store) batchSize() int {
 	if s.BatchSize > 0 {
 		return s.BatchSize
 	}
-	return DefaultBatchSize
+	return defaultBatchSize
 }
 
 // CountRequest describes a date-window + targets query. Used by both CountAffected

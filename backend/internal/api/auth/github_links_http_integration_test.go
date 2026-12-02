@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"net/http"
-	"os"
 	"testing"
 
 	dbaccess "github.com/ConfabulousDev/confab-web/internal/db/access"
@@ -17,7 +16,6 @@ import (
 // GitHub Links HTTP Integration Tests
 //
 // These tests run against a real HTTP server with the production router.
-// setupGitHubLinksTestServer lives in setup_test.go.
 // =============================================================================
 
 // =============================================================================
@@ -29,8 +27,6 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
 
-	os.Setenv("LOG_FORMAT", "json")
-
 	env := testutil.SetupTestEnvironment(t)
 
 	t.Run("creates PR link successfully", func(t *testing.T) {
@@ -41,7 +37,7 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-123"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		title := "Add new feature"
@@ -102,7 +98,7 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-456"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		reqBody := api.CreateGitHubLinkRequest{
@@ -137,7 +133,7 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-api"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithAPIKey(apiKeyInfo.RawToken)
 
 		reqBody := api.CreateGitHubLinkRequest{
@@ -162,7 +158,7 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-dup"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		reqBody := api.CreateGitHubLinkRequest{
@@ -208,7 +204,7 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-bad-url"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		reqBody := api.CreateGitHubLinkRequest{
@@ -231,7 +227,7 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		reqBody := api.CreateGitHubLinkRequest{
@@ -247,6 +243,48 @@ func TestCreateGitHubLink_HTTP_Integration(t *testing.T) {
 
 		testutil.RequireStatus(t, resp, http.StatusNotFound)
 	})
+
+	// Read access via a share does not grant write access: creating a link on
+	// someone else's session is 404 (not 403) whether or not it is shared.
+	for _, shared := range []bool{false, true} {
+		name := "returns 404 and creates no link for another user's session"
+		if shared {
+			name += " (system-shared)"
+		}
+		t.Run(name, func(t *testing.T) {
+			env.CleanDB(t)
+
+			owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+			attacker := testutil.CreateTestUser(t, env, "attacker@example.com", "Attacker")
+			sessionID := testutil.CreateTestSession(t, env, owner.ID, "owner-session")
+			if shared {
+				testutil.CreateTestSystemShare(t, env, sessionID, nil)
+			}
+			sessionToken := testutil.CreateTestWebSessionWithToken(t, env, attacker.ID)
+
+			ts := setupTestServerWithEnv(t, env)
+			client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
+
+			resp, err := client.Post("/api/v1/sessions/"+sessionID+"/github-links", api.CreateGitHubLinkRequest{
+				URL:    "https://github.com/owner/repo/pull/123",
+				Source: models.GitHubLinkSourceManual,
+			})
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			testutil.RequireStatus(t, resp, http.StatusNotFound)
+
+			var count int
+			if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_github_links WHERE session_id = $1`, sessionID).Scan(&count); err != nil {
+				t.Fatalf("count links: %v", err)
+			}
+			if count != 0 {
+				t.Errorf("session_github_links rows = %d, want 0 (non-owner must not create a link)", count)
+			}
+		})
+	}
 }
 
 // =============================================================================
@@ -257,8 +295,6 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -302,7 +338,7 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 			t.Fatalf("failed to create link: %v", err)
 		}
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/github-links")
@@ -355,7 +391,7 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 			t.Fatalf("failed to create link: %v", err)
 		}
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(viewerToken)
 
 		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/github-links")
@@ -384,7 +420,7 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-empty"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/github-links")
@@ -414,7 +450,7 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-private"
 		sessionID := testutil.CreateTestSession(t, env, owner.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(viewerToken)
 
 		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/github-links")
@@ -435,8 +471,6 @@ func TestDeleteGitHubLink_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -464,7 +498,7 @@ func TestDeleteGitHubLink_HTTP_Integration(t *testing.T) {
 			t.Fatalf("failed to create link: %v", err)
 		}
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Delete("/api/v1/sessions/" + sessionID + "/github-links/" + fmt.Sprintf("%d", createdLink.ID))
@@ -496,7 +530,7 @@ func TestDeleteGitHubLink_HTTP_Integration(t *testing.T) {
 		externalID := "test-session-notfound"
 		sessionID := testutil.CreateTestSession(t, env, user.ID, externalID)
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		resp, err := client.Delete("/api/v1/sessions/" + sessionID + "/github-links/99999")
@@ -533,7 +567,7 @@ func TestDeleteGitHubLink_HTTP_Integration(t *testing.T) {
 			t.Fatalf("failed to create link: %v", err)
 		}
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
 		// Try to delete via session 2 - should fail
@@ -571,7 +605,7 @@ func TestDeleteGitHubLink_HTTP_Integration(t *testing.T) {
 			t.Fatalf("failed to create link: %v", err)
 		}
 
-		ts := setupGitHubLinksTestServer(t, env)
+		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(viewerToken)
 
 		resp, err := client.Delete("/api/v1/sessions/" + sessionID + "/github-links/" + fmt.Sprintf("%d", createdLink.ID))
@@ -581,6 +615,15 @@ func TestDeleteGitHubLink_HTTP_Integration(t *testing.T) {
 		defer resp.Body.Close()
 
 		testutil.RequireStatus(t, resp, http.StatusNotFound)
+
+		// The link must survive the rejected delete.
+		var count int
+		if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_github_links WHERE id = $1`, createdLink.ID).Scan(&count); err != nil {
+			t.Fatalf("count links: %v", err)
+		}
+		if count != 1 {
+			t.Errorf("session_github_links rows = %d, want 1 (non-owner delete must not remove the link)", count)
+		}
 	})
 }
 

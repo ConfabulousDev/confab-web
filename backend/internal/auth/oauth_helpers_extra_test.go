@@ -116,8 +116,8 @@ func TestOAuthHTTPClient_HasTimeout(t *testing.T) {
 	if c == nil {
 		t.Fatal("oauthHTTPClient returned nil")
 	}
-	if c.Timeout != OAuthAPITimeout {
-		t.Errorf("Timeout = %v, want %v", c.Timeout, OAuthAPITimeout)
+	if c.Timeout != oauthAPITimeout {
+		t.Errorf("Timeout = %v, want %v", c.Timeout, oauthAPITimeout)
 	}
 	if c.Timeout == 0 {
 		t.Error("Timeout should not be zero — risks hanging")

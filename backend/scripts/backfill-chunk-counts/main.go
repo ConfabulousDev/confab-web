@@ -1,15 +1,15 @@
-// backfill-chunk-counts.go
-//
-// One-time script to backfill chunk_count for existing sync_files records.
-// Queries all files where chunk_count IS NULL, counts S3 chunks, and updates DB.
+// Command backfill-chunk-counts is a one-time script to backfill chunk_count
+// for existing sync_files records. It queries all files where chunk_count IS
+// NULL, counts their S3 chunks, and updates the DB.
 //
 // Usage:
-//   DATABASE_URL=... S3_ENDPOINT=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... BUCKET_NAME=... go run scripts/backfill-chunk-counts.go
+//
+//	DATABASE_URL=... S3_ENDPOINT=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... BUCKET_NAME=... go run ./scripts/backfill-chunk-counts
 //
 // Flags:
-//   -dry-run    Print what would be updated without making changes
-//   -batch      Batch size for processing (default: 100)
-
+//
+//	-dry-run    Print what would be updated without making changes
+//	-batch      Batch size for processing (default: 100)
 package main
 
 import (
@@ -24,6 +24,8 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
 type syncFile struct {
@@ -32,16 +34,6 @@ type syncFile struct {
 	userID      int64
 	externalID  string
 	sessionType string // canonical provider segment used in the S3 path
-}
-
-// normalizeProvider mirrors normalizeProvider() in
-// internal/db/session/provider.go. Duplicated here (rather than imported)
-// so this one-off script doesn't depend on an internal package.
-func normalizeProvider(p string) string {
-	if p == "Claude Code" {
-		return "claude-code"
-	}
-	return p
 }
 
 func main() {
@@ -108,7 +100,7 @@ func main() {
 				log.Printf("Error scanning row: %v", err)
 				continue
 			}
-			f.sessionType = normalizeProvider(f.sessionType)
+			f.sessionType = models.NormalizeProvider(f.sessionType)
 			files = append(files, f)
 		}
 		rows.Close()

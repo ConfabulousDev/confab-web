@@ -15,7 +15,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000001_00000003.jsonl", FirstLine: 1, LastLine: 3, Data: []byte("line1\nline2\nline3\n")},
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -32,7 +32,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000003_00000004.jsonl", FirstLine: 3, LastLine: 4, Data: []byte("line3\nline4\n")},
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -51,7 +51,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000001_00000010.jsonl", FirstLine: 1, LastLine: 10, Data: []byte("new1\nnew2\nnew3\nnew4\nnew5\nnew6\nnew7\nnew8\nnew9\nnew10\n")},
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -83,7 +83,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000003_00000010.jsonl", FirstLine: 3, LastLine: 10, Data: []byte("B3\nB4\nB5\nB6\nB7\nB8\nB9\nB10\n")},
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -112,7 +112,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000004_00000010.jsonl", FirstLine: 4, LastLine: 10, Data: []byte("Z4\nZ5\nZ6\nZ7\nZ8\nZ9\nZ10\n")},
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -141,7 +141,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000006_00000008.jsonl", FirstLine: 6, LastLine: 8, Data: []byte("F\nG\nH\n")},
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -161,7 +161,7 @@ func TestMergeChunks(t *testing.T) {
 	})
 
 	t.Run("empty chunks slice", func(t *testing.T) {
-		result, err := MergeChunks(nil)
+		result, err := mergeChunks(nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -175,7 +175,7 @@ func TestMergeChunks(t *testing.T) {
 			{Key: "chunk_00000001_00000002.jsonl", FirstLine: 1, LastLine: 2, Data: []byte("line1\nline2")}, // no trailing newline
 		}
 
-		result, err := MergeChunks(chunks)
+		result, err := mergeChunks(chunks)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -189,16 +189,16 @@ func TestMergeChunks(t *testing.T) {
 		}
 	})
 
-	t.Run("exceeds MaxMergeLines returns error", func(t *testing.T) {
-		// Create chunks that would require more than MaxMergeLines
+	t.Run("exceeds maxMergeLines returns error", func(t *testing.T) {
+		// Create chunks that would require more than maxMergeLines
 		chunks := []ChunkInfo{
 			{Key: "chunk_00000001_00000010.jsonl", FirstLine: 1, LastLine: 10, Data: []byte("a\n")},
-			{Key: "chunk_99999990_99999999.jsonl", FirstLine: MaxMergeLines + 1, LastLine: MaxMergeLines + 10, Data: []byte("b\n")},
+			{Key: "chunk_99999990_99999999.jsonl", FirstLine: maxMergeLines + 1, LastLine: maxMergeLines + 10, Data: []byte("b\n")},
 		}
 
-		_, err := MergeChunks(chunks)
+		_, err := mergeChunks(chunks)
 		if err == nil {
-			t.Error("expected error for exceeding MaxMergeLines, got nil")
+			t.Error("expected error for exceeding maxMergeLines, got nil")
 		}
 		if !strings.Contains(err.Error(), "exceeds safety limit") {
 			t.Errorf("expected error message about safety limit, got: %v", err)
@@ -291,7 +291,7 @@ func TestMergeChunks_ResultSizedExactly(t *testing.T) {
 		{Key: "chunk_00000001_00000005.jsonl", FirstLine: 1, LastLine: 5, Data: []byte("old1\nold2\nold3\nold4\nold5\n")},
 		{Key: "chunk_00000001_00000010.jsonl", FirstLine: 1, LastLine: 10, Data: []byte("new1\nnew2\nnew3\nnew4\nnew5\nnew6\nnew7\nnew8\nnew9\nnew10\n")},
 	}
-	result, err := MergeChunks(chunks)
+	result, err := mergeChunks(chunks)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestMergeChunks_ResultSizedExactly(t *testing.T) {
 		t.Errorf("cap(result) = %d, len(result) = %d; the merged buffer must be sized exactly", cap(result), len(result))
 	}
 
-	empty, err := MergeChunks([]ChunkInfo{
+	empty, err := mergeChunks([]ChunkInfo{
 		{Key: "chunk_00000001_00000001.jsonl", FirstLine: 1, LastLine: 1},
 		{Key: "chunk_00000002_00000002.jsonl", FirstLine: 2, LastLine: 2},
 	})
@@ -311,7 +311,7 @@ func TestMergeChunks_ResultSizedExactly(t *testing.T) {
 	}
 }
 
-// mergeParityCases pins the exact bytes MergeChunks produced before x4ry
+// mergeParityCases pins the exact bytes mergeChunks produced before x4ry
 // (captured from the pre-change implementation). WriteMergedLines with
 // afterLine == 0 must reproduce them byte for byte.
 var mergeParityCases = []struct {
@@ -412,15 +412,15 @@ var mergeParityCases = []struct {
 func TestMergeChunks_ByteParity(t *testing.T) {
 	for _, tc := range mergeParityCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := MergeChunks(tc.chunks)
+			got, err := mergeChunks(tc.chunks)
 			if err != nil {
-				t.Fatalf("MergeChunks: unexpected error: %v", err)
+				t.Fatalf("mergeChunks: unexpected error: %v", err)
 			}
 			if string(got) != tc.want {
-				t.Errorf("MergeChunks = %q, want %q", got, tc.want)
+				t.Errorf("mergeChunks = %q, want %q", got, tc.want)
 			}
 			if tc.want == "" && got != nil {
-				t.Errorf("MergeChunks with no lines = %q, want nil", got)
+				t.Errorf("mergeChunks with no lines = %q, want nil", got)
 			}
 		})
 	}
@@ -435,7 +435,7 @@ func TestWriteMergedLines_MatchesPreChangeMergeChunks(t *testing.T) {
 				t.Fatalf("WriteMergedLines: unexpected error: %v", err)
 			}
 			if buf.String() != tc.want {
-				t.Errorf("WriteMergedLines wrote %q, want the pre-change MergeChunks bytes %q", buf.String(), tc.want)
+				t.Errorf("WriteMergedLines wrote %q, want the pre-change mergeChunks bytes %q", buf.String(), tc.want)
 			}
 			if n != int64(buf.Len()) {
 				t.Errorf("WriteMergedLines returned n = %d, but wrote %d bytes", n, buf.Len())
@@ -542,7 +542,7 @@ func TestWriteMergedLines_PropagatesWriteError(t *testing.T) {
 func TestWriteMergedLines_RejectsMaxMergeLinesBeforeWriting(t *testing.T) {
 	chunks := []ChunkInfo{
 		{Key: "chunk_00000001_00000010.jsonl", FirstLine: 1, LastLine: 10, Data: []byte("a\n")},
-		{Key: "chunk_99999990_99999999.jsonl", FirstLine: MaxMergeLines + 1, LastLine: MaxMergeLines + 10, Data: []byte("b\n")},
+		{Key: "chunk_99999990_99999999.jsonl", FirstLine: maxMergeLines + 1, LastLine: maxMergeLines + 10, Data: []byte("b\n")},
 	}
 	if err := ValidateMerge(chunks); err == nil || !strings.Contains(err.Error(), "exceeds safety limit") {
 		t.Errorf("ValidateMerge error = %v, want a safety-limit error", err)
@@ -556,9 +556,9 @@ func TestWriteMergedLines_RejectsMaxMergeLinesBeforeWriting(t *testing.T) {
 		t.Errorf("WriteMergedLines wrote %d bytes before rejecting the merge, want none", buf.Len())
 	}
 
-	atLimit := []ChunkInfo{{Key: "chunk_00000001_00000001.jsonl", FirstLine: 1, LastLine: MaxMergeLines}}
+	atLimit := []ChunkInfo{{Key: "chunk_00000001_00000001.jsonl", FirstLine: 1, LastLine: maxMergeLines}}
 	if err := ValidateMerge(atLimit); err != nil {
-		t.Errorf("ValidateMerge at exactly MaxMergeLines = %v, want nil", err)
+		t.Errorf("ValidateMerge at exactly maxMergeLines = %v, want nil", err)
 	}
 	if err := ValidateMerge(nil); err != nil {
 		t.Errorf("ValidateMerge(nil) = %v, want nil", err)

@@ -2,8 +2,6 @@ package cursor
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 )
 
@@ -32,20 +30,4 @@ func (s *Store) UpsertModel(ctx context.Context, sessionID, model string) error 
 		return fmt.Errorf("upsert cursor session meta: %w", err)
 	}
 	return nil
-}
-
-// GetModel returns the stored model for a Cursor session. The bool reports
-// whether a row exists; (", false, nil) means no model has been persisted yet
-// and the caller should leave models_used empty (never invent a model).
-func (s *Store) GetModel(ctx context.Context, sessionID string) (string, bool, error) {
-	var model string
-	row := s.conn().QueryRowContext(ctx,
-		`SELECT model FROM cursor_session_meta WHERE session_id = $1`, sessionID)
-	if err := row.Scan(&model); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("get cursor session meta: %w", err)
-	}
-	return model, true, nil
 }

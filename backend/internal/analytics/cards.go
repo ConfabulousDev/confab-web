@@ -63,8 +63,8 @@ const (
 // =============================================================================
 
 // fastModelKeySuffix marks a fast-mode model entry in the tokens_v2 tree. Fast
-// turns are split into a synthetic "<family> · fast" model key (billed at the 6×
-// fast rate) alongside the base family key, so the per-model breakdown and the
+// turns are split into a synthetic "<family> · fast" model key (billed at the 2×
+// fast rate, fastModeMultiplier) alongside the base family key, so the per-model breakdown and the
 // model filter surface fast usage as its own line without a schema change.
 const fastModelKeySuffix = " · fast"
 
@@ -315,10 +315,6 @@ type TokensCardData struct {
 	CacheCreation int64  `json:"cache_creation"`
 	CacheRead     int64  `json:"cache_read"`
 	EstimatedUSD  string `json:"estimated_usd"` // Decimal as string for precision
-
-	// Fast mode breakdown (omitted when no fast mode usage)
-	FastTurns   *int   `json:"fast_turns,omitempty"`
-	FastCostUSD string `json:"fast_cost_usd,omitempty"`
 }
 
 // SessionCardData is the API response format for the session card (includes compaction and message breakdown).
@@ -417,21 +413,22 @@ type SmartRecapQuotaInfo struct {
 // Validation helpers
 // =============================================================================
 
-// CardValidator is the interface that all regular card records implement.
+// cardValidator is the interface that all regular card records implement.
 // Each card must check both its version constant and line count watermark.
-type CardValidator interface {
+type cardValidator interface {
 	IsValid(currentLineCount int64) bool
 }
 
-// Compile-time checks that all card types implement CardValidator.
+// Compile-time checks that all card types implement cardValidator.
 var (
-	_ CardValidator = (*TokensV2CardRecord)(nil)
-	_ CardValidator = (*SessionCardRecord)(nil)
-	_ CardValidator = (*ToolsCardRecord)(nil)
-	_ CardValidator = (*CodeActivityCardRecord)(nil)
-	_ CardValidator = (*ConversationCardRecord)(nil)
-	_ CardValidator = (*AgentsAndSkillsCardRecord)(nil)
-	_ CardValidator = (*RedactionsCardRecord)(nil)
+	_ cardValidator = (*TokensV2CardRecord)(nil)
+	_ cardValidator = (*SessionCardRecord)(nil)
+	_ cardValidator = (*ToolsCardRecord)(nil)
+	_ cardValidator = (*CodeActivityCardRecord)(nil)
+	_ cardValidator = (*ConversationCardRecord)(nil)
+	_ cardValidator = (*AgentsAndSkillsCardRecord)(nil)
+	_ cardValidator = (*RedactionsCardRecord)(nil)
+	_ cardValidator = (*WorkflowsCardRecord)(nil)
 )
 
 // IsValid checks if a tokens_v2 card record is valid for the current line count.

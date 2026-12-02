@@ -79,9 +79,9 @@ func TestIsSuperAdmin(t *testing.T) {
 			os.Setenv("SUPER_ADMIN_EMAILS", tt.envValue)
 			defer os.Setenv("SUPER_ADMIN_EMAILS", oldValue)
 
-			got := admin.IsSuperAdmin(tt.email)
+			got := admin.IsSuperAdminForTest(tt.email)
 			if got != tt.wantResult {
-				t.Errorf("IsSuperAdmin(%q) = %v, want %v", tt.email, got, tt.wantResult)
+				t.Errorf("isSuperAdmin(%q) = %v, want %v", tt.email, got, tt.wantResult)
 			}
 		})
 	}

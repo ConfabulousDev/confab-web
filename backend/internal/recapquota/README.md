@@ -7,7 +7,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 | File | Role |
 |------|------|
 | `recapquota.go` | Quota CRUD operations, per-user stats, and aggregate totals -- all via direct SQL |
-| `recapquota_test.go` | Integration tests for month rollover, increment, and `ForMonth` variants |
+| `recapquota_test.go` | Integration tests for month rollover, increment, the `ForMonth` variants, `ListUserStats`, and `GetTotals` |
 
 ## Key Types
 
@@ -26,12 +26,12 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 
 ### Test variants
 
-- **`GetOrCreateForMonth`**, **`IncrementForMonth`**, **`GetCountForMonth`** -- Same as above but accept an explicit month string, enabling deterministic tests.
+- **`GetOrCreateForMonth`**, **`IncrementForMonth`** -- Same as above but accept an explicit month string, enabling deterministic tests. (`GetCount` delegates to the unexported `getCountForMonth`.)
 
 ### Admin statistics
 
 - **`ListUserStats(ctx, conn) ([]UserStats, error)`** -- Joins users, `session_card_smart_recap`, and `smart_recap_quota` to produce per-user recap statistics. Only includes users with activity.
-- **`GetTotals(ctx, conn) (*Totals, error)`** -- Three separate queries for aggregate counts: non-empty sessions (sessions in `sync_files` with transcript/agent files having `SUM(last_synced_line) > 0`), sessions with recap cache, and monthly quota totals (total computations and user count).
+- **`GetTotals(ctx, conn) (*Totals, error)`** -- One statement with three CTEs for aggregate counts: non-empty sessions (sessions in `sync_files` with transcript/agent files having `SUM(last_synced_line) > 0`), sessions with recap cache, and current-month quota totals (total computations and user count).
 
 ## How to Extend
 
@@ -52,7 +52,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 - **Atomic month rollover.** `GetOrCreate` and `Increment` use `INSERT ... ON CONFLICT DO UPDATE` with a `CASE` expression that resets the count when the stored `quota_month` does not match the target month. This is a single atomic SQL statement -- no read-then-write race.
 - **One row per user.** The `smart_recap_quota` table has a unique constraint on `user_id`. The upsert ensures exactly one row per user at all times.
 - **UTC month boundaries.** `CurrentMonth()` uses `time.Now().UTC()`, and the SQL queries use `NOW() AT TIME ZONE 'UTC'`. All month comparisons are in UTC.
-- **Uses raw `*sql.DB`, not the `db.DB` wrapper.** Functions accept `*sql.DB` (via `conn()` on the DB wrapper) rather than the internal `db.DB` struct, keeping this package decoupled from the DB layer.
+- **Uses raw `*sql.DB`, not the `db.DB` wrapper.** Functions accept `*sql.DB` (callers pass `Conn()` from the DB wrapper) rather than the internal `db.DB` struct, keeping this package decoupled from the DB layer.
 
 ## Design Decisions
 
@@ -60,7 +60,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 
 **`ForMonth` variants for testing.** Rather than injecting a clock, the time-sensitive functions have `ForMonth` counterparts that accept an explicit month string. This keeps the production API clean while enabling deterministic tests.
 
-**Three separate queries in `GetTotals`.** Each aggregate comes from a different table with different join logic. Combining them into one query would be complex and harder to maintain. The three queries are fast (counting indexed rows) and run within a single request context.
+**Three CTEs in one `GetTotals` statement.** Each aggregate comes from a different table with different logic, so each gets its own CTE; the outer `SELECT` combines them into one row, costing a single round trip.
 
 ## Testing
 
@@ -68,7 +68,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 go test ./internal/recapquota/...
 ```
 
-Integration tests use `testutil.SetupTestEnvironment(t)` with a real Postgres container. Tests cover month rollover, increment idempotency, and the `ForMonth` variants.
+Integration tests use `testutil.SetupTestEnvironment(t)` with a real Postgres container. Tests cover month rollover, increment from no row / same month / stale month, the `ForMonth` variants, per-user stats (including stale-month exclusion), and totals (populated and empty).
 
 ## Dependencies
 

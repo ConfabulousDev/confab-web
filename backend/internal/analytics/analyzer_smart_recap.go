@@ -76,9 +76,9 @@ type SmartRecapResult struct {
 	GenerationTimeMs int
 }
 
-// SmartRecapAnalyzer generates AI-powered session recaps using the configured
+// smartRecapAnalyzer generates AI-powered session recaps using the configured
 // LLM vendor (see recapLLM). Parsing and message-id resolution are vendor-agnostic.
-type SmartRecapAnalyzer struct {
+type smartRecapAnalyzer struct {
 	llm                recapLLM
 	model              string
 	maxOutputTokens    int
@@ -86,15 +86,15 @@ type SmartRecapAnalyzer struct {
 	systemPrompt       string
 }
 
-// SmartRecapAnalyzerConfig holds tunable parameters for the analyzer.
-type SmartRecapAnalyzerConfig struct {
+// smartRecapAnalyzerConfig holds tunable parameters for the analyzer.
+type smartRecapAnalyzerConfig struct {
 	MaxOutputTokens     int    // 0 means use DefaultMaxOutputTokens
 	MaxTranscriptTokens int    // 0 means use DefaultMaxTranscriptTokens
 	SystemPrompt        string // Fully assembled system prompt. If empty, uses the default.
 }
 
-// NewSmartRecapAnalyzer creates a new analyzer that generates through llm.
-func NewSmartRecapAnalyzer(llm recapLLM, model string, cfg SmartRecapAnalyzerConfig) *SmartRecapAnalyzer {
+// newSmartRecapAnalyzer creates a new analyzer that generates through llm.
+func newSmartRecapAnalyzer(llm recapLLM, model string, cfg smartRecapAnalyzerConfig) *smartRecapAnalyzer {
 	maxOutput := cfg.MaxOutputTokens
 	if maxOutput <= 0 {
 		maxOutput = DefaultMaxOutputTokens
@@ -105,9 +105,9 @@ func NewSmartRecapAnalyzer(llm recapLLM, model string, cfg SmartRecapAnalyzerCon
 	}
 	systemPrompt := cfg.SystemPrompt
 	if systemPrompt == "" {
-		systemPrompt = BuildSmartRecapSystemPrompt(nil)
+		systemPrompt = buildSmartRecapSystemPrompt(nil)
 	}
-	return &SmartRecapAnalyzer{
+	return &smartRecapAnalyzer{
 		llm:                llm,
 		model:              model,
 		maxOutputTokens:    maxOutput,
@@ -119,19 +119,15 @@ func NewSmartRecapAnalyzer(llm recapLLM, model string, cfg SmartRecapAnalyzerCon
 // Analyze generates a smart recap for the given transcript and analytics stats.
 // cardStats contains the computed analytics cards (tokens, session, conversation, etc.)
 // which are included in the prompt for additional context.
-func (a *SmartRecapAnalyzer) Analyze(ctx context.Context, input GenerateInput, cardStats map[string]any) (*SmartRecapResult, error) {
-	// Use pre-built transcript if provided (streaming path), otherwise build from FileCollection
+func (a *smartRecapAnalyzer) Analyze(ctx context.Context, input GenerateInput, cardStats map[string]any) (*SmartRecapResult, error) {
 	transcript := input.Transcript
 	idMap := input.IDMap
-	if transcript == "" && input.FileCollection != nil {
-		transcript, idMap = PrepareTranscript(input.FileCollection)
-	}
 	if transcript == "" {
 		return nil, errors.New("no content to analyze")
 	}
 
 	// Prepare the stats section
-	statsSection := PrepareStats(cardStats)
+	statsSection := prepareStats(cardStats)
 
 	// Combine transcript and stats
 	userContent := transcript
@@ -186,8 +182,8 @@ func (a *SmartRecapAnalyzer) Analyze(ctx context.Context, input GenerateInput, c
 }
 
 // FormatConfig controls truncation limits for transcript XML formatting.
-// Shared by both providers' transcript-prep paths
-// (analyzer_smart_recap_claude.go and analyzer_smart_recap_codex.go).
+// Shared by every provider's transcript-prep path (analyzer_smart_recap_*.go)
+// and by the external transcript export (api/external.go, unlimited).
 // A limit of 0 means unlimited (no truncation).
 type FormatConfig struct {
 	MaxUserChars      int // Max chars for user messages (default: 2000)
@@ -196,8 +192,8 @@ type FormatConfig struct {
 	MaxSkillChars     int // Max chars for skill expansion content (default: 1500)
 }
 
-// DefaultFormatConfig returns the default truncation limits used by smart recap.
-func DefaultFormatConfig() FormatConfig {
+// defaultFormatConfig returns the default truncation limits used by smart recap.
+func defaultFormatConfig() FormatConfig {
 	return FormatConfig{
 		MaxUserChars:      2000,
 		MaxAssistantChars: 3000,
@@ -219,11 +215,11 @@ func (c FormatConfig) truncate(s string, limit int) string {
 	return s
 }
 
-// PrepareStats formats the computed analytics cards as XML for the LLM.
+// prepareStats formats the computed analytics cards as XML for the LLM.
 // This provides additional context about session metrics for pattern detection.
-// Provider-agnostic: works on the canonical *CardData types produced by both
-// Claude and Codex compute paths.
-func PrepareStats(cardStats map[string]any) string {
+// Provider-agnostic: works on the canonical *CardData values every provider's
+// compute path produces (as placed in AnalyticsResponse.Cards by ToResponse).
+func prepareStats(cardStats map[string]any) string {
 	if len(cardStats) == 0 {
 		return ""
 	}
@@ -480,12 +476,12 @@ Example output:
   "default_context_suggestions": [{"text": "Document preferred testing patterns in the project's agent config file"}]
 }`
 
-// BuildSmartRecapSystemPrompt assembles the full system prompt from fixed sections
+// buildSmartRecapSystemPrompt assembles the full system prompt from fixed sections
 // and the provided instructions. Three cases:
 //   - instructions is nil  → use smartRecapDefaultInstructions (no customization)
 //   - instructions is ""   → omit instructions section entirely (admin explicitly emptied it)
 //   - instructions is "X"  → use "X" as the instructions section
-func BuildSmartRecapSystemPrompt(instructions *string) string {
+func buildSmartRecapSystemPrompt(instructions *string) string {
 	parts := []string{smartRecapInputFormat, smartRecapOutputSchema}
 	if instructions == nil {
 		parts = append(parts, smartRecapDefaultInstructions)

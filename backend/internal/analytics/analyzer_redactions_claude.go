@@ -69,8 +69,13 @@ func countRedactionsInValue(v any, counts *map[string]int) {
 	}
 }
 
-// countRedactionsInString adds the [REDACTED:TYPE] markers in s to counts.
-func countRedactionsInString(s string, counts *map[string]int) {
+// countRedactionsInString adds the [REDACTED:TYPE] markers in s to counts and
+// returns how many it added. The literal placeholder [REDACTED:TYPE] is
+// skipped. counts is allocated on the first marker found. This is the single
+// definition of the marker-counting rule; the Codex and OpenCode redaction
+// cards call it too.
+func countRedactionsInString(s string, counts *map[string]int) int {
+	added := 0
 	for _, match := range redactionPattern.FindAllStringSubmatch(s, -1) {
 		redactionType := match[1]
 		if redactionType == "TYPE" {
@@ -80,5 +85,7 @@ func countRedactionsInString(s string, counts *map[string]int) {
 			*counts = make(map[string]int)
 		}
 		(*counts)[redactionType]++
+		added++
 	}
+	return added
 }

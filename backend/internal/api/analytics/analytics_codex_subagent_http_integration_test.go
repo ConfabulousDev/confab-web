@@ -3,7 +3,6 @@ package analytics_test
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
@@ -15,10 +14,6 @@ import (
 // must aggregate into the parent session's analytics. End-to-end through the
 // HTTP analytics endpoint so the registry-driven dispatch + codexProvider
 // subagent discovery + per-analyzer aggregation are all exercised in one pass.
-//
-// Phase 3b stub: codexProvider.Parse only loads the main transcript file, so
-// the response reflects main-only data. Once Phase 4 wires the subagent
-// discovery + aggregation, the response sums both files.
 
 const codexMainSubagentMain = `{"timestamp":"2026-05-16T10:00:00Z","type":"session_meta","payload":{"id":"sess","model":"gpt-5","model_provider":"openai"}}
 {"timestamp":"2026-05-16T10:00:01Z","type":"event_msg","payload":{"type":"task_started","task_id":"t-main","started_at":"2026-05-16T10:00:01Z","model":"gpt-5"}}
@@ -45,8 +40,6 @@ func TestGetSessionAnalytics_CodexSubagent_HTTP_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping HTTP integration test in short mode")
 	}
-
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -81,8 +74,7 @@ func TestGetSessionAnalytics_CodexSubagent_HTTP_Integration(t *testing.T) {
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
 
-		// Tokens: main 2000 input + sub 500 input = 2500 (after Phase 4).
-		// Today: only main reaches the analyzer → 2000.
+		// Tokens: main 2000 input + sub 500 input = 2500.
 		if result.Tokens.Input != 2500 {
 			t.Errorf("Tokens.Input = %d, want 2500 (main 2000 + subagent 500)", result.Tokens.Input)
 		}

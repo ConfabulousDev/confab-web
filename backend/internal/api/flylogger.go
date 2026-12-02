@@ -12,9 +12,9 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-// CLIUserAgent represents parsed CLI user agent information.
+// cliUserAgent represents parsed CLI user agent information.
 // User agent format: confab/1.2.3 (darwin; arm64)
-type CLIUserAgent struct {
+type cliUserAgent struct {
 	Version string // e.g., "1.2.3"
 	OS      string // e.g., "darwin", "linux", "windows"
 	Arch    string // e.g., "arm64", "amd64"
@@ -23,14 +23,14 @@ type CLIUserAgent struct {
 // cliUserAgentRegex matches the CLI user agent format: confab/1.2.3 (darwin; arm64)
 var cliUserAgentRegex = regexp.MustCompile(`^confab/([^\s]+)\s*\(([^;]+);\s*([^)]+)\)`)
 
-// ParseCLIUserAgent extracts CLI version, OS, and architecture from the user agent string.
+// parseCLIUserAgent extracts CLI version, OS, and architecture from the user agent string.
 // Returns nil if the user agent doesn't match the expected CLI format.
-func ParseCLIUserAgent(ua string) *CLIUserAgent {
+func parseCLIUserAgent(ua string) *cliUserAgent {
 	matches := cliUserAgentRegex.FindStringSubmatch(ua)
 	if matches == nil {
 		return nil
 	}
-	return &CLIUserAgent{
+	return &cliUserAgent{
 		Version: matches[1],
 		OS:      matches[2],
 		Arch:    matches[3],
@@ -40,7 +40,7 @@ func ParseCLIUserAgent(ua string) *CLIUserAgent {
 // Maximum length for error messages in logs
 const maxErrorMessageLength = 200
 
-// FlyLogger is a middleware that logs HTTP requests as structured JSON.
+// flyLogger is a middleware that logs HTTP requests as structured JSON.
 // Requires clientip.NewMiddleware to run first to populate client IP in context.
 //
 // Log fields:
@@ -52,7 +52,7 @@ const maxErrorMessageLength = 200
 //   - region, x_proto: Fly.io headers (when present)
 //   - error: error message for 4xx responses (truncated, sanitized)
 //   - user_agent: User-Agent header (truncated to 100 chars, sanitized)
-func FlyLogger(next http.Handler) http.Handler {
+func flyLogger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Skip logging for health checks to reduce noise
 		if r.URL.Path == "/health" {
@@ -126,7 +126,7 @@ func FlyLogger(next http.Handler) http.Handler {
 			attrs = append(attrs, "user_agent", sanitized)
 
 			// Also log structured CLI fields when user agent matches CLI format
-			if cli := ParseCLIUserAgent(ua); cli != nil {
+			if cli := parseCLIUserAgent(ua); cli != nil {
 				attrs = append(attrs, "cli_version", cli.Version)
 				attrs = append(attrs, "cli_os", cli.OS)
 				attrs = append(attrs, "cli_arch", cli.Arch)
@@ -181,12 +181,6 @@ func extractErrorMessage(body []byte) string {
 	return msg
 }
 
-// LogUserIDSetter is implemented by response writers that can capture the user ID for logging.
-// Auth middleware should check for this interface and call SetLogUserID when a user is authenticated.
-type LogUserIDSetter interface {
-	SetLogUserID(id int64)
-}
-
 // loggingResponseWriter wraps http.ResponseWriter to capture status code, bytes written,
 // and response body for 4xx errors
 type loggingResponseWriter struct {
@@ -198,7 +192,9 @@ type loggingResponseWriter struct {
 	userIDSet    bool   // Whether userID was set
 }
 
-// SetLogUserID implements LogUserIDSetter
+// SetLogUserID records the authenticated user ID for the access log. The auth
+// middleware finds it structurally (an interface{ SetLogUserID(int64) } check
+// while unwrapping the ResponseWriter chain), so there is no named interface.
 func (lrw *loggingResponseWriter) SetLogUserID(id int64) {
 	lrw.userID = id
 	lrw.userIDSet = true

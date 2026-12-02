@@ -50,6 +50,82 @@ func adminClient(t *testing.T, env *testutil.TestEnvironment, ts *testutil.TestS
 	return testutil.NewTestClient(t, ts).WithSession(token)
 }
 
+// TestAdminAPI_RejectsBadInput covers the input-validation branches of the user
+// and system-share handlers that the happy-path tests don't reach.
+func TestAdminAPI_RejectsBadInput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	os.Setenv("LOG_FORMAT", "json")
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
+	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+	ts := setupTestServer(t, env)
+	client := adminClient(t, env, ts, adminUser.ID)
+
+	t.Run("non-numeric user id → 400 on every /users/{id} endpoint", func(t *testing.T) {
+		for _, tc := range []struct{ method, path string }{
+			{http.MethodPost, "/api/v1/admin/users/abc/deactivate"},
+			{http.MethodPost, "/api/v1/admin/users/abc/activate"},
+			{http.MethodPost, "/api/v1/admin/users/abc/grant-admin"},
+			{http.MethodPost, "/api/v1/admin/users/abc/revoke-admin"},
+			{http.MethodDelete, "/api/v1/admin/users/abc?confirm=x"},
+		} {
+			var body any // DELETE carries no body
+			if tc.method == http.MethodPost {
+				body = map[string]string{} // POSTs need a JSON Content-Type
+			}
+			resp, err := client.Request(tc.method, tc.path, body)
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s %s: expected 400, got %d", tc.method, tc.path, resp.StatusCode)
+			}
+		}
+	})
+
+	t.Run("grant-admin on unknown user → 404", func(t *testing.T) {
+		resp, err := client.Post("/api/v1/admin/users/999999999/grant-admin", map[string]string{})
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		testutil.RequireStatus(t, resp, http.StatusNotFound)
+		resp.Body.Close()
+	})
+
+	t.Run("malformed JSON body → 400 on every decoding endpoint", func(t *testing.T) {
+		for _, tc := range []struct{ method, path string }{
+			{http.MethodPost, "/api/v1/admin/users"},
+			{http.MethodPost, "/api/v1/admin/system-shares"},
+			{http.MethodPut, "/api/v1/admin/settings/smart-recap-prompt"},
+			{http.MethodPost, "/api/v1/admin/cards/invalidate"},
+			{http.MethodPost, "/api/v1/admin/precompute-failures/release"},
+		} {
+			resp, err := client.Request(tc.method, tc.path, "{")
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s %s: expected 400, got %d", tc.method, tc.path, resp.StatusCode)
+			}
+		}
+	})
+
+	t.Run("system share without session_id → 400", func(t *testing.T) {
+		resp, err := client.Post("/api/v1/admin/system-shares", map[string]string{})
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		testutil.RequireStatus(t, resp, http.StatusBadRequest)
+		resp.Body.Close()
+	})
+}
+
 // ===================================================================
 // GET /api/v1/me — is_admin field
 // ===================================================================

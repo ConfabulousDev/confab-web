@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 
@@ -13,42 +12,34 @@ import (
 
 type codexProvider struct{}
 
-// codexRollout mirrors claudeRollout: main rollout parsed eagerly during
-// Parse, subagent file infos held until the first traversal, then cached on
-// cachedAgents so subsequent methods reuse the parsed result instead of
-// re-downloading. Single-goroutine per the Rollout contract.
+// codexRollout holds the main rollout (parsed eagerly during Parse) and the
+// subagent file names, which are downloaded on the first traversal and cached
+// on cachedAgents so subsequent methods reuse the parsed result instead of
+// re-downloading (unlike claudeRollout, which streams agents on every
+// traversal). Single-goroutine per the Rollout contract.
 type codexRollout struct {
-	main          *codex.ParsedRollout
-	agentFileInfo []codexAgentFileInfo
-	downloader    codexAgentDownloader
-	cachedAgents  []*codex.ParsedRollout
+	main           *codex.ParsedRollout
+	agentFileNames []string
+	downloader     AgentDownloader
+	cachedAgents   []*codex.ParsedRollout
 }
-
-type codexAgentFileInfo struct {
-	FileName string
-}
-
-type codexAgentDownloader func(ctx context.Context, fileName string) ([]byte, error)
 
 func init() {
 	RegisterProvider(&codexProvider{}, models.ProviderCodex)
 }
 
 func (p *codexProvider) Parse(ctx context.Context, input ParseInput) (Rollout, error) {
-	main, agentFileInfo, err := loadCodexMainAndListAgents(ctx, input)
+	main, agentFileNames, err := loadCodexMainAndListAgents(ctx, input)
 	if err != nil {
 		return nil, err
 	}
 	if main == nil {
 		return nil, nil
 	}
-	downloader := func(ctx context.Context, fileName string) ([]byte, error) {
-		return input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, fileName)
-	}
 	return &codexRollout{
-		main:          main,
-		agentFileInfo: agentFileInfo,
-		downloader:    downloader,
+		main:           main,
+		agentFileNames: agentFileNames,
+		downloader:     input.download,
 	}, nil
 }
 
@@ -77,18 +68,18 @@ func (p *codexProvider) DisplayName() string   { return "Codex" }
 // replay the cached slice without further S3 traffic.
 func (r *codexRollout) materialize(ctx context.Context) []*codex.ParsedRollout {
 	if r.cachedAgents == nil {
-		limit := len(r.agentFileInfo)
+		limit := len(r.agentFileNames)
 		if limit > storage.MaxAgentFiles {
 			slog.WarnContext(ctx, "codex subagent file count exceeds cap; dropping overflow",
 				"cap", storage.MaxAgentFiles, "count", limit)
 			limit = storage.MaxAgentFiles
 		}
 		r.cachedAgents = make([]*codex.ParsedRollout, 0, limit)
-		for _, info := range r.agentFileInfo[:limit] {
-			parsed, err := r.loadSubagent(ctx, info.FileName)
+		for _, fileName := range r.agentFileNames[:limit] {
+			parsed, err := r.loadSubagent(ctx, fileName)
 			if err != nil {
 				r.main.ValidationErrors = append(r.main.ValidationErrors, codex.ValidationError{
-					Reason: fmt.Sprintf("subagent %q: %v", info.FileName, err),
+					Reason: fmt.Sprintf("subagent %q: %v", fileName, err),
 				})
 				continue
 			}
@@ -121,44 +112,11 @@ func (r *codexRollout) loadSubagent(ctx context.Context, fileName string) (*code
 	return parsed, nil
 }
 
-// listCodexSyncFiles resolves a Codex session's main transcript file name (the
-// first 'transcript' sync_files row) and its subagent rollout files. mainFileName
-// is "" when the session has no transcript row yet. Shared by the card parse path
-// and the session title recompute.
-func listCodexSyncFiles(ctx context.Context, conn *sql.DB, sessionID string) (mainFileName string, agents []codexAgentFileInfo, err error) {
-	rows, err := conn.QueryContext(ctx, `
-		SELECT file_name, file_type
-		FROM sync_files
-		WHERE session_id = $1 AND file_type IN ('transcript', 'agent')
-		ORDER BY id ASC
-	`, sessionID)
-	if err != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var fileName, fileType string
-		if err := rows.Scan(&fileName, &fileType); err != nil {
-			return "", nil, err
-		}
-		switch fileType {
-		case "transcript":
-			if mainFileName == "" {
-				mainFileName = fileName
-			}
-		case "agent":
-			agents = append(agents, codexAgentFileInfo{FileName: fileName})
-		}
-	}
-	return mainFileName, agents, rows.Err()
-}
-
 // loadCodexMainAndListAgents downloads + parses the main transcript and
 // lists subagent rollout file names. Returns (nil, nil, nil) when the session
 // has no transcript row yet.
-func loadCodexMainAndListAgents(ctx context.Context, input ParseInput) (*codex.ParsedRollout, []codexAgentFileInfo, error) {
-	mainFileName, agentFileInfo, err := listCodexSyncFiles(ctx, input.DB, input.SessionID)
+func loadCodexMainAndListAgents(ctx context.Context, input ParseInput) (*codex.ParsedRollout, []string, error) {
+	mainFileName, agentFileNames, err := listMainAndAgentSyncFiles(ctx, input.DB, input.SessionID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -166,7 +124,7 @@ func loadCodexMainAndListAgents(ctx context.Context, input ParseInput) (*codex.P
 		return nil, nil, nil
 	}
 
-	raw, err := input.Store.DownloadAndMergeChunks(ctx, input.UserID, input.Provider, input.ExternalID, mainFileName)
+	raw, err := input.download(ctx, mainFileName)
 	if err != nil || raw == nil {
 		return nil, nil, err
 	}
@@ -180,5 +138,5 @@ func loadCodexMainAndListAgents(ctx context.Context, input ParseInput) (*codex.P
 			"validation_errors", len(main.ValidationErrors),
 		)
 	}
-	return main, agentFileInfo, nil
+	return main, agentFileNames, nil
 }

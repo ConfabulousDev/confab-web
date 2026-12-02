@@ -104,7 +104,6 @@ func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, 
 		ByProvider:   map[string]TokensV2Provider{},
 	}
 	result.EstimatedCostUSD = decimal.Zero
-	result.FastCostUSD = decimal.Zero
 
 	if len(rollouts) == 0 || len(rollouts[0]) == 0 {
 		return result
@@ -269,9 +268,10 @@ func recordCursorLanguage(out *ComputeResult, path string) {
 	}
 }
 
-// computeCursorAgents counts Task invocations on the main thread and buckets
-// them by the subagent_type field of the Task input (decision #3). v1 counts
-// Task invocations, not subagent-file presence.
+// computeCursorAgents counts Task invocations in one rollout (main or
+// subagent; the caller merges across all of them) and buckets them by the
+// subagent_type field of the Task input (decision #3). v1 counts Task
+// invocations, not subagent-file presence.
 func computeCursorAgents(out *ComputeResult, messages []*CursorMessage) {
 	for _, msg := range messages {
 		if msg.Role != "assistant" {

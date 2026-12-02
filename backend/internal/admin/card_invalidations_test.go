@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,6 +147,23 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 				EndDate:   "2026-04-01T00:00:00Z",
 				CardTypes: []string{"session_card_tokens"},
 				Reason:    "r",
+			},
+		},
+		{
+			name: "end_date without timezone",
+			body: admin.InvalidateCardsRequest{
+				StartDate: "2026-04-01T00:00:00Z",
+				EndDate:   "2026-04-10T00:00:00",
+				CardTypes: []string{"session_card_tokens"},
+				Reason:    "r",
+			},
+		},
+		{
+			name: "reason over 500 chars",
+			body: admin.InvalidateCardsRequest{
+				StartDate: "2026-04-01T00:00:00Z",
+				CardTypes: []string{"session_card_tokens"},
+				Reason:    strings.Repeat("r", 501),
 			},
 		},
 		{
@@ -567,6 +585,29 @@ func TestListCardInvalidations_FilterByCorrelationID(t *testing.T) {
 // TestInvalidateCards_SessionTitleWithProviderFilter covers the nbrd extension:
 // session_title is an accepted target, the providers filter scopes both card and
 // title candidates, and execute marks only title candidates for the worker.
+func TestListCardInvalidations_InvalidCorrelationID(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	os.Setenv("LOG_FORMAT", "json")
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
+	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+	ts := setupTestServer(t, env)
+	client := adminClient(t, env, ts, adminUser.ID)
+
+	resp, err := client.Get("/api/v1/admin/cards/invalidations?correlation_id=not-a-uuid")
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", resp.StatusCode)
+	}
+}
+
 func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
