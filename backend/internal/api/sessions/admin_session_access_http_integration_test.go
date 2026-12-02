@@ -15,9 +15,9 @@ import (
 // xtrf: admins can view and list any session (read-only, redacted)
 //
 // Covers both admin sources: an env SUPER_ADMIN_EMAILS user and a
-// users.is_admin user. Every read endpoint routes through the canonical
-// access check, so one admin path unlocks detail, sync/file, analytics and
-// github-links; writes keep their own owner checks.
+// users.is_admin user. Every session read endpoint (detail, sync/file,
+// analytics and github-links) goes through checkCanonicalAccess, so one admin
+// path unlocks all of them; writes keep their own owner checks.
 // =============================================================================
 
 const envAdminEmail = "envadmin@example.com"

@@ -10,9 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
-	dbaccess "github.com/ConfabulousDev/confab-web/internal/db/access"
 	dbgithub "github.com/ConfabulousDev/confab-web/internal/db/github"
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
@@ -175,7 +173,6 @@ func HandleCreateGitHubLink(database *db.DB) http.HandlerFunc {
 
 // HandleListGitHubLinks lists all GitHub links for a session
 func HandleListGitHubLinks(database *db.DB) http.HandlerFunc {
-	accessStore := &dbaccess.Store{DB: database}
 	githubStore := &dbgithub.Store{DB: database}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -192,27 +189,9 @@ func HandleListGitHubLinks(database *db.DB) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 		defer cancel()
 
-		// Check if user has access to the session
-		// For GitHub links, we allow viewing if user has any access (owner, shared, public)
-		viewerUserID, _ := auth.GetUserID(r.Context())
-		var viewerPtr *int64
-		if viewerUserID != 0 {
-			viewerPtr = &viewerUserID
-		}
-
-		accessInfo, err := accessStore.GetSessionAccessType(ctx, sessionID, viewerPtr, viewerAdminCheck(database, viewerPtr))
-		if err != nil {
-			if errors.Is(err, db.ErrSessionNotFound) {
-				respondError(w, http.StatusNotFound, "Session not found")
-				return
-			}
-			log.Error("Failed to check session access", "error", err, "session_id", sessionID)
-			respondError(w, http.StatusInternalServerError, "Failed to check access")
-			return
-		}
-
-		if accessInfo.AccessType == db.SessionAccessNone {
-			respondError(w, http.StatusNotFound, "Session not found")
+		// Same canonical access check as every other session read (owner,
+		// shared, public, admin; an inactive owner blocks non-admins).
+		if requireCanonicalRead(ctx, w, database, sessionID) == nil {
 			return
 		}
 

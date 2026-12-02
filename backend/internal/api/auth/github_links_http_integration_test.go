@@ -375,21 +375,7 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 			t.Fatalf("failed to create share: %v", err)
 		}
 
-		// Create a link
-		githubStore := &dbgithub.Store{DB: env.DB}
-		link := &models.GitHubLink{
-			SessionID: sessionID,
-			LinkType:  models.GitHubLinkTypePullRequest,
-			URL:       "https://github.com/owner/repo/pull/1",
-			Owner:     "owner",
-			Repo:      "repo",
-			Ref:       "1",
-			Source:    models.GitHubLinkSourceManual,
-		}
-		_, err = githubStore.CreateGitHubLink(env.Ctx, link, true)
-		if err != nil {
-			t.Fatalf("failed to create link: %v", err)
-		}
+		createListTestLink(t, env, sessionID)
 
 		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(viewerToken)
@@ -461,6 +447,131 @@ func TestListGitHubLinks_HTTP_Integration(t *testing.T) {
 
 		testutil.RequireStatus(t, resp, http.StatusNotFound)
 	})
+
+	// k2ph: the listing goes through the canonical access check, so it answers
+	// exactly like the session's other reads (detail, analytics, sync).
+
+	for _, share := range []struct {
+		name     string
+		isPublic bool
+	}{{"public share", true}, {"recipient share", false}} {
+		t.Run("returns 403 when session owner is deactivated ("+share.name+")", func(t *testing.T) {
+			env.CleanDB(t)
+
+			owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+			viewer := testutil.CreateTestUser(t, env, "viewer@example.com", "Viewer")
+			viewerToken := testutil.CreateTestWebSessionWithToken(t, env, viewer.ID)
+			sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session-inactive-owner")
+			var recipients []string
+			if !share.isPublic {
+				recipients = []string{viewer.Email}
+			}
+			if _, err := (&dbaccess.Store{DB: env.DB}).CreateShare(env.Ctx, sessionID, owner.ID, share.isPublic, nil, recipients); err != nil {
+				t.Fatalf("failed to create share: %v", err)
+			}
+			createListTestLink(t, env, sessionID)
+			deactivateUser(t, env, owner.ID)
+
+			ts := setupTestServerWithEnv(t, env)
+			resp, err := testutil.NewTestClient(t, ts).WithSession(viewerToken).Get("/api/v1/sessions/" + sessionID + "/github-links")
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			testutil.RequireStatus(t, resp, http.StatusForbidden)
+		})
+	}
+
+	t.Run("admin can still list links when owner is deactivated", func(t *testing.T) {
+		env.CleanDB(t)
+
+		owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
+		if _, err := env.DB.Exec(env.Ctx, `UPDATE users SET is_admin = true WHERE id = $1`, adminUser.ID); err != nil {
+			t.Fatalf("failed to grant is_admin: %v", err)
+		}
+		sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session-admin-inactive")
+		createListTestLink(t, env, sessionID)
+		deactivateUser(t, env, owner.ID)
+
+		ts := setupTestServerWithEnv(t, env)
+		client := testutil.NewTestClient(t, ts).WithSession(testutil.CreateTestWebSessionWithToken(t, env, adminUser.ID))
+		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/github-links")
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		testutil.RequireStatus(t, resp, http.StatusOK)
+		var result struct {
+			Links []models.GitHubLink `json:"links"`
+		}
+		testutil.ParseJSON(t, resp, &result)
+		if len(result.Links) != 1 {
+			t.Errorf("admin must still see the deactivated owner's links: expected 1 link, got %d", len(result.Links))
+		}
+	})
+
+	for _, tc := range []struct {
+		name       string
+		share      string // "none", "public" or "recipient"
+		wantStatus int
+	}{
+		{"anonymous viewer on non-public share gets 401", "recipient", http.StatusUnauthorized},
+		{"anonymous viewer on public share gets 200", "public", http.StatusOK},
+		{"anonymous viewer on unshared session gets 404", "none", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env.CleanDB(t)
+
+			owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+			sessionID := testutil.CreateTestSession(t, env, owner.ID, "test-session-anon")
+			if tc.share != "none" {
+				var recipients []string
+				if tc.share == "recipient" {
+					recipients = []string{"recipient@example.com"}
+				}
+				if _, err := (&dbaccess.Store{DB: env.DB}).CreateShare(env.Ctx, sessionID, owner.ID, tc.share == "public", nil, recipients); err != nil {
+					t.Fatalf("failed to create share: %v", err)
+				}
+			}
+			createListTestLink(t, env, sessionID)
+
+			ts := setupTestServerWithEnv(t, env)
+			resp, err := testutil.NewTestClient(t, ts).Get("/api/v1/sessions/" + sessionID + "/github-links")
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			testutil.RequireStatus(t, resp, tc.wantStatus)
+		})
+	}
+}
+
+// createListTestLink inserts one PR link on the session directly in the DB.
+func createListTestLink(t *testing.T, env *testutil.TestEnvironment, sessionID string) {
+	t.Helper()
+	link := &models.GitHubLink{
+		SessionID: sessionID,
+		LinkType:  models.GitHubLinkTypePullRequest,
+		URL:       "https://github.com/owner/repo/pull/1",
+		Owner:     "owner",
+		Repo:      "repo",
+		Ref:       "1",
+		Source:    models.GitHubLinkSourceManual,
+	}
+	if _, err := (&dbgithub.Store{DB: env.DB}).CreateGitHubLink(env.Ctx, link, true); err != nil {
+		t.Fatalf("failed to create link: %v", err)
+	}
+}
+
+func deactivateUser(t *testing.T, env *testutil.TestEnvironment, userID int64) {
+	t.Helper()
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE users SET status = 'inactive' WHERE id = $1`, userID); err != nil {
+		t.Fatalf("failed to deactivate user: %v", err)
+	}
 }
 
 // =============================================================================
