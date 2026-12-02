@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -1060,6 +1061,48 @@ func TestListUserSessionsPaginated_NoFilters(t *testing.T) {
 	if result.NextCursor != "" {
 		t.Errorf("Page 2: expected empty next_cursor, got %s", result.NextCursor)
 	}
+}
+
+// TestListUserSessionsPaginated_InvalidCursor: the web list rejects any cursor
+// it did not issue (undecodable, bad time, or a non-UUID session id) with
+// ErrInvalidCursor — the same contract as ListOwnedSessions — instead of
+// silently serving the first page or failing the query with a 500.
+func TestListUserSessionsPaginated_InvalidCursor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+	user := testutil.CreateTestUser(t, env, "badcursor@test.com", "Bad Cursor")
+	testutil.CreateTestSessionFull(t, env, user.ID, "badcursor-session", testutil.TestSessionFullOpts{Summary: "s"})
+
+	enc := func(raw string) string { return base64.RawURLEncoding.EncodeToString([]byte(raw)) }
+	for _, tc := range []struct{ name, cursor string }{
+		{"non-UUID session id", enc("2026-01-01T00:00:00Z|not-a-uuid")},
+		{"bad base64", "!!!not-base64!!!"},
+		{"missing separator", enc("2026-01-01T00:00:00Z")},
+		{"bad time", enc("yesterday|" + "00000000-0000-0000-0000-000000000000")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := store.ListUserSessionsPaginated(context.Background(), user.ID, db.SessionListParams{Cursor: tc.cursor})
+			if !errors.Is(err, dbsession.ErrInvalidCursor) {
+				t.Fatalf("must reject cursor %q with ErrInvalidCursor, got result=%v err=%v", tc.cursor, result, err)
+			}
+		})
+	}
+
+	t.Run("well-formed cursor for an unknown session still pages", func(t *testing.T) {
+		cursor := enc("2999-01-01T00:00:00Z|00000000-0000-0000-0000-000000000000")
+		result, err := store.ListUserSessionsPaginated(context.Background(), user.ID, db.SessionListParams{Cursor: cursor})
+		if err != nil {
+			t.Fatalf("valid cursor must be accepted, got %v", err)
+		}
+		if len(result.Sessions) != 1 {
+			t.Errorf("expected the 1 session older than the cursor, got %d", len(result.Sessions))
+		}
+	})
 }
 
 // TestListUserSessionsPaginated_RepoFilter tests filtering by repository
