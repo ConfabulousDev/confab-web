@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -137,8 +138,9 @@ func (a *WorkflowsAnalyzer) ProcessJournal(runID string, content []byte) {
 	acc.succeeded = len(succeeded)
 }
 
-// Result returns per-run aggregates sorted by start time (stable). Cost is
-// serialized as a string like the Tokens card.
+// Result returns per-run aggregates sorted by start time, ties broken by run id
+// so the order never depends on map iteration. Cost is serialized as a string
+// like the Tokens card.
 func (a *WorkflowsAnalyzer) Result() []WorkflowRun {
 	runs := make([]WorkflowRun, 0, len(a.runs))
 	for _, acc := range a.runs {
@@ -160,8 +162,11 @@ func (a *WorkflowsAnalyzer) Result() []WorkflowRun {
 			StartedAt:       acc.started,
 		})
 	}
-	sort.SliceStable(runs, func(i, j int) bool {
-		return runs[i].StartedAt.Before(runs[j].StartedAt)
+	slices.SortFunc(runs, func(x, y WorkflowRun) int {
+		if c := x.StartedAt.Compare(y.StartedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(x.RunID, y.RunID)
 	})
 	return runs
 }

@@ -1,6 +1,9 @@
 package analytics
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // agentFile parses a single workflow agent transcript for the analyzer tests.
 func agentFile(t *testing.T, agentID, jsonl string) *TranscriptFile {
@@ -142,5 +145,53 @@ func TestWorkflowsAnalyzer_JournalForUnknownRunIgnored(t *testing.T) {
 	wa.ProcessJournal("ghost", []byte(`{"type":"result","key":"k","agentId":"a"}`+"\n"))
 	if got := wa.Result(); len(got) != 0 {
 		t.Errorf("len(runs) = %d, want 0", len(got))
+	}
+}
+
+// TestWorkflowsAnalyzer_TiesBreakByRunID: runs with the same start time (or no
+// parseable timestamps at all) must come out ordered by RunID on every call,
+// not in Go's random map-iteration order.
+func TestWorkflowsAnalyzer_TiesBreakByRunID(t *testing.T) {
+	same := makeAssistantMessage("s1", "2025-01-01T00:00:05Z", "claude-sonnet-4-20241022", 10, 5, []map[string]any{makeTextBlock("s")}) + "\n"
+
+	wa := &WorkflowsAnalyzer{}
+	// Three runs sharing one start time, inserted out of RunID order.
+	for _, runID := range []string{"wf-c", "wf-a", "wf-b"} {
+		wa.ProcessAgent(agentFile(t, runID+"-agent", same), runID)
+	}
+	// Two runs with no timestamps (zero StartedAt), also out of order.
+	wa.ProcessAgent(&TranscriptFile{AgentID: "n2"}, "nots-2")
+	wa.ProcessAgent(&TranscriptFile{AgentID: "n1"}, "nots-1")
+
+	// Zero StartedAt sorts first; each tie group is ordered by RunID.
+	want := []string{"nots-1", "nots-2", "wf-a", "wf-b", "wf-c"}
+	for i := range 50 {
+		runs := wa.Result()
+		got := make([]string, len(runs))
+		for j, r := range runs {
+			got[j] = r.RunID
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("call %d: run order = %v, want %v (ties must break by RunID)", i, got, want)
+		}
+	}
+}
+
+// TestWorkflowsAnalyzer_SortsByStartThenRunID: start time is the primary key, so
+// an earlier run precedes one with a smaller RunID.
+func TestWorkflowsAnalyzer_SortsByStartThenRunID(t *testing.T) {
+	early := makeAssistantMessage("e1", "2025-01-01T00:00:01Z", "claude-sonnet-4-20241022", 10, 5, []map[string]any{makeTextBlock("e")}) + "\n"
+	late := makeAssistantMessage("l1", "2025-01-01T00:00:09Z", "claude-sonnet-4-20241022", 10, 5, []map[string]any{makeTextBlock("l")}) + "\n"
+
+	wa := &WorkflowsAnalyzer{}
+	wa.ProcessAgent(agentFile(t, "late", late), "wf-a")
+	wa.ProcessAgent(agentFile(t, "early", early), "wf-z")
+
+	runs := wa.Result()
+	if len(runs) != 2 {
+		t.Fatalf("len(runs) = %d, want 2", len(runs))
+	}
+	if runs[0].RunID != "wf-z" || runs[1].RunID != "wf-a" {
+		t.Errorf("run order = [%s %s], want [wf-z wf-a] (earlier start wins over smaller RunID)", runs[0].RunID, runs[1].RunID)
 	}
 }
