@@ -54,7 +54,7 @@ All middleware functions:
 | `HandleOIDCCallback(config, db)` | `GET /auth/oidc/callback` | Same flow for generic OIDC, strict email_verified check |
 | `HandlePasswordLogin(db, config)` | `POST /auth/password/login` | Form-based password login with bcrypt verification and account lockout; redirects to the CLI flow, then the optional `redirect` form field, then the frontend |
 | `HandleLogout(db, config)` | `GET /auth/logout` | Clears session cookie, deletes DB session, redirects |
-| `HandleCLIAuthorize(db, allowedDomains)` | `GET /auth/cli/authorize` | Browser-based CLI auth: requires an active, non-read-only web session in an allowed email domain, generates API key, redirects to localhost callback |
+| `HandleCLIAuthorize(db, allowedDomains)` | `GET /auth/cli/authorize` | Browser-based CLI auth: requires an active, non-read-only web session in an allowed email domain, generates API key, redirects to localhost callback (`cliCallbackURL` merges `key`/`error` into the callback's query and re-encodes it); at the key limit renders a 409 page via `html/template` (`apiKeyLimitPageTmpl`), since the callback is user-controlled |
 | `HandleDeviceCode(db, backendURL)` | `POST /auth/device/code` | Initiates device code flow: generates user code (XXXX-XXXX) and device code |
 | `HandleDeviceToken(db, allowedDomains)` | `POST /auth/device/token` | Polls device code status, returns API key when authorized |
 | `HandleDevicePage(db)` | `GET /auth/device` | Serves HTML device verification form (redirects to login if not authenticated) |

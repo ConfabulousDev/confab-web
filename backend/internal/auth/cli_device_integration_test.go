@@ -274,6 +274,64 @@ func TestHandleCLIAuthorize_Integration(t *testing.T) {
 			t.Errorf("key count = %d, want unchanged %d", n, db.MaxAPIKeysPerUser)
 		}
 	})
+
+	t.Run("API key limit page escapes a hostile callback", func(t *testing.T) {
+		for _, callback := range []string{
+			`http://localhost:9876/cb?x="><script>alert(1)</script>`,
+			`http://localhost:9876/"><script>alert(1)</script>`,
+		} {
+			userID, sid := newUserSession(t, "hostile@example.com")
+			seedAPIKeysToLimit(t, env, userID)
+
+			rec := serveCLIAuthorize(handler, "callback="+url.QueryEscape(callback)+"&confirmed=1", sid)
+
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("%s: status = %d, want 409", callback, rec.Code)
+			}
+			body := rec.Body.String()
+			if strings.Contains(body, "<script>alert(1)") {
+				t.Errorf("%s: limit page must not reflect a raw <script>; body=%q", callback, body)
+			}
+			if strings.Contains(body, `"><`) {
+				t.Errorf("%s: limit page must not let the callback break out of the attribute; body=%q", callback, body)
+			}
+			if !strings.Contains(body, "error=api_key_limit_exceeded") {
+				t.Errorf("%s: limit page must still redirect with the error param; body=%q", callback, body)
+			}
+		}
+	})
+
+	t.Run("API key limit page preserves existing callback query", func(t *testing.T) {
+		userID, sid := newUserSession(t, "fullquery@example.com")
+		seedAPIKeysToLimit(t, env, userID)
+
+		rec := serveCLIAuthorize(handler, "callback="+url.QueryEscape("http://localhost:9876/cb?state=abc")+"&confirmed=1", sid)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want 409", rec.Code)
+		}
+		// html/template writes & as &amp; inside the attribute; the browser decodes it.
+		body := strings.ReplaceAll(rec.Body.String(), "&amp;", "&")
+		hasRefresh := strings.Contains(body, "http://localhost:9876/cb?error=api_key_limit_exceeded&state=abc") ||
+			strings.Contains(body, "http://localhost:9876/cb?state=abc&error=api_key_limit_exceeded")
+		if !hasRefresh {
+			t.Errorf("limit page must refresh to the callback with state=abc and the error param under one '?'; body=%q", body)
+		}
+	})
+
+	t.Run("success redirect preserves existing callback query", func(t *testing.T) {
+		_, sid := newUserSession(t, "successquery@example.com")
+
+		rec := serveCLIAuthorize(handler, "callback="+url.QueryEscape("http://localhost:9876/cb?state=abc")+"&name=laptop&confirmed=1", sid)
+
+		q := assertRedirect(t, rec, http.StatusTemporaryRedirect, "http://localhost:9876/cb")
+		if got := q.Get("state"); got != "abc" {
+			t.Errorf("state = %q, want abc (existing callback query must survive); Location=%q", got, rec.Header().Get("Location"))
+		}
+		if key := q.Get("key"); !strings.HasPrefix(key, "cfb_") {
+			t.Errorf("key = %q, want cfb_ prefix; Location=%q", key, rec.Header().Get("Location"))
+		}
+	})
 }
 
 func TestHandleDevicePage_Integration(t *testing.T) {

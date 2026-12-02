@@ -1,6 +1,10 @@
 package auth
 
-import "testing"
+import (
+	"net/url"
+	"strings"
+	"testing"
+)
 
 // TestIsLocalhostURL tests the URL validation for CLI callback URLs
 // This is security-critical: prevents open redirect attacks
@@ -99,4 +103,62 @@ func TestIsLocalhostURL_OpenRedirectPrevention(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCLICallbackURL covers building the CLI callback redirect: the added
+// param must merge into any existing query (one "?"), and hostile characters
+// in the callback's path or query must come back percent-encoded so the URL
+// cannot break out of an HTML attribute.
+func TestCLICallbackURL(t *testing.T) {
+	tests := []struct {
+		name      string
+		callback  string
+		wantQuery url.Values
+	}{
+		{"plain callback gains the param", "http://localhost:9876/cb",
+			url.Values{"error": {"api_key_limit_exceeded"}}},
+		{"existing query is preserved", "http://localhost:9876/cb?state=abc",
+			url.Values{"state": {"abc"}, "error": {"api_key_limit_exceeded"}}},
+		{"existing param of the same name is replaced", "http://127.0.0.1:5000/?error=old",
+			url.Values{"error": {"api_key_limit_exceeded"}}},
+		{"hostile query is encoded", `http://localhost:9876/cb?x="><script>alert(1)</script>`,
+			url.Values{"x": {`"><script>alert(1)</script>`}, "error": {"api_key_limit_exceeded"}}},
+		{"hostile path is encoded", `http://localhost:9876/"><script>alert(1)</script>`,
+			url.Values{"error": {"api_key_limit_exceeded"}}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := cliCallbackURL(tc.callback, "error", "api_key_limit_exceeded")
+			if err != nil {
+				t.Fatalf("cliCallbackURL(%q) error: %v", tc.callback, err)
+			}
+			if strings.ContainsAny(got, `"<> `) {
+				t.Errorf("cliCallbackURL(%q) = %q: must percent-encode \" < > and spaces", tc.callback, got)
+			}
+			if n := strings.Count(got, "?"); n != 1 {
+				t.Errorf("cliCallbackURL(%q) = %q: want exactly one '?', got %d", tc.callback, got, n)
+			}
+			u, err := url.Parse(got)
+			if err != nil {
+				t.Fatalf("result %q does not parse: %v", got, err)
+			}
+			orig, _ := url.Parse(tc.callback)
+			if u.Scheme != orig.Scheme || u.Host != orig.Host || u.Path != orig.Path {
+				t.Errorf("result %q changed scheme/host/path of %q", got, tc.callback)
+			}
+			if !isLocalhostURL(got) {
+				t.Errorf("result %q must still be a valid localhost callback", got)
+			}
+			if q := u.Query(); q.Encode() != tc.wantQuery.Encode() {
+				t.Errorf("query = %v, want %v", q, tc.wantQuery)
+			}
+		})
+	}
+
+	t.Run("unparseable callback returns an error", func(t *testing.T) {
+		if _, err := cliCallbackURL("http://localhost:9876/%zz", "key", "k"); err == nil {
+			t.Error("want error for an invalid percent-escape")
+		}
+	})
 }
