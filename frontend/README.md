@@ -50,6 +50,10 @@ npm run knip         # dead-code detection
 
 `check:mobile` (CI runs it after `build-storybook`) renders every story at 375×812 with `scripts/check-mobile-overflow.mjs` and fails on any element that passes the right edge, since iOS Safari pans the whole page sideways. Horizontal scrollers (`overflow-x: auto|scroll`) and `pre`/`code` are skipped; anything else intended goes in `scripts/mobile-overflow-allowlist.json` with a reason. It needs the Playwright headless shell once: `npx playwright-core install --only-shell chromium`.
 
+### Dependency overrides
+
+`package.json` has one npm `overrides` entry: `glob` `^14.0.6` under `@joshwooding/vite-plugin-react-docgen-typescript`. That plugin, which `@storybook/react-vite` pins at `^0.7.0`, asks for `glob ^13`, and glob 13 and its `minimatch` 10 carry advisories (Dependabot #167, #162). The override is dev-only and leaves Storybook's docgen output unchanged. Remove it once Storybook moves to a docgen plugin release that no longer needs glob 13 (0.9.x drops glob entirely).
+
 Always run `npm run build && npm run lint && npm test` before declaring work done; see `./CLAUDE.md` for the frontend-specific commands, Storybook expectations, and theming rules, and `../CLAUDE.md` for project-wide conventions.
 
 ## Theming
