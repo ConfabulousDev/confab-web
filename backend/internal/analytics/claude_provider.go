@@ -124,11 +124,17 @@ func (r *claudeRollout) forEachAgent(ctx context.Context, fn func(*TranscriptFil
 	}
 }
 
+// downloadClaudeMainAndListAgents lists a Claude session's sync files in
+// insertion (id) order, like listMainAndAgentSyncFiles: the first transcript
+// row is the main file (downloaded and parsed here), and agents and workflow
+// journals keep id order, so the storage.MaxAgentFiles cap always keeps the
+// same agents. Returns a nil main when the session has no transcript row yet.
 func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*TranscriptFile, []AgentFileInfo, []workflowJournalInfo, error) {
 	rows, err := input.DB.QueryContext(ctx, `
 		SELECT file_name, file_type
 		FROM sync_files
 		WHERE session_id = $1 AND file_type IN ('transcript', 'agent', 'workflow_journal')
+		ORDER BY id ASC
 	`, input.SessionID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -145,7 +151,9 @@ func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*Tr
 		}
 		switch fileType {
 		case "transcript":
-			mainFileName = fileName
+			if mainFileName == "" {
+				mainFileName = fileName
+			}
 		case "agent":
 			agentID := ExtractAgentID(fileName)
 			if agentID != "" {
