@@ -598,8 +598,8 @@ func assertDeleteRequests(t *testing.T, c *deleteRequestCounter, wantBatches int
 }
 
 // TestDeleteAllUserData_BatchesManyObjects: wiping a user deletes in batches of
-// up to 1,000 keys (2,345 objects -> 3 requests, no per-object DELETEs) and
-// leaves the next user and a string-superset user ID untouched (k98m).
+// up to 200 keys (445 objects -> 3 requests, no per-object DELETEs) and
+// leaves the next user and a string-superset user ID untouched (k98m, v2m4).
 func TestDeleteAllUserData_BatchesManyObjects(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
@@ -609,7 +609,7 @@ func TestDeleteAllUserData_BatchesManyObjects(t *testing.T) {
 
 	const targetUser int64 = 777
 	targetSession := freshExternalID("batch-user")
-	seedChunks(t, env, targetUser, models.ProviderClaudeCode, targetSession, 2345)
+	seedChunks(t, env, targetUser, models.ProviderClaudeCode, targetSession, 445)
 	survivors := []int64{targetUser + 1, targetUser * 10}
 	survivorSession := freshExternalID("batch-user-keep")
 	for _, u := range survivors {
@@ -632,9 +632,9 @@ func TestDeleteAllUserData_BatchesManyObjects(t *testing.T) {
 	assertDeleteRequests(t, counter, 3)
 }
 
-// TestDeleteAllSessionChunks_BatchesAcrossBoundary: 1,001 chunks go out as two
+// TestDeleteAllSessionChunks_BatchesAcrossBoundary: 201 chunks go out as two
 // batched requests; another session of the same user and the same session
-// under another provider are untouched (k98m).
+// under another provider are untouched (k98m, v2m4).
 func TestDeleteAllSessionChunks_BatchesAcrossBoundary(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
@@ -645,7 +645,7 @@ func TestDeleteAllSessionChunks_BatchesAcrossBoundary(t *testing.T) {
 	const userID int64 = 42
 	session := freshExternalID("batch-session")
 	otherSession := freshExternalID("batch-session-keep")
-	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 1001)
+	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 201)
 	seedChunks(t, env, userID, models.ProviderClaudeCode, otherSession, 3)
 	seedChunks(t, env, userID, models.ProviderCodex, session, 3)
 
@@ -666,8 +666,8 @@ func TestDeleteAllSessionChunks_BatchesAcrossBoundary(t *testing.T) {
 	assertDeleteRequests(t, counter, 2)
 }
 
-// TestDeleteAllSessionChunks_ExactlyOneBatch: exactly 1,000 chunks is one
-// request, with no empty trailing batch (k98m).
+// TestDeleteAllSessionChunks_ExactlyOneBatch: exactly 200 chunks is one
+// request, with no empty trailing batch (k98m, v2m4).
 func TestDeleteAllSessionChunks_ExactlyOneBatch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
@@ -677,7 +677,7 @@ func TestDeleteAllSessionChunks_ExactlyOneBatch(t *testing.T) {
 
 	const userID int64 = 43
 	session := freshExternalID("one-batch")
-	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 1000)
+	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 200)
 
 	s, counter := newCountingStorage(t, env)
 	if err := s.DeleteAllSessionChunks(env.Ctx, userID, models.ProviderClaudeCode, session); err != nil {
