@@ -257,9 +257,12 @@ func (s *S3Storage) DeleteAllUserData(ctx context.Context, userID int64) error {
 	return s.deletePrefix(ctx, fmt.Sprintf("%d/", userID), "list user objects")
 }
 
-// deleteBatchSize is the S3 DeleteObjects per-request key cap; minio-go
-// batches at the same size.
-const deleteBatchSize = 1000
+// deleteBatchSize is the number of keys per DeleteObjects request. It sits
+// deliberately below S3's 1,000-key per-request maximum (also minio-go's
+// internal chunk size) to leave margin under providers with lower caps and to
+// keep a failed request small; it also makes each removeKeys call exactly one
+// request (v2m4).
+const deleteBatchSize = 200
 
 // deletePrefix deletes every object under prefix with multi-object
 // DeleteObjects requests of up to deleteBatchSize keys, fed from the listing
@@ -300,11 +303,11 @@ func (s *S3Storage) deletePrefix(ctx context.Context, prefix, op string) error {
 	return err
 }
 
-// removeKeys deletes keys with one RemoveObjectsWithIter pass: a POST ?delete
-// per 1,000 keys. The iterator API is pull-based, so unlike the channel
-// RemoveObjects there are no goroutines or channels to drain. Returns the
-// first per-key error, wrapped with its key; a failed request reports its
-// error for every key in the batch.
+// removeKeys deletes keys with one RemoveObjectsWithIter pass, a single
+// POST ?delete since callers pass at most deleteBatchSize keys. The iterator
+// API is pull-based, so unlike the channel RemoveObjects there are no
+// goroutines or channels to drain. Returns the first per-key error, wrapped
+// with its key; a failed request reports its error for every key in the batch.
 func (s *S3Storage) removeKeys(ctx context.Context, keys []string) error {
 	if len(keys) == 0 {
 		return nil
