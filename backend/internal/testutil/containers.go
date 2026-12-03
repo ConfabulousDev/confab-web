@@ -38,23 +38,25 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 	// - fsync=off and full_page_writes=off (no durability needed for tests)
 	// - synchronous_commit=off for faster writes
 	t.Log("Starting PostgreSQL container...")
-	postgresContainer, err := postgres.Run(ctx,
-		"postgres:16-alpine",
-		postgres.WithDatabase("confab_test"),
-		postgres.WithUsername("test"),
-		postgres.WithPassword("test"),
-		testcontainers.CustomizeRequest(testcontainers.GenericContainerRequest{
-			Tmpfs: map[string]string{
-				"/var/lib/postgresql/data": "rw",
-			},
-			Cmd: []string{
-				"-c", "fsync=off",
-				"-c", "full_page_writes=off",
-				"-c", "synchronous_commit=off",
-			},
-		}),
-		testcontainers.WithWaitStrategy(postgresWaitStrategy()),
-	)
+	postgresContainer, err := startWithRetry(t.Logf, "postgres", func() (*postgres.PostgresContainer, error) {
+		return postgres.Run(ctx,
+			"postgres:16-alpine",
+			postgres.WithDatabase("confab_test"),
+			postgres.WithUsername("test"),
+			postgres.WithPassword("test"),
+			testcontainers.CustomizeRequest(testcontainers.GenericContainerRequest{
+				Tmpfs: map[string]string{
+					"/var/lib/postgresql/data": "rw",
+				},
+				Cmd: []string{
+					"-c", "fsync=off",
+					"-c", "full_page_writes=off",
+					"-c", "synchronous_commit=off",
+				},
+			}),
+			containerWait(postgresWaitStrategy()),
+		)
+	})
 	if err != nil {
 		t.Fatalf("Failed to start postgres container: %v", err)
 	}
@@ -84,17 +86,19 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 	// can't write to /data under the module's default "server /data" command,
 	// so it must run as root (uid 0).
 	t.Log("Starting MinIO container...")
-	minioContainer, err := minio.Run(ctx,
-		"bitnamilegacy/minio:2025.7.23-debian-12-r5",
-		minio.WithUsername("minioadmin"),
-		minio.WithPassword("minioadmin"),
-		testcontainers.WithWaitStrategy(minioWaitStrategy()),
-		testcontainers.CustomizeRequest(testcontainers.GenericContainerRequest{
-			ConfigModifier: func(c *container.Config) {
-				c.User = "0"
-			},
-		}),
-	)
+	minioContainer, err := startWithRetry(t.Logf, "minio", func() (*minio.MinioContainer, error) {
+		return minio.Run(ctx,
+			"bitnamilegacy/minio:2025.7.23-debian-12-r5",
+			minio.WithUsername("minioadmin"),
+			minio.WithPassword("minioadmin"),
+			containerWait(minioWaitStrategy()),
+			testcontainers.CustomizeRequest(testcontainers.GenericContainerRequest{
+				ConfigModifier: func(c *container.Config) {
+					c.User = "0"
+				},
+			}),
+		)
+	})
 	if err != nil {
 		t.Fatalf("Failed to start minio container: %v", err)
 	}
@@ -208,31 +212,75 @@ func (e *TestEnvironment) CleanDB(t *testing.T) {
 	}
 }
 
+// Per-attempt container start policy (2n0g). A healthy start is ready within
+// a few seconds even under full parallel `go test ./...` load (worst seen ~8s
+// at -p 16); a rare stuck start never becomes ready however long it waits
+// (MinIO serving, but the host-mapped port probe failing). So each attempt
+// gets a short deadline, and a stuck start is terminated and retried. Worst
+// case before a test fails is about containerStartDeadline x
+// containerStartAttempts. Pinned by TestContainerStartPolicy.
+const (
+	containerStartDeadline = 20 * time.Second
+	containerStartAttempts = 3
+)
+
+// containerWait is the only way SetupTestEnvironment attaches a wait
+// strategy: it sets the outer ForAll deadline explicitly, so
+// containerStartDeadline is the deadline that actually applies
+// (testcontainers.WithWaitStrategy silently imposes 60s over any inner
+// timeout). Pinned by TestContainerWait_AppliesPerAttemptDeadline.
+func containerWait(strategies ...wait.Strategy) testcontainers.CustomizeRequestOption {
+	return testcontainers.WithWaitStrategyAndDeadline(containerStartDeadline, strategies...)
+}
+
+// startWithRetry runs start up to containerStartAttempts times. After a
+// failed attempt it terminates whatever partial container start returned
+// (Run returns a non-nil container alongside a wait error) and logs the retry
+// with its error via logf, so the flake stays visible in test output.
+func startWithRetry[C testcontainers.Container](logf func(string, ...any), name string, start func() (C, error)) (C, error) {
+	var lastErr error
+	for attempt := 1; attempt <= containerStartAttempts; attempt++ {
+		c, err := start()
+		if err == nil {
+			return c, nil
+		}
+		lastErr = err
+		if termErr := testcontainers.TerminateContainer(c); termErr != nil {
+			logf("Warning: failed to terminate %s container after failed start: %v", name, termErr)
+		}
+		if attempt < containerStartAttempts {
+			logf("retrying container start: %s attempt %d/%d failed: %v", name, attempt, containerStartAttempts, err)
+		}
+	}
+	var zero C
+	return zero, fmt.Errorf("%s: %d attempts failed, last: %w", name, containerStartAttempts, lastErr)
+}
+
 // postgresWaitStrategy returns the wait strategy used when starting the
-// Postgres test container. Timeouts are deliberately generous (60s log,
-// 30s port) because go test ./... starts many container instances in
-// parallel across packages and a loaded docker daemon can lag well past
-// the testcontainers defaults. Healthy starts still complete within ~1s
-// thanks to the tight poll intervals. Pinned by TestPostgresWaitStrategy_Timeouts.
+// Postgres test container. Every inner timeout equals containerStartDeadline,
+// the per-attempt deadline containerWait sets on the outer ForAll, so no
+// number here claims more time than actually applies. WithOccurrence(2) skips
+// the first "ready" line, which Postgres logs before its initdb restart. Tight
+// poll intervals keep healthy starts at about 1s. Pinned by
+// TestPostgresWaitStrategy_Timeouts.
 func postgresWaitStrategy() wait.Strategy {
 	return wait.ForAll(
 		wait.ForLog("database system is ready to accept connections").
 			WithOccurrence(2).
-			WithStartupTimeout(60*time.Second).
+			WithStartupTimeout(containerStartDeadline).
 			WithPollInterval(100*time.Millisecond),
 		wait.ForListeningPort("5432/tcp").
-			WithStartupTimeout(30*time.Second).
+			WithStartupTimeout(containerStartDeadline).
 			WithPollInterval(50*time.Millisecond),
 	)
 }
 
 // minioWaitStrategy returns the wait strategy used when starting the MinIO
-// test container. Same rationale as postgresWaitStrategy: a 90s ceiling
-// absorbs cross-package docker contention without slowing the common
-// healthy-start case. Pinned by TestMinioWaitStrategy_Timeout.
+// test container. Its timeout equals containerStartDeadline for the same
+// reason as postgresWaitStrategy. Pinned by TestMinioWaitStrategy_Timeout.
 func minioWaitStrategy() wait.Strategy {
 	return wait.ForHTTP("/minio/health/live").
 		WithPort("9000/tcp").
-		WithStartupTimeout(90 * time.Second).
+		WithStartupTimeout(containerStartDeadline).
 		WithPollInterval(100 * time.Millisecond)
 }
