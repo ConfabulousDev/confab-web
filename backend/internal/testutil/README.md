@@ -65,7 +65,13 @@ go test ./... -coverprofile=coverage.out -covermode=atomic -coverpkg=./internal/
 ```
 
 It is faster on a healthy machine but may occasionally flake under heavy
-docker load. If it flakes, use `make coverage`. Keep `-coverpkg`: without it
+docker load. If it flakes, use `make coverage`.
+
+Each container start in `SetupTestEnvironment` gets a 20s per-attempt wait
+deadline and is retried up to 3 times. A healthy start is ready within a few
+seconds; a rare start never becomes ready, so it is terminated and retried
+rather than waited out. Each retry is logged as `retrying container start: …`
+in the test output. Keep `-coverpkg`: without it
 a package is credited only with its own tests, which badly under-reports
 packages such as `internal/api` whose HTTP tests live in subpackages.
 
@@ -73,8 +79,8 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 
 | File | Role |
 |------|------|
-| `containers.go` | `TestEnvironment`, `SetupTestEnvironment` (Postgres 16 + MinIO containers, migrations, test bucket, S3 client), `Cleanup`, `CleanDB`, and the unexported container wait strategies |
-| `containers_test.go` | Pins the wait-strategy timeouts (60s/30s Postgres, 90s MinIO) so they are not tightened back into flakes |
+| `containers.go` | `TestEnvironment`, `SetupTestEnvironment` (Postgres 16 + MinIO containers, migrations, test bucket, S3 client), `Cleanup`, `CleanDB`, and the unexported container start policy (`containerStartDeadline`, `containerStartAttempts`, `containerWait`, `startWithRetry`) and wait strategies |
+| `containers_test.go` | Unit tests (no Docker) pinning the start policy: the 20s per-attempt deadline that actually applies, 3 attempts, inner wait timeouts equal to that deadline, and `startWithRetry`'s terminate-and-retry behavior |
 | `migrate.go` | Unexported `runMigrations`: applies the embedded `db/migrations` via golang-migrate |
 | `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port, sets `INSECURE_DEV_MODE` and `BACKEND_URL`), `SetEnvForTest` |
 | `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
