@@ -1314,7 +1314,7 @@ In the user-list response, `is_admin` is the raw column and `is_super_admin` is 
 ```
 DELETE /api/v1/admin/users/{id}?confirm=<target user email>
 ```
-Deletes S3 data first, then DB record (CASCADE). Uses 60s timeout. The last-effective-admin guard runs **before** the S3 wipe, so a blocked delete mutates nothing.
+Deletes S3 data first, then DB record (CASCADE). Uses a 60s timeout; the response write deadline is extended to match, independent of `HTTP_WRITE_TIMEOUT`. The last-effective-admin guard runs **before** the S3 wipe, so a blocked delete mutates nothing.
 
 `confirm` is a typed-confirmation echo (kyrr) carried as a **query param** (DELETE has no body); the server compares it (trim + case-insensitive) to the target's email and rejects on mismatch, after the last-admin guard and before the wipe.
 **Response:** 204 No Content

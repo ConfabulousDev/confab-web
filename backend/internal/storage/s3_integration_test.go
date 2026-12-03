@@ -3,8 +3,13 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -506,4 +511,227 @@ func TestDownloadAndMergeChunks_NoChunksReturnsNil(t *testing.T) {
 	if err != nil || got != nil {
 		t.Errorf("DownloadAndMergeChunks = (%q, %v), want (nil, nil)", got, err)
 	}
+}
+
+// deleteRequestCounter is an http.RoundTripper that counts the delete traffic a
+// storage client sends: per-object DELETEs and multi-object DeleteObjects
+// requests (POST ?delete). Used to lock in k98m's batching.
+type deleteRequestCounter struct {
+	base         http.RoundTripper
+	deletes      atomic.Int64
+	batchDeletes atomic.Int64
+}
+
+func (c *deleteRequestCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	switch {
+	case r.Method == http.MethodDelete:
+		c.deletes.Add(1)
+	case r.Method == http.MethodPost && r.URL.Query().Has("delete"):
+		c.batchDeletes.Add(1)
+	}
+	return c.base.RoundTrip(r)
+}
+
+// newCountingStorage returns an S3Storage on the test bucket whose HTTP
+// traffic is counted by the returned deleteRequestCounter.
+func newCountingStorage(t *testing.T, env *testutil.TestEnvironment) (*storage.S3Storage, *deleteRequestCounter) {
+	t.Helper()
+	endpoint, accessKey, secretKey := testutil.MinioCredentials(t, env)
+	counter := &deleteRequestCounter{base: http.DefaultTransport.(*http.Transport).Clone()}
+	s, err := storage.NewS3StorageWithTransport(storage.S3Config{
+		Endpoint:        endpoint,
+		AccessKeyID:     accessKey,
+		SecretAccessKey: secretKey,
+		BucketName:      testutil.TestBucket,
+	}, counter)
+	if err != nil {
+		t.Fatalf("NewS3StorageWithTransport: %v", err)
+	}
+	return s, counter
+}
+
+// seedChunks uploads n one-line chunks of transcript.jsonl for the session,
+// with bounded parallelism so thousands of objects seed quickly.
+func seedChunks(t *testing.T, env *testutil.TestEnvironment, userID int64, provider, externalID string, n int) {
+	t.Helper()
+	const workers = 16
+	lines := make(chan int)
+	var firstErr atomic.Value
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for line := range lines {
+				if _, err := env.Storage.UploadChunk(env.Ctx, userID, provider, externalID, "transcript.jsonl", line, line, []byte("x")); err != nil {
+					firstErr.CompareAndSwap(nil, fmt.Errorf("seed chunk %d: %w", line, err))
+				}
+			}
+		})
+	}
+	for line := 1; line <= n; line++ {
+		lines <- line
+	}
+	close(lines)
+	wg.Wait()
+	if err, _ := firstErr.Load().(error); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// chunkCount returns how many transcript.jsonl chunks the session has.
+func chunkCount(t *testing.T, env *testutil.TestEnvironment, userID int64, provider, externalID string) int {
+	t.Helper()
+	keys, err := env.Storage.ListChunks(env.Ctx, userID, provider, externalID, "transcript.jsonl")
+	if err != nil {
+		t.Fatalf("ListChunks(%d, %s, %s): %v", userID, provider, externalID, err)
+	}
+	return len(keys)
+}
+
+func assertDeleteRequests(t *testing.T, c *deleteRequestCounter, wantBatches int64) {
+	t.Helper()
+	if got := c.batchDeletes.Load(); got != wantBatches {
+		t.Errorf("must send %d batched DeleteObjects requests (POST ?delete), sent %d", wantBatches, got)
+	}
+	if got := c.deletes.Load(); got != 0 {
+		t.Errorf("must not delete objects one at a time: sent %d per-object DELETE requests", got)
+	}
+}
+
+// TestDeleteAllUserData_BatchesManyObjects: wiping a user deletes in batches of
+// up to 1,000 keys (2,345 objects -> 3 requests, no per-object DELETEs) and
+// leaves the next user and a string-superset user ID untouched (k98m).
+func TestDeleteAllUserData_BatchesManyObjects(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	const targetUser int64 = 777
+	targetSession := freshExternalID("batch-user")
+	seedChunks(t, env, targetUser, models.ProviderClaudeCode, targetSession, 2345)
+	survivors := []int64{targetUser + 1, targetUser * 10}
+	survivorSession := freshExternalID("batch-user-keep")
+	for _, u := range survivors {
+		seedChunks(t, env, u, models.ProviderClaudeCode, survivorSession, 2)
+	}
+
+	s, counter := newCountingStorage(t, env)
+	if err := s.DeleteAllUserData(env.Ctx, targetUser); err != nil {
+		t.Fatalf("DeleteAllUserData: %v", err)
+	}
+
+	if got := chunkCount(t, env, targetUser, models.ProviderClaudeCode, targetSession); got != 0 {
+		t.Errorf("target user must have no objects left, got %d", got)
+	}
+	for _, u := range survivors {
+		if got := chunkCount(t, env, u, models.ProviderClaudeCode, survivorSession); got != 2 {
+			t.Errorf("user %d's objects must survive: want 2, got %d", u, got)
+		}
+	}
+	assertDeleteRequests(t, counter, 3)
+}
+
+// TestDeleteAllSessionChunks_BatchesAcrossBoundary: 1,001 chunks go out as two
+// batched requests; another session of the same user and the same session
+// under another provider are untouched (k98m).
+func TestDeleteAllSessionChunks_BatchesAcrossBoundary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	const userID int64 = 42
+	session := freshExternalID("batch-session")
+	otherSession := freshExternalID("batch-session-keep")
+	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 1001)
+	seedChunks(t, env, userID, models.ProviderClaudeCode, otherSession, 3)
+	seedChunks(t, env, userID, models.ProviderCodex, session, 3)
+
+	s, counter := newCountingStorage(t, env)
+	if err := s.DeleteAllSessionChunks(env.Ctx, userID, models.ProviderClaudeCode, session); err != nil {
+		t.Fatalf("DeleteAllSessionChunks: %v", err)
+	}
+
+	if got := chunkCount(t, env, userID, models.ProviderClaudeCode, session); got != 0 {
+		t.Errorf("target session must have no chunks left, got %d", got)
+	}
+	if got := chunkCount(t, env, userID, models.ProviderClaudeCode, otherSession); got != 3 {
+		t.Errorf("other session's chunks must survive: want 3, got %d", got)
+	}
+	if got := chunkCount(t, env, userID, models.ProviderCodex, session); got != 3 {
+		t.Errorf("same session under another provider must survive: want 3, got %d", got)
+	}
+	assertDeleteRequests(t, counter, 2)
+}
+
+// TestDeleteAllSessionChunks_ExactlyOneBatch: exactly 1,000 chunks is one
+// request, with no empty trailing batch (k98m).
+func TestDeleteAllSessionChunks_ExactlyOneBatch(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	const userID int64 = 43
+	session := freshExternalID("one-batch")
+	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 1000)
+
+	s, counter := newCountingStorage(t, env)
+	if err := s.DeleteAllSessionChunks(env.Ctx, userID, models.ProviderClaudeCode, session); err != nil {
+		t.Fatalf("DeleteAllSessionChunks: %v", err)
+	}
+
+	if got := chunkCount(t, env, userID, models.ProviderClaudeCode, session); got != 0 {
+		t.Errorf("session must have no chunks left, got %d", got)
+	}
+	assertDeleteRequests(t, counter, 1)
+}
+
+// TestDeleteAllUserData_EmptySendsNoRequests: an empty prefix issues no delete
+// requests at all (k98m).
+func TestDeleteAllUserData_EmptySendsNoRequests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	s, counter := newCountingStorage(t, env)
+	if err := s.DeleteAllUserData(env.Ctx, 123456); err != nil {
+		t.Fatalf("DeleteAllUserData over empty prefix should return nil, got %v", err)
+	}
+	assertDeleteRequests(t, counter, 0)
+}
+
+// TestDeleteAllUserData_CancelledContext: a cancelled context fails the wipe
+// promptly, deletes nothing and sends no delete requests (k98m).
+func TestDeleteAllUserData_CancelledContext(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	const userID int64 = 44
+	session := freshExternalID("cancelled")
+	seedChunks(t, env, userID, models.ProviderClaudeCode, session, 10)
+
+	s, counter := newCountingStorage(t, env)
+	ctx, cancel := context.WithCancel(env.Ctx)
+	cancel()
+
+	start := time.Now()
+	if err := s.DeleteAllUserData(ctx, userID); err == nil {
+		t.Fatal("DeleteAllUserData with a cancelled context must return an error")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("cancelled delete must return promptly, took %v", elapsed)
+	}
+	if got := chunkCount(t, env, userID, models.ProviderClaudeCode, session); got != 10 {
+		t.Errorf("cancelled delete must leave every object: want 10, got %d", got)
+	}
+	assertDeleteRequests(t, counter, 0)
 }

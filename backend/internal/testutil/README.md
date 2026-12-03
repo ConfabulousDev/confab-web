@@ -86,7 +86,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 | `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
 | `client_test.go` | Unit tests (no Docker) for `TestClient` request building and `SetEnvForTest` restore |
 | `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts) and `httptest`-recorder helpers |
-| `storage.go` | `VerifyFileInS3`, `MinioCredentials` |
+| `storage.go` | `VerifyFileInS3`, `MinioCredentials`, `TestBucket` |
 
 ## Architecture
 
@@ -127,7 +127,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
    - `SeedTokensV2Card()` - Upsert a `session_card_tokens_v2` row (per-model tree) at the current version, for exercising per-model cost aggregation without the analyzer
    - `MakeSessionListable()` - Backfill a summary + synced lines onto an already-created session so it passes the `db.ListableSessionPredicate` gate (0407); use for bare `CreateTestSessionWithProvider` sessions that must surface in filter dropdowns
    - `UploadTestChunk()` / `UploadTestTranscript()` / `MinimalTranscript()` - Put transcript chunks in MinIO
-   - `VerifyFileInS3()` / `MinioCredentials()` - Read back an object, or get the MinIO endpoint and credentials
+   - `VerifyFileInS3()` / `MinioCredentials()` / `TestBucket` - Read back an object, or get the MinIO endpoint, credentials and bucket name
    - `TestGitHubUser()` - Build a GitHub `models.OAuthUserInfo`
    - `AuthenticatedRequest()` / `ParseJSONResponse()` / `AssertStatus()` - `httptest` request/recorder helpers for handler-level tests
    - `ParseJSON()` - Decode JSON response

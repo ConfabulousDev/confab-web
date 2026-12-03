@@ -4,6 +4,11 @@ import (
 	"testing"
 )
 
+// TestBucket is the bucket SetupTestEnvironment pre-creates in MinIO and wires
+// into env.Storage. Exposed so storage-level tests can build extra clients
+// against the same bucket.
+const TestBucket = "confab-test"
+
 // VerifyFileInS3 checks if file exists in S3 and returns its content
 func VerifyFileInS3(t *testing.T, env *TestEnvironment, s3Key string) []byte {
 	t.Helper()

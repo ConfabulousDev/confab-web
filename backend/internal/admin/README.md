@@ -91,7 +91,7 @@ Admin API handlers, middleware, and audit logging for super-admin user managemen
 - **Middleware ordering.** `Middleware` must run after `auth.SessionMiddleware`; it reads the user ID from context via `auth.GetUserID`.
 - **S3 before DB on delete.** `HandleDeleteUserAPI` deletes S3 objects first, then the database row. If S3 fails, the DB row is preserved so the operation can be retried.
 - **Audit logging on every mutating action.** Every state-changing handler calls `auditLog` before responding. Payloads include enough context that the entry stays interpretable after the underlying row is deleted -- e.g. `system_share.create` records `provider` alongside `session_id` and `external_id` so the action can be attributed to Claude vs Codex even if the session row is later gone.
-- **Database timeout.** All DB operations use a 5-second context timeout (`databaseTimeout`), except user deletion (60 seconds, to allow for S3 cleanup) and card invalidation (`invalidateTimeout`, 5 minutes across all chunked batches).
+- **Database timeout.** All DB operations use a 5-second context timeout (`databaseTimeout`), except user deletion (`userDeleteTimeout`, 60 seconds, to allow for S3 cleanup; the handler also extends its response write deadline to 60 seconds so `HTTP_WRITE_TIMEOUT` doesn't cut the budget short, k98m) and card invalidation (`invalidateTimeout`, 5 minutes across all chunked batches).
 
 ## Design Decisions
 
