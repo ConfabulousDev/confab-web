@@ -2,6 +2,7 @@ package dbauth_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -397,6 +398,128 @@ func readLockState(t *testing.T, env *testutil.TestEnvironment, email string) (i
 	return attempts, lockedUntil
 }
 
+// burstWrongPasswords fires n wrong-password logins for email at once and
+// returns each call's error.
+func burstWrongPasswords(t *testing.T, store *dbauth.Store, email string, n int) []error {
+	t.Helper()
+	ctx := context.Background()
+	errs := make([]error, n)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			<-start
+			_, errs[i] = store.AuthenticatePassword(ctx, email, "wrongpassword")
+		})
+	}
+	close(start)
+	wg.Wait()
+	return errs
+}
+
+// assertBurstCappedAtMaxAttempts checks the outcome of a concurrent burst of
+// wrong guesses against an unlocked identity: exactly MaxFailedAttempts
+// guesses got a bcrypt verdict (MaxFailedAttempts-1 rejections plus the one
+// that set the lock), every other guess was turned away as locked, and the
+// identity ends locked with failed_attempts == MaxFailedAttempts.
+func assertBurstCappedAtMaxAttempts(t *testing.T, env *testutil.TestEnvironment, email string, errs []error, compares int64) {
+	t.Helper()
+	var invalid, locked int
+	for i, err := range errs {
+		switch err {
+		case db.ErrInvalidCredentials:
+			invalid++
+		case db.ErrAccountLocked:
+			locked++
+		default:
+			t.Errorf("guess %d: expected ErrInvalidCredentials or ErrAccountLocked, got %v", i, err)
+		}
+	}
+	if invalid != dbauth.MaxFailedAttempts-1 {
+		t.Errorf("concurrent wrong guesses must each be counted: expected %d ErrInvalidCredentials, got %d (and %d ErrAccountLocked)",
+			dbauth.MaxFailedAttempts-1, invalid, locked)
+	}
+	if want := len(errs) - (dbauth.MaxFailedAttempts - 1); locked != want {
+		t.Errorf("guesses past the limit must be locked out: expected %d ErrAccountLocked, got %d", want, locked)
+	}
+	attempts, lockedUntil := readLockState(t, env, email)
+	if attempts != dbauth.MaxFailedAttempts {
+		t.Errorf("failed_attempts after concurrent burst: expected %d, got %d", dbauth.MaxFailedAttempts, attempts)
+	}
+	if lockedUntil == nil {
+		t.Error("locked_until after concurrent burst: expected the identity to be locked, got NULL")
+	}
+	if compares != dbauth.MaxFailedAttempts {
+		t.Errorf("bcrypt verdicts per lock window must be capped: expected %d password comparisons, got %d",
+			dbauth.MaxFailedAttempts, compares)
+	}
+}
+
+// TestAuthenticatePasswordLockout_ConcurrentBurst: concurrent wrong guesses
+// for one identity must each be counted, so a parallel burst gets at most
+// MaxFailedAttempts password verdicts before the lock turns the rest away.
+func TestAuthenticatePasswordLockout_ConcurrentBurst(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+
+	const email = "burst@example.com"
+	if _, err := store.CreatePasswordUser(context.Background(), email, hashPassword(t, "burstpassword"), false); err != nil {
+		t.Fatalf("CreatePasswordUser failed: %v", err)
+	}
+
+	compares := dbauth.CountBcryptCompares(t)
+	errs := burstWrongPasswords(t, store, email, 20)
+	assertBurstCappedAtMaxAttempts(t, env, email, errs, compares.Load())
+}
+
+// TestAuthenticatePasswordLockout_ConcurrentBurstAfterExpiredLock: a burst
+// that arrives after a lock expired restarts the count exactly once, then is
+// capped at MaxFailedAttempts verdicts like a burst against a fresh identity.
+func TestAuthenticatePasswordLockout_ConcurrentBurstAfterExpiredLock(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+
+	const email = "burst-expired@example.com"
+	createAndLock(t, store, email, "burstexpired")
+	expireLock(t, env, email)
+
+	compares := dbauth.CountBcryptCompares(t)
+	errs := burstWrongPasswords(t, store, email, 20)
+	assertBurstCappedAtMaxAttempts(t, env, email, errs, compares.Load())
+}
+
+// TestAuthenticatePasswordUnknownEmailPaysDummyCompare: an unknown email
+// still costs exactly one bcrypt comparison (the dummy hash), so timing
+// doesn't reveal whether the email exists.
+func TestAuthenticatePasswordUnknownEmailPaysDummyCompare(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+
+	compares := dbauth.CountBcryptCompares(t)
+	_, err := store.AuthenticatePassword(context.Background(), "nobody@example.com", "whatever")
+	if err != db.ErrInvalidCredentials {
+		t.Errorf("unknown email: expected ErrInvalidCredentials, got %v", err)
+	}
+	if n := compares.Load(); n != 1 {
+		t.Errorf("unknown email must pay one dummy bcrypt comparison: expected 1, got %d", n)
+	}
+}
+
 // TestAuthenticatePasswordInactiveUser tests that inactive users cannot login
 func TestAuthenticatePasswordInactiveUser(t *testing.T) {
 	if testing.Short() {
@@ -428,6 +551,12 @@ func TestAuthenticatePasswordInactiveUser(t *testing.T) {
 	_, err = store.AuthenticatePassword(ctx, "inactive@example.com", password)
 	if err != db.ErrInvalidCredentials {
 		t.Errorf("expected ErrInvalidCredentials for inactive user, got %v", err)
+	}
+
+	// The attempt is counted before the password is checked and is not
+	// reset for an inactive user, even with the correct password.
+	if attempts, _ := readLockState(t, env, "inactive@example.com"); attempts != 1 {
+		t.Errorf("failed_attempts after inactive user's login: expected 1 (attempt stays counted), got %d", attempts)
 	}
 }
 
