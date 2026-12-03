@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import HomePage from './HomePage';
+import { clearDemoIdentityMeta, setDemoIdentityMeta } from '@/test/demoIdentityMeta';
 
 // useAuth — mutable per test
 const mockUseAuth = vi.fn();
@@ -27,12 +28,6 @@ vi.mock('react-router-dom', async () => {
 vi.mock('@/components/CTALinks', () => ({ default: () => null }));
 vi.mock('@/components/HeroCards', () => ({ default: () => null }));
 
-declare global {
-  interface Window {
-    __DEMO_IDENTITY__?: unknown;
-  }
-}
-
 function renderHome() {
   return render(
     <MemoryRouter initialEntries={['/']}>
@@ -47,7 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete window.__DEMO_IDENTITY__;
+  clearDemoIdentityMeta();
 });
 
 describe('HomePage post-login redirect', () => {
@@ -67,7 +62,7 @@ describe('HomePage post-login redirect', () => {
   });
 
   it('redirects the demo identity to /sessions (no ?owner=)', async () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     mockUseAuth.mockReturnValue({
       user: { email: 'demo@confabulous.dev' },
       loading: false,
@@ -80,7 +75,7 @@ describe('HomePage post-login redirect', () => {
   });
 
   it('still pre-fills ?owner= for a non-demo user in a demo deployment', async () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     mockUseAuth.mockReturnValue({
       user: { email: 'alice@example.com' },
       loading: false,

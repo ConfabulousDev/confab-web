@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
-	htmltemplate "html/template"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -215,24 +215,23 @@ func enforceReadOnly(database *db.DB) func(http.Handler) http.Handler {
 	}
 }
 
-// RenderDemoBannerScriptTag returns the <script> tag that exposes the
-// demo identity email to the frontend via window.__DEMO_IDENTITY__.
-// Returns "" when email is empty (so serveSPA can branch on the empty
-// string instead of duplicating the demo-mode check). The email is
-// JS-string-escaped via html/template so a misconfigured
-// DEMO_IDENTITY_EMAIL cannot become an XSS vector even if startup
+// RenderDemoIdentityMetaTag returns the <meta name="confab-demo-identity">
+// tag that passes the demo identity email to the frontend (read by
+// frontend/src/utils/demoIdentity.ts). Returns "" when email is empty (so
+// serveSPA can branch on the empty string instead of duplicating the
+// demo-mode check).
+//
+// A meta tag, not an inline <script>, so the CSP can send script-src 'self'
+// with no 'unsafe-inline' (vnh4). The email is attribute-escaped
+// (html.EscapeString escapes < > & ' ") so a misconfigured
+// DEMO_IDENTITY_EMAIL cannot break out of content="…" even if startup
 // validation is bypassed (defense in depth — IsValidEmail rejects
 // payload-bearing emails on its own).
-//
-// html/template's JSEscapeString escapes < > & ' " and U+2028/2029,
-// closing both the </script>-breakout and the JS-string-breakout
-// vectors. text/template's same-named helper does NOT escape angle
-// brackets — keep this import explicit.
-func RenderDemoBannerScriptTag(email string) string {
+func RenderDemoIdentityMetaTag(email string) string {
 	if email == "" {
 		return ""
 	}
-	return fmt.Sprintf(`<script>window.__DEMO_IDENTITY__ = "%s";</script>`, htmltemplate.JSEscapeString(email))
+	return `<meta name="confab-demo-identity" content="` + html.EscapeString(email) + `">`
 }
 
 // isDemoLoginEmail reports whether the provided email matches the

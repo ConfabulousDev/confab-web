@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Header from './Header';
 import { AppConfigContext } from '@/contexts/AppConfigContext';
 import { defaultAppConfig } from '@/contexts/appConfigDefaults';
+import { clearDemoIdentityMeta, setDemoIdentityMeta } from '@/test/demoIdentityMeta';
 
 // Mock user for authenticated state
 const mockUser = {
@@ -91,18 +92,19 @@ export const LoggedInWithOrganization: Story = {
   ],
 };
 
-// CF-483: when DEMO_IDENTITY_EMAIL is set, the backend injects
-// window.__DEMO_IDENTITY__ and the header shows a "demo" badge next to
-// the logo. Set it during the first render (the useState initializer), not
-// only in the effect: Logo reads it while rendering, before effects run.
+// CF-483: when DEMO_IDENTITY_EMAIL is set, the backend injects a
+// <meta name="confab-demo-identity"> tag and the header shows a "demo" badge
+// next to the logo. Set it during the first render (the useState
+// initializer), not only in the effect: Logo reads it while rendering,
+// before effects run.
 function WithDemoIdentity({ email, children }: { email: string; children: ReactNode }) {
   useState(() => {
-    window.__DEMO_IDENTITY__ = email;
+    setDemoIdentityMeta(email);
   });
   useEffect(() => {
-    window.__DEMO_IDENTITY__ = email;
+    setDemoIdentityMeta(email);
     return () => {
-      delete window.__DEMO_IDENTITY__;
+      clearDemoIdentityMeta();
     };
   }, [email]);
   return <>{children}</>;
