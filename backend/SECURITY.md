@@ -163,6 +163,7 @@ Headless flow: the same key can also be obtained via the OAuth 2.0 device-code f
 **Password-login lockout (4ah9):**
 
 - ✅ **Per-identity lockout.** `POST /auth/password/login` locks a password identity for 15 minutes after 5 consecutive failed attempts (`MaxFailedAttempts` / `LockoutDuration` in `internal/db/dbauth/password.go`); while locked, even the correct password is refused. A successful login or an expired lock restarts the count, so the first wrong password after a lockout ends does not re-lock the account. The count lives in `identity_passwords`, so it survives restarts and is shared across instances.
+- ✅ **Counted before the password is checked (g0j9).** Each attempt is counted in a short transaction that row-locks the `identity_passwords` row (`SELECT … FOR UPDATE`), increments `failed_attempts` and sets the lock on the 5th attempt; bcrypt runs afterwards with no transaction or row lock held, and a correct password resets the count. Concurrent guesses can't lose increments or slip in before the lock commits, so an identity gets at most 5 password verdicts per lock window under any concurrency, across instances and independent of the per-IP rate limiter. An inactive user's attempt stays counted even with the correct password.
 
 ### Admin authorization (5k4v)
 
