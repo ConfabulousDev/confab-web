@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import LoginPage from './LoginPage';
+import { clearDemoIdentityMeta, setDemoIdentityMeta } from '@/test/demoIdentityMeta';
 
 // Mock useAuth
 const mockUseAuth = vi.fn();
@@ -44,12 +45,12 @@ describe('LoginPage', () => {
       user: null,
     });
     mockNavigate.mockClear();
-    delete window.__DEMO_IDENTITY__;
+    clearDemoIdentityMeta();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    delete window.__DEMO_IDENTITY__;
+    clearDemoIdentityMeta();
   });
 
   function mockFetchConfig(providers: Array<{ name: string; display_name: string; login_url: string }>) {
@@ -156,7 +157,7 @@ describe('LoginPage', () => {
   // exception clicking "Log in as yourself" would bounce them right back to
   // /sessions and they could never escape the demo session.
   it('does NOT redirect when authenticated user is the demo identity', async () => {
-    window.__DEMO_IDENTITY__ = 'demo@example.com';
+    setDemoIdentityMeta('demo@example.com');
     mockUseAuth.mockReturnValue({
       isAuthenticated: true,
       loading: false,
@@ -177,7 +178,7 @@ describe('LoginPage', () => {
 
   // Real user (not demo identity) while demo mode is on still gets redirected.
   it('still redirects real authenticated users when demo mode is configured', async () => {
-    window.__DEMO_IDENTITY__ = 'demo@example.com';
+    setDemoIdentityMeta('demo@example.com');
     mockUseAuth.mockReturnValue({
       isAuthenticated: true,
       loading: false,

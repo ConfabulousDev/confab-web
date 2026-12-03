@@ -118,10 +118,11 @@ components/     →  renders typed SessionDetail
 - Colors and spacing use CSS custom properties from `styles/variables.css`.
 - The `[data-theme="dark"]` selector drives dark mode. Never hardcode colors.
 - Mobile Safari: `index.html` sets `viewport-fit=cover`, so the page extends under the notch, home indicator and toolbar. Anything `position: fixed` against a viewport edge adds the matching `--safe-top/right/bottom/left` token (e.g. `bottom: calc(var(--spacing-xl) + var(--safe-bottom))`). Viewport-height sizing pairs a `vh` fallback with a `dvh` override (`max-height: 90vh; max-height: 90dvh;`). `styles/safeArea.test.ts` guards both.
+- No inline script: the backend CSP is `script-src 'self'` (vnh4), so `index.html` loads only external scripts and has no inline handlers. The pre-paint theme bootstrap is `public/theme-init.js`, the first script in `<head>`, classic and blocking (no `type="module"`/`async`/`defer`). `indexHtml.test.ts` guards both and covers the bootstrap's theme choice.
 
 ### Browser storage and third-party requests
 
-- The app keeps only strictly-necessary client storage: `localStorage['confab-theme']` (`index.html`, `contexts/ThemeContext.tsx`), `localStorage['quickstart-cta-dismissed']` (`components/QuickstartCTA.tsx`) and `sessionStorage['chunk_reload_attempted:<path>']` (`components/ErrorBoundary.tsx`). That, plus the auth-only cookies in `backend/internal/auth`, is why there is no consent banner (5z5r).
+- The app keeps only strictly-necessary client storage: `localStorage['confab-theme']` (`public/theme-init.js`, `contexts/ThemeContext.tsx`), `localStorage['quickstart-cta-dismissed']` (`components/QuickstartCTA.tsx`) and `sessionStorage['chunk_reload_attempted:<path>']` (`components/ErrorBoundary.tsx`). That, plus the auth-only cookies in `backend/internal/auth`, is why there is no consent banner (5z5r).
 - Adding or changing a storage key means updating the Cookie Policy (`frontend/src/legal/cookies.md`).
 - Nothing loads from a third-party origin at page load. The Lobster wordmark font is self-hosted via `@fontsource/lobster` (imported in `main.tsx` and `.storybook/preview.tsx`), and the CSP in `backend/internal/api/server.go` allows only `'self'` for fonts and styles. Don't add CDN fonts, scripts or trackers without revisiting the policies and the CSP.
 

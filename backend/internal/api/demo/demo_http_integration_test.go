@@ -360,19 +360,22 @@ func TestDemo_LogoutPreservesSharedSessionRow(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// Banner script injection (happy path) — XSS escaping covered by unit test.
+// Demo identity meta tag (happy path) — XSS escaping covered by unit test.
 // -----------------------------------------------------------------------------
 
-func TestDemo_BannerScriptInjected(t *testing.T) {
+func TestDemo_IdentityMetaTagRendered(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	out := auth.RenderDemoBannerScriptTag(demoEmail)
-	if !strings.Contains(out, "window.__DEMO_IDENTITY__") {
-		t.Errorf("script tag missing window.__DEMO_IDENTITY__: %q", out)
+	out := auth.RenderDemoIdentityMetaTag(demoEmail)
+	if !strings.HasPrefix(out, `<meta name="confab-demo-identity" content="`) {
+		t.Errorf("meta tag missing confab-demo-identity name: %q", out)
 	}
 	if !strings.Contains(out, demoEmail) {
-		t.Errorf("script tag missing demo email: %q", out)
+		t.Errorf("meta tag missing demo email: %q", out)
+	}
+	if strings.Contains(out, "<script") {
+		t.Errorf("demo identity must not be an inline script: %q", out)
 	}
 }
 
@@ -401,12 +404,12 @@ func TestDemo_RegressionEnvUnsetNoBehaviorChange(t *testing.T) {
 		}
 	})
 
-	// No demo banner script in any HTML response (no static dir
+	// No demo identity meta in any HTML response (no static dir
 	// configured, so / returns JSON — we just assert the injection helper
 	// is properly no-op for empty email).
-	t.Run("RenderDemoBannerScriptTag empty for empty email", func(t *testing.T) {
-		if got := auth.RenderDemoBannerScriptTag(""); got != "" {
-			t.Errorf("RenderDemoBannerScriptTag(\"\") = %q, want \"\"", got)
+	t.Run("RenderDemoIdentityMetaTag empty for empty email", func(t *testing.T) {
+		if got := auth.RenderDemoIdentityMetaTag(""); got != "" {
+			t.Errorf("RenderDemoIdentityMetaTag(\"\") = %q, want \"\"", got)
 		}
 	})
 

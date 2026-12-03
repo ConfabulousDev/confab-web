@@ -57,27 +57,45 @@ func TestCSPAllowsNoThirdPartyFonts(t *testing.T) {
 	}
 }
 
-// Each mode has exactly one CSP and it allows no third-party origin: the
-// only non-'self' sources are inline script/style and data:/https: images.
-// A new third-party embed must update this test deliberately.
+// Both modes send one identical CSP and it allows no third-party origin: the
+// only non-'self' sources are inline style and data:/https: images. There is
+// no inline script anywhere (vnh4): the theme bootstrap is /theme-init.js and
+// the demo identity is a <meta> tag. A new third-party embed must update this
+// test deliberately.
 func TestCSPIsExactlySelfOnlyPerMode(t *testing.T) {
+	const want = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'"
 	modes := []struct {
-		name, staticDir, want string
+		name, staticDir string
 	}{
-		{"static SPA", "/srv/static",
-			"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'"},
-		{"API only", "",
-			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'"},
+		{"static SPA", "/srv/static"},
+		{"API only", ""},
 	}
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {
 			csp := cspFor(t, m.staticDir)
-			if csp != m.want {
-				t.Errorf("CSP = %q, want %q", csp, m.want)
+			if csp != want {
+				t.Errorf("CSP = %q, want %q", csp, want)
 			}
 			if got := cspDirective(csp, "frame-src"); got != "" {
 				t.Errorf("CSP must not set frame-src (no third-party frames); got %q", got)
 			}
 		})
+	}
+}
+
+// script-src must never allow inline or eval'd script in any mode: with
+// 'unsafe-inline', any sanitizer bypass in rendered transcript HTML (an
+// <img onerror>, say) would execute.
+func TestCSPScriptSrcAllowsNoInlineOrEvalInAnyMode(t *testing.T) {
+	for _, staticDir := range []string{"/srv/static", ""} {
+		scriptSrc := cspDirective(cspFor(t, staticDir), "script-src")
+		if scriptSrc != "'self'" {
+			t.Errorf("STATIC_FILES_DIR=%q: script-src must be exactly 'self'; got %q", staticDir, scriptSrc)
+		}
+		for _, bad := range []string{"'unsafe-inline'", "'unsafe-eval'"} {
+			if strings.Contains(scriptSrc, bad) {
+				t.Errorf("STATIC_FILES_DIR=%q: script-src must not contain %s; got %q", staticDir, bad, scriptSrc)
+			}
+		}
 	}
 }

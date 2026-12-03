@@ -735,7 +735,7 @@ func (s *Server) serveSPA(staticDir string) http.HandlerFunc {
 	cleanStaticDir := filepath.Clean(staticDir)
 
 	// Pre-process index.html at startup: make the link-preview image URL
-	// absolute and inject the demo banner state hook before </head> if
+	// absolute and inject the demo identity meta tag before </head> if
 	// enabled. Done once at boot so per-request serving is just a Write.
 	indexPath := filepath.Join(cleanStaticDir, "index.html")
 	var processedIndex []byte
@@ -747,10 +747,11 @@ func (s *Server) serveSPA(staticDir string) http.HandlerFunc {
 		if s.frontendURL != "" {
 			processed = strings.ReplaceAll(processed, `content="/og-image.png"`, `content="`+html.EscapeString(s.frontendURL)+`/og-image.png"`)
 		}
-		// CF-483: RenderDemoBannerScriptTag returns "" when DemoIdentityEmail
-		// is unset, so this is a no-op in non-demo deployments.
-		if demoScript := auth.RenderDemoBannerScriptTag(s.oauthConfig.DemoIdentityEmail); demoScript != "" {
-			processed = strings.Replace(processed, "</head>", "    "+demoScript+"\n  </head>", 1)
+		// CF-483: RenderDemoIdentityMetaTag returns "" when DemoIdentityEmail
+		// is unset, so this is a no-op in non-demo deployments. A meta tag,
+		// not an inline script: the CSP is script-src 'self' (vnh4).
+		if demoMeta := auth.RenderDemoIdentityMetaTag(s.oauthConfig.DemoIdentityEmail); demoMeta != "" {
+			processed = strings.Replace(processed, "</head>", "    "+demoMeta+"\n  </head>", 1)
 		}
 		processedIndex = []byte(processed)
 	}
@@ -798,6 +799,11 @@ func (s *Server) serveSPA(staticDir string) http.HandlerFunc {
 			// Always serve processed index.html (may have the demo hook injected)
 			serveIndex(w, r)
 			return
+		} else if requestPath == "/theme-init.js" {
+			// The theme bootstrap must stay a classic blocking script, so Vite
+			// can't fingerprint it into /assets/. Revalidate on every load so a
+			// change ships immediately.
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 
 		// File exists, serve it
@@ -859,27 +865,19 @@ func requireUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return userID, ok
 }
 
+// contentSecurityPolicy is sent on every response, in static-files and
+// API-only mode alike. There is no inline script anywhere (vnh4): the theme
+// bootstrap is /theme-init.js and the demo identity is a <meta> tag, so
+// script-src is 'self' only. style-src still allows inline styles (the
+// server-rendered OAuth/device/account-deletion pages use them).
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+
 // securityHeadersMiddleware creates middleware that adds appropriate security headers
 func securityHeadersMiddleware() func(http.Handler) http.Handler {
-	staticDir := os.Getenv("STATIC_FILES_DIR")
-	servingStatic := staticDir != ""
-
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Content-Security-Policy: Prevents XSS attacks
-			// Different policies for static frontend vs API-only mode
-			if servingStatic {
-				// Relaxed CSP for SPA frontend: allows inline scripts needed for SPA bootstrap
-				// - script-src 'self' 'unsafe-inline': Allow inline scripts (React apps may need this)
-				// - style-src 'self' 'unsafe-inline': Allow inline styles
-				w.Header().Set("Content-Security-Policy",
-					"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
-			} else {
-				// Strict CSP for API-only mode
-				// - script-src 'self': Only execute scripts from same origin
-				w.Header().Set("Content-Security-Policy",
-					"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
-			}
+			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 
 			// X-Frame-Options: Prevents clickjacking attacks
 			// DENY: Page cannot be embedded in any iframe

@@ -5,86 +5,75 @@ import (
 	"testing"
 )
 
-// CF-483 B3: the banner script-tag renderer must escape the demo email
-// so a misconfigured DEMO_IDENTITY_EMAIL cannot break out of the JS
-// string context and execute arbitrary script. validation.IsValidEmail
-// rejects payload-bearing emails at startup, but this is the
-// defense-in-depth escaping layer.
+// CF-483 / vnh4: the demo identity reaches the frontend as a
+// <meta name="confab-demo-identity" content="…"> tag (no inline script, so
+// the CSP can send script-src 'self'). The renderer must attribute-escape
+// the email so a misconfigured DEMO_IDENTITY_EMAIL cannot break out of the
+// content="…" attribute. validation.IsValidEmail rejects payload-bearing
+// emails at startup; this is the defense-in-depth escaping layer.
 
-func TestRenderDemoBannerScriptTag_EmptyEmail(t *testing.T) {
-	if got := RenderDemoBannerScriptTag(""); got != "" {
-		t.Errorf("RenderDemoBannerScriptTag(\"\") = %q, want \"\"", got)
+const (
+	demoMetaPrefix = `<meta name="confab-demo-identity" content="`
+	demoMetaSuffix = `">`
+)
+
+// demoMetaContent returns the raw (still-escaped) content attribute value,
+// failing when out is not in the expected framing.
+func demoMetaContent(t *testing.T, out string) string {
+	t.Helper()
+	if !strings.HasPrefix(out, demoMetaPrefix) || !strings.HasSuffix(out, demoMetaSuffix) {
+		t.Fatalf("output not in expected <meta> framing; got %q", out)
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(out, demoMetaPrefix), demoMetaSuffix)
+}
+
+func TestRenderDemoIdentityMetaTag_EmptyEmail(t *testing.T) {
+	if got := RenderDemoIdentityMetaTag(""); got != "" {
+		t.Errorf("RenderDemoIdentityMetaTag(\"\") = %q, want \"\"", got)
 	}
 }
 
-func TestRenderDemoBannerScriptTag_HappyPath(t *testing.T) {
-	out := RenderDemoBannerScriptTag("demo@confabulous.dev")
-	if !strings.Contains(out, "window.__DEMO_IDENTITY__") {
-		t.Errorf("output missing window.__DEMO_IDENTITY__: %q", out)
-	}
-	if !strings.Contains(out, "demo@confabulous.dev") {
-		t.Errorf("output missing demo email: %q", out)
-	}
-	if !strings.Contains(out, "<script") || !strings.Contains(out, "</script>") {
-		t.Errorf("output not wrapped in <script>...</script>: %q", out)
+func TestRenderDemoIdentityMetaTag_HappyPath(t *testing.T) {
+	const want = `<meta name="confab-demo-identity" content="demo@confabulous.dev">`
+	if got := RenderDemoIdentityMetaTag("demo@confabulous.dev"); got != want {
+		t.Errorf("RenderDemoIdentityMetaTag = %q, want %q", got, want)
 	}
 }
 
-// XSS attempt via embedded </script>. validation.IsValidEmail would
-// reject this at boot, but if it ever doesn't, html/template's JS
-// escaper must neutralize the breakout.
-func TestRenderDemoBannerScriptTag_EscapesScriptCloseTag(t *testing.T) {
-	payload := `"</script><script>alert(1)</script>@x`
-	out := RenderDemoBannerScriptTag(payload)
-
-	// The literal </script> sequence must not survive in raw form
-	// anywhere except the legitimate closing tag of our injected
-	// <script>. We check by counting: exactly ONE </script> for the
-	// wrapping tag.
-	count := strings.Count(out, "</script>")
-	if count != 1 {
-		t.Errorf("found %d </script> tokens (want exactly 1, our own closer); output:\n%s", count, out)
-	}
-
-	// The literal "alert(1)" string is okay to see (it's inside a JS
-	// string), but it must not appear adjacent to an unescaped
-	// <script> opening tag that would actually execute.
-	if strings.Contains(out, "<script>alert(1)") {
-		t.Errorf("payload broke out of JS string context; output:\n%s", out)
+// The output is never a script: no inline script may reach index.html.
+func TestRenderDemoIdentityMetaTag_IsNotAScript(t *testing.T) {
+	out := RenderDemoIdentityMetaTag("demo@confabulous.dev")
+	if strings.Contains(strings.ToLower(out), "<script") || strings.Contains(out, "__DEMO_IDENTITY__") {
+		t.Errorf("demo identity must not be rendered as a script; got %q", out)
 	}
 }
 
-// XSS attempt via raw < character. html/template's JS escape converts
-// < to < — anything weaker fails this test.
-func TestRenderDemoBannerScriptTag_EscapesAngleBrackets(t *testing.T) {
-	out := RenderDemoBannerScriptTag(`<svg/onload=alert(1)>@x`)
-	if strings.Contains(out, "<svg/onload") {
-		t.Errorf("raw <svg ...> survived escaping; output:\n%s", out)
+// Every attribute-breaking character is entity-escaped inside content="…".
+func TestRenderDemoIdentityMetaTag_EscapesAttributeBreakers(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`a"b@x`, `a&#34;b@x`},
+		{`a'b@x`, `a&#39;b@x`},
+		{`a<b@x`, `a&lt;b@x`},
+		{`a>b@x`, `a&gt;b@x`},
+		{`a&b@x`, `a&amp;b@x`},
 	}
-}
-
-// XSS attempt via raw quote. html/template's JSEscapeString must emit
-// an escaped \" rather than a raw " that would otherwise close the
-// string literal and start a new statement.
-func TestRenderDemoBannerScriptTag_EscapesQuote(t *testing.T) {
-	payload := `a"; alert(1); var b="@x`
-	out := RenderDemoBannerScriptTag(payload)
-	// Strip the opening `= "` and closing `";</script>` framing so we
-	// only inspect the JS-string body.
-	const prefix = `<script>window.__DEMO_IDENTITY__ = "`
-	const suffix = `";</script>`
-	if !strings.HasPrefix(out, prefix) || !strings.HasSuffix(out, suffix) {
-		t.Fatalf("output not in expected framing; got %q", out)
-	}
-	body := strings.TrimSuffix(strings.TrimPrefix(out, prefix), suffix)
-	// Every " in the body must be preceded by a \ (escaped). An
-	// unescaped " would close the string literal.
-	for i := 0; i < len(body); i++ {
-		if body[i] != '"' {
-			continue
+	for _, c := range cases {
+		if got := demoMetaContent(t, RenderDemoIdentityMetaTag(c.in)); got != c.want {
+			t.Errorf("content for %q = %q, want %q", c.in, got, c.want)
 		}
-		if i == 0 || body[i-1] != '\\' {
-			t.Errorf("unescaped \" at offset %d broke out of JS string body=%q", i, body)
+	}
+}
+
+// XSS attempt: close the attribute and the tag, then open a script.
+func TestRenderDemoIdentityMetaTag_EscapesBreakoutPayload(t *testing.T) {
+	out := RenderDemoIdentityMetaTag(`"><script>alert(1)</script>@x`)
+	content := demoMetaContent(t, out)
+	for _, raw := range []string{`"`, `<`, `>`} {
+		if strings.Contains(content, raw) {
+			t.Errorf("raw %s survived escaping in content=%q", raw, content)
 		}
+	}
+	if strings.Contains(strings.ToLower(out), "<script") {
+		t.Errorf("payload produced a <script> tag; output: %q", out)
 	}
 }

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDemoIdentity, isDemoViewer, notifyReadOnlyDemo, READ_ONLY_EVENT } from './demoIdentity';
+import { clearDemoIdentityMeta, setDemoIdentityMeta } from '@/test/demoIdentityMeta';
 
-// CF-483: getDemoIdentity must defensively read window.__DEMO_IDENTITY__
-// and only return a non-empty string. Anything else returns null so
-// downstream components stay hidden.
+// CF-483 / vnh4: getDemoIdentity reads the backend-injected
+// <meta name="confab-demo-identity" content="…"> tag and only returns a
+// non-empty string. Anything else returns null so downstream components
+// stay hidden.
 
 declare global {
   interface Window {
@@ -12,31 +14,43 @@ declare global {
 }
 
 afterEach(() => {
+  clearDemoIdentityMeta();
   delete window.__DEMO_IDENTITY__;
 });
 
 describe('getDemoIdentity', () => {
-  it('returns null when global is undefined', () => {
+  it('returns null when the meta tag is missing', () => {
     expect(getDemoIdentity()).toBeNull();
   });
 
-  it('returns null when global is empty string', () => {
-    window.__DEMO_IDENTITY__ = '';
+  it('returns null when the meta tag content is empty', () => {
+    setDemoIdentityMeta('');
     expect(getDemoIdentity()).toBeNull();
   });
 
-  it('returns null when global is non-string', () => {
-    window.__DEMO_IDENTITY__ = 123;
-    expect(getDemoIdentity()).toBeNull();
-    window.__DEMO_IDENTITY__ = { email: 'demo@example.com' };
-    expect(getDemoIdentity()).toBeNull();
-    window.__DEMO_IDENTITY__ = null;
+  it('returns null when the meta tag has no content attribute', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'confab-demo-identity';
+    document.head.appendChild(meta);
     expect(getDemoIdentity()).toBeNull();
   });
 
-  it('returns the email when global is a non-empty string', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+  it('returns the email when the meta tag carries a non-empty content', () => {
+    setDemoIdentityMeta('demo@confabulous.dev');
     expect(getDemoIdentity()).toBe('demo@confabulous.dev');
+  });
+
+  it('returns the decoded email when the backend entity-escaped it', () => {
+    document.head.insertAdjacentHTML(
+      'beforeend',
+      '<meta name="confab-demo-identity" content="a&amp;b@example.com">',
+    );
+    expect(getDemoIdentity()).toBe('a&b@example.com');
+  });
+
+  it('ignores a leftover window.__DEMO_IDENTITY__ global (the old inline-script transport)', () => {
+    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    expect(getDemoIdentity()).toBeNull();
   });
 });
 
@@ -49,12 +63,12 @@ describe('isDemoViewer', () => {
   });
 
   it('returns true when demo mode is on and the email matches', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     expect(isDemoViewer('demo@confabulous.dev')).toBe(true);
   });
 
   it('returns false when demo mode is on but the email does not match', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     expect(isDemoViewer('alice@example.com')).toBe(false);
     expect(isDemoViewer(undefined)).toBe(false);
     expect(isDemoViewer(null)).toBe(false);

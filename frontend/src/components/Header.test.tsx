@@ -16,12 +16,7 @@ vi.mock('./ThemeToggle', () => ({ default: () => null }));
 vi.mock('./UpdateBadge', () => ({ default: () => null }));
 
 import { useAuth } from '@/hooks/useAuth';
-
-declare global {
-  interface Window {
-    __DEMO_IDENTITY__?: unknown;
-  }
-}
+import { clearDemoIdentityMeta, setDemoIdentityMeta } from '@/test/demoIdentityMeta';
 
 beforeEach(() => {
   vi.mocked(useAuth).mockReturnValue({
@@ -35,7 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete window.__DEMO_IDENTITY__;
+  clearDemoIdentityMeta();
 });
 
 function renderHeader() {
@@ -67,8 +62,8 @@ describe('Header logo badge', () => {
     expect(screen.queryByText(/demo/i)).toBeNull();
   });
 
-  it('renders a "demo" badge when window.__DEMO_IDENTITY__ is set', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+  it('renders a "demo" badge when the demo identity meta tag is set', () => {
+    setDemoIdentityMeta('demo@confabulous.dev');
     renderHeader();
     expect(screen.getByRole('link', { name: /^Confabulous Code\s*demo$/ })).toBeInTheDocument();
     expect(screen.getByText('demo')).toBeInTheDocument();
@@ -84,7 +79,7 @@ describe('Header logo badge', () => {
   });
 
   it('keeps the demo badge as the only span inside the wordmark link', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     renderHeader();
     const link = screen.getByRole('link', { name: /^Confabulous Code\s*demo$/ });
     const spans = link.querySelectorAll('span');
@@ -92,8 +87,8 @@ describe('Header logo badge', () => {
     expect(spans[0]).toHaveTextContent('demo');
   });
 
-  it('still renders no badge when window.__DEMO_IDENTITY__ is an empty string', () => {
-    window.__DEMO_IDENTITY__ = '';
+  it('still renders no badge when the demo identity meta tag is empty', () => {
+    setDemoIdentityMeta('');
     renderHeader();
     expect(screen.queryByText(/demo/i)).toBeNull();
   });
@@ -110,7 +105,7 @@ describe('Header nav links — owner pre-filter', () => {
   });
 
   it('Sessions link omits ?owner= when the current user IS the demo identity', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     signInAs('demo@confabulous.dev');
     renderHeader();
     const link = screen.getByRole('link', { name: 'Sessions' });
@@ -118,7 +113,7 @@ describe('Header nav links — owner pre-filter', () => {
   });
 
   it('Sessions link still pre-fills ?owner= when demo mode is on but the user is NOT the demo identity', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     signInAs('alice@example.com');
     renderHeader();
     const link = screen.getByRole('link', { name: 'Sessions' });
@@ -140,7 +135,7 @@ describe('Header nav links — owner pre-filter', () => {
   });
 
   it('Trends link omits ?owner= when the current user IS the demo identity', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     signInAs('demo@confabulous.dev');
     renderHeader();
     const link = screen.getByRole('link', { name: 'Trends' });
@@ -148,7 +143,7 @@ describe('Header nav links — owner pre-filter', () => {
   });
 
   it('Trends link still pre-fills ?owner= when demo mode is on but the user is NOT the demo identity', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     signInAs('alice@example.com');
     renderHeader();
     const link = screen.getByRole('link', { name: 'Trends' });
@@ -188,7 +183,7 @@ describe('Header dropdown — docs & issue links (CF-571)', () => {
   });
 
   it('still shows docs & issue links for the demo identity', () => {
-    window.__DEMO_IDENTITY__ = 'demo@confabulous.dev';
+    setDemoIdentityMeta('demo@confabulous.dev');
     signInAs('demo@confabulous.dev');
     renderHeader();
     openMenu();

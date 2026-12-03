@@ -425,7 +425,7 @@ All security headers are applied to every response:
 
 **Purpose:** Prevent XSS attacks by controlling resource loading
 
-**API-Only Mode:**
+One policy for both modes (API-only and SPA with `STATIC_FILES_DIR`):
 ```
 Content-Security-Policy: default-src 'self';
                          script-src 'self';
@@ -436,22 +436,14 @@ Content-Security-Policy: default-src 'self';
                          frame-ancestors 'none'
 ```
 
-**SPA Mode (with STATIC_FILES_DIR):**
-```
-Content-Security-Policy: default-src 'self';
-                         script-src 'self' 'unsafe-inline';  // React apps may need inline
-                         style-src 'self' 'unsafe-inline';
-                         img-src 'self' data: https:;
-                         font-src 'self';
-                         connect-src 'self';
-                         frame-ancestors 'none'
-```
+`script-src` has no `'unsafe-inline'`: the served `index.html` carries no inline script. The theme bootstrap is the external classic script `/theme-init.js` (`frontend/public/theme-init.js`, served with `Cache-Control: no-cache`), and in demo mode the identity is a `<meta name="confab-demo-identity">` tag (`auth.RenderDemoIdentityMetaTag`), not a script. Tests guard this: `security_headers_test.go` pins the policy, `serve_spa_test.go` fails on any inline `<script>` in the served HTML, and `frontend/src/indexHtml.test.ts` fails on any inline script or handler in `index.html`. Self-hosters who inject inline `<script>` tags at a reverse proxy (analytics, say) must serve them as same-origin external files instead.
+
+`style-src` still allows `'unsafe-inline'` for the server-rendered OAuth, device-flow and account-deletion pages.
 
 **What it prevents:**
-- ❌ Inline `<script>` tags (except in SPA mode)
+- ❌ Inline `<script>` tags and inline event handlers (`onerror=`, `onclick=`), so a sanitizer bypass in rendered transcript HTML can't run script
 - ❌ External JavaScript from CDNs
 - ❌ iframe embedding
-- ❌ Form submissions to external domains
 
 #### X-Frame-Options
 
