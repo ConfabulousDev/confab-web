@@ -6,7 +6,8 @@ S3/MinIO object storage client for session file chunks: upload, download, list, 
 
 | File | Role |
 |------|------|
-| `s3.go` | `S3Storage` struct, `NewS3Storage` constructor, core operations (`Download`, `Delete`), provider-aware chunk operations (`UploadChunk`, `ListChunks`, `DeleteAllSessionChunks`), account-wide `DeleteAllUserData`, the listing helper all three list through (`forEachObject`, with its cancel-and-drain loop `consumeListing`), the shared key builders (`sessionChunksPrefix`, `chunkPrefix`), the `maxLineNumber` bound, error classification (`classifyStorageError`), sentinel errors, and safety constants (`MaxChunksPerFile`, `MaxAgentFiles`) |
+| `s3.go` | `S3Storage` struct, `NewS3Storage` constructor (and `newS3Storage`, which also takes an HTTP transport for tests), core operations (`Download`, `Delete`), provider-aware chunk operations (`UploadChunk`, `ListChunks`, `DeleteAllSessionChunks`), account-wide `DeleteAllUserData`, the listing helper all three list through (`forEachObject`, with its cancel-and-drain loop `consumeListing`), the batched prefix delete behind both deletes (`deletePrefix`, `removeKeys`, `deleteBatchSize`), the shared key builders (`sessionChunksPrefix`, `chunkPrefix`), the `maxLineNumber` bound, error classification (`classifyStorageError`), sentinel errors, and safety constants (`MaxChunksPerFile`, `MaxAgentFiles`) |
+| `export_test.go` | `NewS3StorageWithTransport` (= `newS3Storage`) for the `storage_test` integration tests |
 | `chunks.go` | Chunk processing: `ParseChunkKey`, `DownloadAndMergeChunks`, `DownloadChunks` (parallel with bounded concurrency), `WriteMergedLines` (the merge streamed to an `io.Writer`), `ValidateMerge`, the `ChunkInfo` type, and internal helpers (`mergeChunks`, `buildLineIndex`, `writeLines`, `mergeMaxLine`, `splitLines`) |
 
 ## Key Types
@@ -29,6 +30,7 @@ All chunk methods take a `provider string` argument (one of `models.CanonicalPro
 - **`ValidateMerge(chunks)`** -- The `maxMergeLines` check alone, without reading chunk data. `WriteMergedLines` returns this error before writing anything, so an HTTP handler calls it before sending headers to keep a 500.
 - **`DeleteAllSessionChunks(ctx, userID, provider, externalID)`** -- Deletes all chunks under a session's provider-scoped prefix. Chunks written under a different provider for the same `(userID, externalID)` are untouched.
 - **`DeleteAllUserData(ctx, userID)`** -- Deletes every object under `{userID}/` (all providers, sessions, and files). Used by admin user deletion.
+- Both deletes go through `deletePrefix` (k98m): batched DeleteObjects requests of up to 1,000 keys (`deleteBatchSize`), fed from the listing, one batch at a time, stopping at the first failed batch (its first per-key error is returned). An empty prefix sends no delete request. Each call logs one `deleted objects` line with the count, `duration_ms` and any error.
 - **`ParseChunkKey(key)`** -- Extracts first/last line numbers from a chunk S3 key. Opaque to the provider segment.
 
 ## How to Extend
@@ -45,6 +47,7 @@ All chunk methods take a `provider string` argument (one of `models.CanonicalPro
 - `fileName` may itself contain slashes (e.g. the workflow subagent path `subagents/workflows/<runId>/agent-<id>.jsonl`, CF-532). Those slashes simply become extra S3 key segments; `chunkPrefix`/`UploadChunk`/`ListChunks`/`DownloadAndMergeChunks` round-trip them unchanged.
 - `ListChunks` enforces `MaxChunksPerFile` as a hard limit to prevent unbounded memory from listing.
 - Every `ListObjects` consumer goes through `forEachObject`; never range minio's channel directly. minio-go's producer goroutine blocks forever on an unread channel, even after cancel (it sends `ctx.Err()` unconditionally), so `consumeListing` cancels the listing and drains the channel on every return path (cnze).
+- Prefix deletes go through `deletePrefix`; never loop `RemoveObject` per key (one request per object ran out the session and admin deadlines, k98m). Batch with `RemoveObjectsWithIter`, not the channel `RemoveObjects`.
 - `mergeChunks`, `WriteMergedLines`, and `ValidateMerge` enforce `maxMergeLines` to prevent memory exhaustion from corrupted chunk filenames.
 - The bucket must exist before `NewS3Storage` is called; the server will not auto-create buckets.
 - Error classification maps MinIO errors to sentinel errors: `ErrObjectNotFound`, `ErrAccessDenied`, `ErrNetworkError`, `ErrTooManyChunks`.
@@ -56,15 +59,17 @@ All chunk methods take a `provider string` argument (one of `models.CanonicalPro
 - **Bounded parallel downloads**: Uses a semaphore channel pattern with `maxParallelDownloads` slots to limit concurrent S3 connections without spawning unbounded goroutines.
 - **Error classification**: `classifyStorageError` translates MinIO-specific errors into domain sentinel errors so callers don't need to import MinIO types. Network errors are detected by string matching as a fallback.
 - **Chunk count as estimate**: The DB `chunk_count` column is an estimate that can drift. The read path (in the session package) self-heals by comparing against the actual S3 chunk list.
+- **Iterator bulk delete**: `removeKeys` uses minio-go's pull-based `RemoveObjectsWithIter` (one `POST ?delete` per 1,000 keys, no goroutines). The channel `RemoveObjects` spawns goroutines that leak unless drained, the same hazard `forEachObject` guards against for listing. Batches run inside `forEachObject`'s callback, so the listing pauses while a batch is in flight, and at most 1,000 keys are buffered. Against GCS endpoints minio falls back to per-object deletes (correct, slower).
 - **No auto-bucket-creation**: Buckets are infrastructure; they should be created out-of-band (e.g., by Terraform or docker-compose) to avoid accidental bucket creation with wrong permissions.
 
 ## Testing
 
 - Unit tests: `chunks_test.go` (ParseChunkKey, mergeChunks, and WriteMergedLines: byte parity with the pre-x4ry merge output, `afterLine` boundaries including gaps, write-error propagation, the `maxMergeLines` check before any write, and an allocation guard against a merged copy), `s3_test.go` (`containsAny`, `classifyStorageError`, sentinel errors, `UploadChunk` bounds and provider validation), `s3_listing_test.go` (`consumeListing` against a fake producer that copies minio-go v7.3.0's send behaviour: the producer goroutine exits after an early return from `fn`, after the `ErrTooManyChunks` cap, after a classified listing error, and when the context was cancelled before listing; full and empty listings).
-- Integration tests: `s3_integration_test.go` exercises real S3 round-trips through `testutil`'s MinIO container — `UploadChunk`/`Download`, missing-key classification, `ListChunks` ordering, `DownloadChunks` (unparseable-key skipping, input order, missing-key failure, empty input), `DownloadAndMergeChunks` with no chunks, `Delete`, `DeleteAllSessionChunks` (session-scoped, cross-provider scoping, and empty-prefix no-op), `DeleteAllUserData` (cross-user `{userID}/` substring-boundary scoping and empty-prefix no-op), and `NewS3Storage` with a missing bucket.
+- Integration tests: `s3_integration_test.go` exercises real S3 round-trips through `testutil`'s MinIO container — `UploadChunk`/`Download`, missing-key classification, `ListChunks` ordering, `DownloadChunks` (unparseable-key skipping, input order, missing-key failure, empty input), `DownloadAndMergeChunks` with no chunks, `Delete`, `DeleteAllSessionChunks` (session-scoped, cross-provider scoping, and empty-prefix no-op), `DeleteAllUserData` (cross-user `{userID}/` substring-boundary scoping and empty-prefix no-op), and `NewS3Storage` with a missing bucket. The batching tests (k98m) build a client through `NewS3StorageWithTransport` with a counting `http.RoundTripper` and assert the exact number of `POST ?delete` requests and zero per-object `DELETE`s: 2,345 objects → 3, 1,001 → 2, exactly 1,000 → 1, an empty prefix → 0, and a cancelled context → an error with nothing deleted.
 
 ## Dependencies
 
 - `github.com/minio/minio-go/v7` -- S3-compatible object storage client
 - `github.com/ConfabulousDev/confab-web/internal/validation` -- `ValidateProvider` at the storage boundary
+- `github.com/ConfabulousDev/confab-web/internal/logger` -- context logger for the `deletePrefix` summary line
 - `log/slog` -- Structured logging for large-merge warnings and overlap diagnostics

@@ -111,7 +111,6 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 
 	// Pre-create test bucket (MinIO needs time to initialize, so retry)
 	t.Log("Creating test bucket...")
-	const testBucket = "confab-test"
 	maxRetries := 20
 	for i := range maxRetries {
 		mc, mcErr := minioclient.New(minioEndpoint, &minioclient.Options{
@@ -119,7 +118,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 			Secure: false,
 		})
 		if mcErr == nil {
-			mcErr = mc.MakeBucket(ctx, testBucket, minioclient.MakeBucketOptions{})
+			mcErr = mc.MakeBucket(ctx, TestBucket, minioclient.MakeBucketOptions{})
 			if mcErr == nil {
 				break
 			}
@@ -136,7 +135,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 		Endpoint:        minioEndpoint,
 		AccessKeyID:     "minioadmin",
 		SecretAccessKey: "minioadmin",
-		BucketName:      testBucket,
+		BucketName:      TestBucket,
 		UseSSL:          false,
 	})
 	if err != nil {

@@ -425,6 +425,10 @@ func (h *Handlers) guardLastAdmin(w http.ResponseWriter, r *http.Request, ctx co
 	return false
 }
 
+// userDeleteTimeout bounds HandleDeleteUserAPI, whose S3 wipe can take far
+// longer than an ordinary request.
+const userDeleteTimeout = 60 * time.Second
+
 // HandleDeleteUserAPI permanently deletes a user and all their data.
 func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 	log := logger.Ctx(r.Context())
@@ -435,9 +439,14 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Longer timeout for S3 cleanup
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	// Longer timeout for S3 cleanup. k98m: extend the response write deadline
+	// to match, or HTTP_WRITE_TIMEOUT (30s default) cuts the budget short: a
+	// long S3 wipe completes but the client never gets the response.
+	ctx, cancel := context.WithTimeout(r.Context(), userDeleteTimeout)
 	defer cancel()
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(userDeleteTimeout)); err != nil {
+		log.Warn("Failed to extend write deadline", "error", err)
+	}
 
 	userStore := &dbuser.Store{DB: h.db}
 
