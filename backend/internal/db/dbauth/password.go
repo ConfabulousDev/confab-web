@@ -311,37 +311,3 @@ func (s *Store) BootstrapPasswordAdmin(ctx context.Context, email, passwordHash 
 
 	return user, true, nil
 }
-
-// GetUserByEmail retrieves a user by email address
-func (s *Store) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
-	query := `SELECT id, email, name, avatar_url, status, read_only, created_at, updated_at FROM users WHERE email = $1`
-
-	var user models.User
-	err := s.conn().QueryRowContext(ctx, query, email).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.ReadOnly, &user.CreatedAt, &user.UpdatedAt,
-	)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, db.ErrUserNotFound
-		}
-		return nil, fmt.Errorf("failed to get user: %w", err)
-	}
-
-	return &user, nil
-}
-
-// IsUserAdmin checks if a user has admin privileges
-func (s *Store) IsUserAdmin(ctx context.Context, userID int64) (bool, error) {
-	query := `SELECT is_admin FROM users WHERE id = $1`
-
-	var isAdmin bool
-	err := s.conn().QueryRowContext(ctx, query, userID).Scan(&isAdmin)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return false, db.ErrUserNotFound
-		}
-		return false, fmt.Errorf("failed to check admin status: %w", err)
-	}
-
-	return isAdmin, nil
-}

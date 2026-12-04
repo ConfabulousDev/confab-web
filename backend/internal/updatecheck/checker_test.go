@@ -455,3 +455,10 @@ func TestStatusHandlesEmptyTagFromGithub(t *testing.T) {
 		fmt.Printf("(empty tag treated as failure, also acceptable)\n")
 	}
 }
+
+// expireCache backdates the cached fetch time so the next Status() call refetches.
+func expireCache(c *Checker) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fetchedAt = time.Time{}
+}

@@ -87,7 +87,7 @@ func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 			SaasFooterEnabled:   s.saasFooterEnabled,
 			OrgAnalyticsEnabled: s.orgAnalyticsEnabled,
 			PasswordAuthEnabled: s.oauthConfig.PasswordEnabled,
-			SmartRecapEnabled:   s.smartRecapEnabled,
+			SmartRecapEnabled:   s.smartRecap.Enabled,
 			SupportEmail:        s.supportEmail,
 		},
 		Version: version,

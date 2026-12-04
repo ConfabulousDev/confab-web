@@ -11,7 +11,6 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/anthropic"
-	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/recapquota"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -531,11 +530,7 @@ func TestSuggestedTitle_IncludedInAnalyticsResponse(t *testing.T) {
 		testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 1)
 
 		// Set suggested title in DB (simulates prior smart recap generation)
-		sessionStore := &dbsession.Store{DB: env.DB}
-		err := sessionStore.UpdateSessionSuggestedTitle(context.Background(), sessionID, "AI-generated session title")
-		if err != nil {
-			t.Fatalf("Failed to set suggested title: %v", err)
-		}
+		testutil.SetSessionSuggestedTitle(t, env, sessionID, "AI-generated session title")
 
 		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
@@ -636,11 +631,7 @@ func TestSuggestedTitle_IncludedInAnalyticsResponse(t *testing.T) {
 		}
 
 		// Set suggested title in DB (from prior generation)
-		sessionStore := &dbsession.Store{DB: env.DB}
-		err = sessionStore.UpdateSessionSuggestedTitle(context.Background(), sessionID, "Title from prior generation")
-		if err != nil {
-			t.Fatalf("Failed to set suggested title: %v", err)
-		}
+		testutil.SetSessionSuggestedTitle(t, env, sessionID, "Title from prior generation")
 
 		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
@@ -822,10 +813,11 @@ func runCacheMissGeneration(t *testing.T, mockURL string, vendorEnv map[string]s
 	}
 
 	// Verify quota was incremented
-	count, err := recapquota.GetCount(context.Background(), env.DB.Conn(), user.ID)
+	quota, err := recapquota.GetOrCreate(context.Background(), env.DB.Conn(), user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 1 {
 		t.Errorf("quota count = %d, want 1", count)
 	}

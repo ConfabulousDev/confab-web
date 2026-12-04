@@ -171,36 +171,6 @@ func TestListChunksEmpty(t *testing.T) {
 	}
 }
 
-func TestDeleteRemovesObject(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration test")
-	}
-	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-
-	ctx := context.Background()
-	externalID := freshExternalID("delete")
-
-	key, err := env.Storage.UploadChunk(ctx, 1, models.ProviderClaudeCode, externalID, "transcript.jsonl", 1, 5, []byte("hello"))
-	if err != nil {
-		t.Fatalf("UploadChunk: %v", err)
-	}
-
-	// Sanity: object exists before delete.
-	if _, err := env.Storage.Download(ctx, key); err != nil {
-		t.Fatalf("pre-delete Download: %v", err)
-	}
-
-	if err := env.Storage.Delete(ctx, key); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-
-	_, err = env.Storage.Download(ctx, key)
-	if !errors.Is(err, storage.ErrObjectNotFound) {
-		t.Errorf("after delete, Download should return ErrObjectNotFound, got %v", err)
-	}
-}
-
 func TestDeleteAllSessionChunksRemovesEverythingScoped(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")

@@ -563,65 +563,26 @@ func loadS3Config() storage.S3Config {
 	}
 }
 
-// loadPrecomputeConfig loads smart recap configuration from environment variables.
+// loadPrecomputeConfig loads the precomputer configuration: the smart recap
+// settings shared with the API server (analytics.LoadSmartRecapConfig; an
+// invalid value is fatal) plus the worker-only staleness thresholds.
 func loadPrecomputeConfig() analytics.PrecomputeConfig {
-	llmConfig, err := analytics.ResolveSmartRecapLLMConfig(os.Getenv)
+	recap, err := analytics.LoadSmartRecapConfig(os.Getenv)
 	if err != nil {
 		logFatal("invalid smart recap configuration", "error", err)
 	}
-	config := analytics.PrecomputeConfig{
-		SmartRecapEnabled:     os.Getenv("SMART_RECAP_ENABLED") == "true",
-		SmartRecapLLMProvider: llmConfig.Provider,
-		SmartRecapAPIKey:      llmConfig.APIKey,
-		SmartRecapModel:       llmConfig.Model,
-		LockTimeoutSeconds:    60,
+	return analytics.PrecomputeConfig{
+		SmartRecapEnabled:      recap.Enabled,
+		SmartRecapLLMProvider:  recap.Provider,
+		SmartRecapAPIKey:       recap.APIKey,
+		SmartRecapModel:        recap.Model,
+		SmartRecapQuota:        recap.QuotaLimit,
+		LockTimeoutSeconds:     recap.LockTimeoutSeconds,
+		MaxOutputTokens:        recap.MaxOutputTokens,
+		MaxTranscriptTokens:    recap.MaxTranscriptTokens,
+		RegularCardsThresholds: loadStalenessThresholds("WORKER_REGULAR", analytics.DefaultRegularCardsThresholds()),
+		SmartRecapThresholds:   loadStalenessThresholds("WORKER_RECAP", analytics.DefaultSmartRecapThresholds()),
 	}
-
-	// Parse quota limit: positive integer = cap, 0 or omitted = unlimited
-	if quotaStr := os.Getenv("SMART_RECAP_QUOTA_LIMIT"); quotaStr != "" {
-		quota, err := strconv.Atoi(quotaStr)
-		if err != nil || quota < 0 {
-			logFatal("invalid SMART_RECAP_QUOTA_LIMIT", "value", quotaStr, "error", "must be a non-negative integer")
-		}
-		config.SmartRecapQuota = quota
-	}
-
-	// Parse max output tokens
-	if tokStr := os.Getenv("SMART_RECAP_MAX_OUTPUT_TOKENS"); tokStr != "" {
-		if tok, err := strconv.Atoi(tokStr); err == nil && tok > 0 {
-			config.MaxOutputTokens = tok
-		}
-	}
-
-	// Parse max transcript tokens
-	if tokStr := os.Getenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS"); tokStr != "" {
-		if tok, err := strconv.Atoi(tokStr); err == nil && tok > 0 {
-			config.MaxTranscriptTokens = tok
-		}
-	}
-
-	// Parse regular cards staleness thresholds
-	config.RegularCardsThresholds = loadStalenessThresholds(
-		"WORKER_REGULAR",
-		analytics.DefaultRegularCardsThresholds(),
-	)
-
-	// Parse smart recap staleness thresholds
-	config.SmartRecapThresholds = loadStalenessThresholds(
-		"WORKER_RECAP",
-		analytics.DefaultSmartRecapThresholds(),
-	)
-
-	// Disable if required config is missing (quota=0 means unlimited, not disabled)
-	if llmConfig.MissingVar != "" {
-		if config.SmartRecapEnabled {
-			logger.Warn("smart recap disabled: missing env var",
-				"var", llmConfig.MissingVar, "llm_provider", llmConfig.Provider)
-		}
-		config.SmartRecapEnabled = false
-	}
-
-	return config
 }
 
 // loadStalenessThresholds loads staleness thresholds from environment variables with a prefix.

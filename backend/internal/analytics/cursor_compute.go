@@ -7,19 +7,19 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// CursorSessionBounds carries the session-level timing anchors used to estimate
-// a Cursor session's duration. Cursor JSONL lines have no per-line timestamps
-// (4r41), so the only timing signal is the session window:
+// cursorSessionMeta carries the session-level timing anchors used to estimate
+// a Cursor session's duration, plus the session's model. Cursor JSONL lines
+// have no per-line timestamps (4r41), so the only timing signal is the session
+// window:
 //
-//	start = created_at ?? first_seen      (created_at refines first_seen at ingest)
+//	start = first_seen                    (ingest folds meta.json createdAtMs into it)
 //	end   = last_message_at ?? last_sync_at
 //
 // All fields are optional; cursorSessionWindow resolves the precedence and
 // computeCursorSession derives DurationMs only when a strictly-positive window
 // is available (no invented or non-positive spans — Cursor's honesty rule).
-type CursorSessionBounds struct {
-	CreatedAt     *time.Time // start anchor, preferred (meta.json createdAtMs)
-	FirstSeen     *time.Time // start anchor fallback (session init time)
+type cursorSessionMeta struct {
+	FirstSeen     *time.Time // start anchor (session init time, lowered to createdAtMs at ingest)
 	LastMessageAt *time.Time // end anchor, preferred (meta.json updatedAtMs)
 	LastSyncAt    *time.Time // end anchor fallback (last chunk upload time)
 
@@ -31,18 +31,14 @@ type CursorSessionBounds struct {
 }
 
 // cursorSessionWindow resolves the start/end anchors per the precedence above:
-// start = created_at ?? first_seen; end = last_message_at ?? last_sync_at.
+// start = first_seen; end = last_message_at ?? last_sync_at.
 // Either result may be nil when no anchor of that kind is present.
-func cursorSessionWindow(b CursorSessionBounds) (start, end *time.Time) {
-	start = b.CreatedAt
-	if start == nil {
-		start = b.FirstSeen
-	}
+func cursorSessionWindow(b cursorSessionMeta) (start, end *time.Time) {
 	end = b.LastMessageAt
 	if end == nil {
 		end = b.LastSyncAt
 	}
-	return start, end
+	return b.FirstSeen, end
 }
 
 // Cursor tool-name constants. These are Cursor's own tool names — they do NOT
@@ -76,9 +72,8 @@ const (
 // Per-card aggregation (mirrors OpenCode CF-539's asymmetric merge):
 //   - Session counts / DurationMs / models_used: MAIN thread only — subagents
 //     nest within the main session window; the bounds carry the main-thread
-//     window (start = created_at ?? first_seen; end = last_message_at ??
-//     last_sync_at), so DurationMs stays nil when that window is absent or
-//     non-positive.
+//     window (start = first_seen; end = last_message_at ?? last_sync_at),
+//     so DurationMs stays nil when that window is absent or non-positive.
 //   - Conversation turn counts: MAIN thread only — user-perceived turn structure
 //     does not include subagent reasoning.
 //   - Tools / code activity / agents: merged across ALL rollouts (each analyzer
@@ -88,7 +83,7 @@ const (
 // Per-row estimated timestamps for transcript display are NOT computed here:
 // they are interpolated frontend-side (ce79) from these same session bounds, so
 // there is only one estimator and stored JSONL is never mutated.
-func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, bounds CursorSessionBounds) *ComputeResult {
+func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, bounds cursorSessionMeta) *ComputeResult {
 	result := newComputeResult()
 
 	// tokens_v2 is always written. Cursor JSONL has no usage data, so the tree
@@ -126,11 +121,11 @@ func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, 
 
 // computeCursorSession derives message-count stats and estimates DurationMs
 // from the session window. Cursor lines carry no per-line timestamps, so
-// duration is the span between the session bounds (start = created_at ??
-// first_seen; end = last_message_at ?? last_sync_at). It is left nil when either
+// duration is the span between the session bounds (start = first_seen;
+// end = last_message_at ?? last_sync_at). It is left nil when either
 // anchor is missing or the window is non-positive (end <= start) — Cursor never
 // invents a zero or negative span.
-func computeCursorSession(out *ComputeResult, messages []*CursorMessage, bounds CursorSessionBounds) {
+func computeCursorSession(out *ComputeResult, messages []*CursorMessage, bounds cursorSessionMeta) {
 	// Cursor JSONL carries no per-line model. The model name (when known) comes
 	// from the cursor_session_meta sidecar via bounds.Model (zsr6); when present
 	// it is the session's sole model. Initialize to a non-nil empty slice so the

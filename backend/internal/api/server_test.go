@@ -132,6 +132,7 @@ func TestCSRFProtect_TrustsParsedHTTPOrigin(t *testing.T) {
 // claim it only deletes "Claude Code session transcripts".
 func TestDeleteAccountHelpPage_ProviderNeutral(t *testing.T) {
 	server := NewServer(&db.DB{}, &storage.S3Storage{}, &auth.OAuthConfig{}, nil, BuildInfo{})
+	t.Cleanup(server.Close)
 
 	req := httptest.NewRequest(http.MethodGet, "/help/delete-account", nil)
 	rr := httptest.NewRecorder()

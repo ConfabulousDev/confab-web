@@ -63,9 +63,3 @@ func TestGenerateDeviceResultHTML(t *testing.T) {
 		}
 	})
 }
-
-func TestGetUserIDContextKey(t *testing.T) {
-	if GetUserIDContextKey() != userIDContextKey {
-		t.Error("GetUserIDContextKey should return the package-private constant verbatim")
-	}
-}

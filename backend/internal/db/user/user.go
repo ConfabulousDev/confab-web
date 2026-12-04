@@ -246,32 +246,6 @@ func (s *Store) HasAPIKeys(ctx context.Context, userID int64) (bool, error) {
 	return exists, nil
 }
 
-// GetUserSessionIDs returns all session IDs (UUIDs) for a user
-func (s *Store) GetUserSessionIDs(ctx context.Context, userID int64) ([]string, error) {
-	query := `SELECT id FROM sessions WHERE user_id = $1`
-
-	rows, err := s.conn().QueryContext(ctx, query, userID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user sessions: %w", err)
-	}
-	defer rows.Close()
-
-	var sessionIDs []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("failed to scan session ID: %w", err)
-		}
-		sessionIDs = append(sessionIDs, id)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating sessions: %w", err)
-	}
-
-	return sessionIDs, nil
-}
-
 // SetUserAdmin sets the users.is_admin column (5k4v). Returns ErrUserNotFound
 // when no row matches. This controls one half of the admin union; the
 // SUPER_ADMIN_EMAILS env half is unaffected.

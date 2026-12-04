@@ -20,11 +20,6 @@ type contextKey string
 
 const userIDContextKey contextKey = "userID"
 
-// GetUserIDContextKey returns the context key for user ID
-func GetUserIDContextKey() contextKey {
-	return userIDContextKey
-}
-
 // GenerateAPIKey generates a new random API key with cfb_ prefix
 // Returns both the raw key (to give to user) and the hash (to store in DB)
 func GenerateAPIKey() (string, string, error) {
@@ -114,7 +109,7 @@ func tryAPIKeyAuth(r *http.Request, database *db.DB) *apiKeyAuthResult {
 // is bypassed) still return the documented 403 structured body.
 func RequireAPIKey(database *db.DB, allowedDomains []string) func(http.Handler) http.Handler {
 	authStore := &dbauth.Store{DB: database}
-	readOnlyGate := enforceReadOnly(database)
+	readOnlyGate := enforceReadOnly()
 	return func(next http.Handler) http.Handler {
 		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

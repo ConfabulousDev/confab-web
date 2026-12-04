@@ -18,8 +18,9 @@ type RateLimiter interface {
 	// Returns true if allowed, false if rate limit exceeded
 	Allow(ctx context.Context, key string) bool
 
-	// AllowN checks if N requests from the given key are allowed
-	AllowN(ctx context.Context, key string, n int) bool
+	// Stop releases background resources (cleanup goroutines, connections).
+	// Implementations must make it safe to call more than once.
+	Stop()
 }
 
 // InMemoryRateLimiter implements rate limiting using in-memory token buckets
@@ -56,8 +57,12 @@ type InMemoryRateLimiter struct {
 	// true map size; the cap is a bound, not a hard invariant.
 	bucketCount atomic.Int64
 
-	// stopCleanup signals cleanup goroutine to stop
+	// stopCleanup signals cleanup goroutine to stop; stopOnce guards its close
 	stopCleanup chan struct{}
+	stopOnce    sync.Once
+
+	// cleanupDone is closed when the cleanup goroutine exits
+	cleanupDone chan struct{}
 }
 
 // NewInMemoryRateLimiter creates a new in-memory rate limiter
@@ -74,6 +79,7 @@ func NewInMemoryRateLimiter(rps float64, burst int, maxBuckets int) *InMemoryRat
 		cleanupInterval: 5 * time.Minute,
 		maxAge:          10 * time.Minute,
 		stopCleanup:     make(chan struct{}),
+		cleanupDone:     make(chan struct{}),
 	}
 
 	go limiter.cleanup()
@@ -159,6 +165,7 @@ func (l *InMemoryRateLimiter) evictOldest() {
 
 // cleanup periodically removes old limiters to prevent memory leaks
 func (l *InMemoryRateLimiter) cleanup() {
+	defer close(l.cleanupDone)
 	ticker := time.NewTicker(l.cleanupInterval)
 	defer ticker.Stop()
 
@@ -194,7 +201,7 @@ func (l *InMemoryRateLimiter) cleanupOldLimiters() {
 	}
 }
 
-// Stop stops the cleanup goroutine
+// Stop stops the cleanup goroutine. Safe to call more than once.
 func (l *InMemoryRateLimiter) Stop() {
-	close(l.stopCleanup)
+	l.stopOnce.Do(func() { close(l.stopCleanup) })
 }

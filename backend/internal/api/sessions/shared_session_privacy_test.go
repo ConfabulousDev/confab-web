@@ -64,7 +64,7 @@ func TestSharedSessionPrivacy_OwnerSeesPII(t *testing.T) {
 
 	t.Run("Owner sees all PII fields in session detail", func(t *testing.T) {
 		req, _ := http.NewRequest("GET", "/api/v1/sessions/"+sessionID, nil)
-		reqCtx := context.WithValue(ctx, auth.GetUserIDContextKey(), owner.ID)
+		reqCtx := auth.SetUserIDForTest(ctx, owner.ID)
 
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("id", sessionID)

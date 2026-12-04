@@ -75,12 +75,7 @@ func TestCreatePasswordUser(t *testing.T) {
 			t.Fatalf("CreatePasswordUser failed: %v", err)
 		}
 
-		isAdmin, err := store.IsUserAdmin(ctx, user.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-
-		if !isAdmin {
+		if !testutil.IsUserAdmin(t, env, user.ID) {
 			t.Error("expected user to be admin")
 		}
 	})
@@ -93,12 +88,7 @@ func TestCreatePasswordUser(t *testing.T) {
 			t.Fatalf("CreatePasswordUser failed: %v", err)
 		}
 
-		isAdmin, err := store.IsUserAdmin(ctx, user.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-
-		if isAdmin {
+		if testutil.IsUserAdmin(t, env, user.ID) {
 			t.Error("expected user to not be admin")
 		}
 	})
@@ -560,126 +550,6 @@ func TestAuthenticatePasswordInactiveUser(t *testing.T) {
 	}
 }
 
-// TestGetUserByEmail tests email lookup
-func TestGetUserByEmail(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-	store := &dbauth.Store{DB: env.DB}
-
-	ctx := context.Background()
-
-	// Create test user
-	passwordHash := hashPassword(t, "testpassword")
-	createdUser, err := store.CreatePasswordUser(ctx, "lookup@example.com", passwordHash, false)
-	if err != nil {
-		t.Fatalf("CreatePasswordUser failed: %v", err)
-	}
-
-	t.Run("finds existing user", func(t *testing.T) {
-		user, err := store.GetUserByEmail(ctx, "lookup@example.com")
-		if err != nil {
-			t.Fatalf("GetUserByEmail failed: %v", err)
-		}
-
-		if user.ID != createdUser.ID {
-			t.Errorf("expected user ID %d, got %d", createdUser.ID, user.ID)
-		}
-		if user.Email != "lookup@example.com" {
-			t.Errorf("expected email lookup@example.com, got %s", user.Email)
-		}
-	})
-
-	t.Run("returns ErrUserNotFound for non-existent user", func(t *testing.T) {
-		_, err := store.GetUserByEmail(ctx, "nonexistent@example.com")
-		if err != db.ErrUserNotFound {
-			t.Errorf("expected ErrUserNotFound, got %v", err)
-		}
-	})
-
-	t.Run("email lookup is case sensitive", func(t *testing.T) {
-		// By design, emails are stored lowercase during creation
-		// but lookup should be exact match
-		_, err := store.GetUserByEmail(ctx, "LOOKUP@example.com")
-		if err != db.ErrUserNotFound {
-			t.Error("email lookup should be case sensitive")
-		}
-	})
-}
-
-// TestIsUserAdmin tests admin status checking
-func TestIsUserAdmin(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-	store := &dbauth.Store{DB: env.DB}
-
-	ctx := context.Background()
-
-	t.Run("returns true for admin user", func(t *testing.T) {
-		hash := hashPassword(t, "adminpwd")
-		adminUser, err := store.CreatePasswordUser(ctx, "isadmin@example.com", hash, true)
-		if err != nil {
-			t.Fatalf("CreatePasswordUser failed: %v", err)
-		}
-
-		isAdmin, err := store.IsUserAdmin(ctx, adminUser.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-
-		if !isAdmin {
-			t.Error("expected true for admin user")
-		}
-	})
-
-	t.Run("returns false for non-admin user", func(t *testing.T) {
-		hash := hashPassword(t, "regularpwd")
-		regularUser, err := store.CreatePasswordUser(ctx, "notadmin@example.com", hash, false)
-		if err != nil {
-			t.Fatalf("CreatePasswordUser failed: %v", err)
-		}
-
-		isAdmin, err := store.IsUserAdmin(ctx, regularUser.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-
-		if isAdmin {
-			t.Error("expected false for non-admin user")
-		}
-	})
-
-	t.Run("returns ErrUserNotFound for non-existent user", func(t *testing.T) {
-		_, err := store.IsUserAdmin(ctx, 99999)
-		if err != db.ErrUserNotFound {
-			t.Errorf("expected ErrUserNotFound, got %v", err)
-		}
-	})
-
-	t.Run("returns false for OAuth user (default)", func(t *testing.T) {
-		oauthUser, err := store.FindOrCreateUserByOAuth(ctx, testutil.TestGitHubUser("oauth-admin-check"), true)
-		if err != nil {
-			t.Fatalf("FindOrCreateUserByOAuth failed: %v", err)
-		}
-
-		isAdmin, err := store.IsUserAdmin(ctx, oauthUser.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-
-		if isAdmin {
-			t.Error("OAuth users should default to non-admin")
-		}
-	})
-}
-
 // TestPasswordCredentialsTimestamps tests that timestamps are properly set
 func TestPasswordCredentialsTimestamps(t *testing.T) {
 	if testing.Short() {
@@ -739,11 +609,7 @@ func TestBootstrapPasswordAdmin(t *testing.T) {
 			t.Errorf("unexpected user: email=%q name=%v", user.Email, user.Name)
 		}
 
-		isAdmin, err := store.IsUserAdmin(ctx, user.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-		if !isAdmin {
+		if !testutil.IsUserAdmin(t, env, user.ID) {
 			t.Error("bootstrapped user should be admin")
 		}
 
@@ -764,8 +630,8 @@ func TestBootstrapPasswordAdmin(t *testing.T) {
 			t.Errorf("expected created=false and nil user, got created=%v user=%v", created, user)
 		}
 
-		if _, err := store.GetUserByEmail(ctx, "boot2@example.com"); err != db.ErrUserNotFound {
-			t.Errorf("expected no user created, GetUserByEmail returned %v", err)
+		if u := testutil.GetUserByEmail(t, env, "boot2@example.com"); u != nil {
+			t.Errorf("expected no user created, found user %d", u.ID)
 		}
 	})
 

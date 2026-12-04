@@ -42,6 +42,7 @@ func newSPAServerWithFiles(t *testing.T, demoEmail string, files map[string]stri
 		}
 	}
 	s := NewServer(nil, nil, &auth.OAuthConfig{DemoIdentityEmail: demoEmail}, nil, BuildInfo{})
+	t.Cleanup(s.Close)
 	return s.serveSPA(dir)
 }
 

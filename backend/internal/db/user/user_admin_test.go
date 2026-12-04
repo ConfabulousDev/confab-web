@@ -318,8 +318,7 @@ func TestDeleteUser_Success(t *testing.T) {
 	}
 
 	// Delete the user
-	err = store.DeleteUser(ctx, user.ID)
-	if err != nil {
+	if err := store.DeleteUser(ctx, user.ID); err != nil {
 		t.Fatalf("DeleteUser failed: %v", err)
 	}
 
@@ -357,8 +356,7 @@ func TestDeleteUser_CascadesAPIKeys(t *testing.T) {
 	}
 
 	// Delete the user
-	err = store.DeleteUser(ctx, user.ID)
-	if err != nil {
+	if err := store.DeleteUser(ctx, user.ID); err != nil {
 		t.Fatalf("DeleteUser failed: %v", err)
 	}
 
@@ -390,78 +388,6 @@ func TestDeleteUser_NonExistentUser(t *testing.T) {
 	}
 }
 
-// TestGetUserSessionIDs_NoSessions tests getting sessions for user with no sessions
-func TestGetUserSessionIDs_NoSessions(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-	store := &dbuser.Store{DB: env.DB}
-	authStore := &dbauth.Store{DB: env.DB}
-
-	ctx := context.Background()
-
-	// Create a user with no sessions
-	info := models.OAuthUserInfo{
-		Provider:   models.ProviderGitHub,
-		ProviderID: "gh-no-sessions",
-		Email:      "no-sessions@example.com",
-		Name:       "No Sessions User",
-	}
-	user, err := authStore.FindOrCreateUserByOAuth(ctx, info, true)
-	if err != nil {
-		t.Fatalf("FindOrCreateUserByOAuth failed: %v", err)
-	}
-
-	sessionIDs, err := store.GetUserSessionIDs(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("GetUserSessionIDs failed: %v", err)
-	}
-
-	if len(sessionIDs) != 0 {
-		t.Errorf("expected 0 sessions, got %d", len(sessionIDs))
-	}
-}
-
-// TestGetUserSessionIDs_WithSessions tests getting sessions for user with sessions
-func TestGetUserSessionIDs_WithSessions(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	defer env.Cleanup(t)
-	store := &dbuser.Store{DB: env.DB}
-
-	ctx := context.Background()
-
-	// Create a user with sessions
-	user := testutil.CreateTestUser(t, env, "with-sessions@example.com", "With Sessions User")
-
-	// Create sessions for the user
-	sessionID1 := testutil.CreateTestSession(t, env, user.ID, "external-1")
-	sessionID2 := testutil.CreateTestSession(t, env, user.ID, "external-2")
-
-	sessionIDs, err := store.GetUserSessionIDs(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("GetUserSessionIDs failed: %v", err)
-	}
-
-	if len(sessionIDs) != 2 {
-		t.Errorf("expected 2 sessions, got %d", len(sessionIDs))
-	}
-
-	// Verify the session IDs match
-	expectedIDs := map[string]bool{sessionID1: true, sessionID2: true}
-	for _, id := range sessionIDs {
-		if !expectedIDs[id] {
-			t.Errorf("unexpected session ID: %s", id)
-		}
-	}
-}
-
 // TestDeleteUser_CascadesSessions tests that deleting user cascades to sessions
 func TestDeleteUser_CascadesSessions(t *testing.T) {
 	if testing.Short() {
@@ -479,25 +405,18 @@ func TestDeleteUser_CascadesSessions(t *testing.T) {
 	testutil.CreateTestSession(t, env, user.ID, "external-cascade")
 
 	// Verify session exists
-	sessionIDs, err := store.GetUserSessionIDs(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("GetUserSessionIDs failed: %v", err)
-	}
+	sessionIDs := testutil.UserSessionIDs(t, env, user.ID)
 	if len(sessionIDs) != 1 {
 		t.Fatalf("expected 1 session, got %d", len(sessionIDs))
 	}
 
 	// Delete the user
-	err = store.DeleteUser(ctx, user.ID)
-	if err != nil {
+	if err := store.DeleteUser(ctx, user.ID); err != nil {
 		t.Fatalf("DeleteUser failed: %v", err)
 	}
 
 	// Sessions should be gone (cascade delete)
-	sessionIDs, err = store.GetUserSessionIDs(ctx, user.ID)
-	if err != nil {
-		t.Fatalf("GetUserSessionIDs failed: %v", err)
-	}
+	sessionIDs = testutil.UserSessionIDs(t, env, user.ID)
 	if len(sessionIDs) != 0 {
 		t.Errorf("expected 0 sessions after user deletion, got %d", len(sessionIDs))
 	}

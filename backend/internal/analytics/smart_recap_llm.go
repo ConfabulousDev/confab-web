@@ -42,7 +42,7 @@ type SmartRecapLLMConfig struct {
 // SMART_RECAP_MODEL. An unrecognized provider returns an error, regardless of
 // SMART_RECAP_ENABLED; callers treat it as fatal. Missing key/model is not an
 // error — it is reported via MissingVar so callers can disable the feature.
-// Shared by the API server and the worker.
+// Called by LoadSmartRecapConfig, the loader the API server and worker share.
 func ResolveSmartRecapLLMConfig(getenv func(string) string) (SmartRecapLLMConfig, error) {
 	provider := strings.TrimSpace(getenv("SMART_RECAP_LLM_PROVIDER"))
 	var keyVar string

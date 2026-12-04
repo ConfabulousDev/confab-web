@@ -138,7 +138,7 @@ func TestSmartRecapConfigQuotaEnabled(t *testing.T) {
 		limit int
 		want  bool
 	}{{0, false}, {1, true}, {50, true}} {
-		if got := (smartRecapConfig{QuotaLimit: tt.limit}).quotaEnabled(); got != tt.want {
+		if got := quotaEnabled(analytics.SmartRecapConfig{QuotaLimit: tt.limit}); got != tt.want {
 			t.Errorf("quotaEnabled with QuotaLimit=%d = %v, want %v", tt.limit, got, tt.want)
 		}
 	}

@@ -64,13 +64,12 @@ To add intake metadata for a new provider:
 3. Call the validator in `handleSyncChunk`.
 4. After session ownership is verified and S3 + sync_files writes succeed, upsert via a dedicated `internal/db/<provider>/` store.
 
-The Codex implementation (`SyncCodexRolloutMetadata` + `ValidateCodexRolloutMetadata` + `dbcodex.UpsertRollout`) is the reference pattern. Per-thread relationships in a sidecar table (e.g. `codex_rollouts`) keep the main `sessions` schema clean and let the frontend render tree views without coupling analytics to the sidecar.
+The Codex implementation (`SyncCodexRolloutMetadata` + `ValidateCodexRolloutMetadata` + `dbcodex.UpsertRollout`) is the reference pattern. Per-thread relationships in a sidecar table (e.g. `codex_rollouts`) keep the main `sessions` schema clean and leave room for a future thread-tree view without coupling analytics to the sidecar.
 
 ## DB-side considerations
 
 - `sessions.session_type` has **no CHECK constraint** today. The registry is the only validation — `ProviderFor` returns an error for unknown values, which both the worker and HTTP handler treat as "skip + log".
 - If a CHECK constraint is added later, it must be regenerated from `models.AllowedProviders` so legacy aliases survive.
-- The codex `ListSubtree` recursive CTE (`internal/db/codex/rollouts.go`) is the reference for per-provider sidecar trees. It's currently uncalled from production code (kept for the future frontend tree view).
 
 ## Per-card / per-provider file layout
 

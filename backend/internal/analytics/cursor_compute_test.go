@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// noBounds is the zero-signal session window: no created_at/first_seen and no
+// noBounds is the zero-signal session window: no first_seen and no
 // last_message_at/last_sync_at. Compute must leave DurationMs nil for it.
-var noBounds = CursorSessionBounds{}
+var noBounds = cursorSessionMeta{}
 
 // mainOnly wraps a single main-thread message slice in the [main, ...subagents]
 // rollout-slice convention ComputeFromCursorRollout consumes — the common case
@@ -221,14 +221,14 @@ func TestComputeFromCursorRolloutEmpty(t *testing.T) {
 
 // TestComputeFromCursorRolloutDurationFromBounds locks the core 5w7r contract:
 // Cursor lines carry no per-line timestamps, so DurationMs is derived from the
-// session window (start = created_at ?? first_seen; end = last_message_at ??
-// last_sync_at). With a clean T0→T1 window the duration is exactly the span.
+// session window (start = first_seen; end = last_message_at ?? last_sync_at).
+// With a clean T0→T1 window the duration is exactly the span.
 func TestComputeFromCursorRolloutDurationFromBounds(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
 	t0 := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	t1 := t0.Add(90 * time.Minute)
 
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), CursorSessionBounds{
+	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), cursorSessionMeta{
 		FirstSeen:     new(t0),
 		LastMessageAt: new(t1),
 	})
@@ -289,7 +289,7 @@ func TestComputeFromCursorRolloutSessionModelsUsedNotNull(t *testing.T) {
 // single model. Cursor JSONL has no per-line model, so this is the only source.
 func TestComputeFromCursorRolloutModelPopulatesModelsUsed(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	bounds := CursorSessionBounds{Model: "composer-2.5"}
+	bounds := cursorSessionMeta{Model: "composer-2.5"}
 
 	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), bounds)
 
@@ -319,7 +319,7 @@ func TestComputeFromCursorRolloutNoModelLeavesModelsEmpty(t *testing.T) {
 // yields [], never [""].
 func TestComputeFromCursorRolloutEmptyModelLeavesModelsEmpty(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	bounds := CursorSessionBounds{Model: ""}
+	bounds := cursorSessionMeta{Model: ""}
 
 	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), bounds)
 
@@ -328,39 +328,39 @@ func TestComputeFromCursorRolloutEmptyModelLeavesModelsEmpty(t *testing.T) {
 	}
 }
 
-// TestComputeCursorBoundsStartPrecedence verifies created_at is preferred over
-// first_seen as the start anchor, and last_message_at over last_sync_at as the
-// end anchor (start = created_at ?? first_seen; end = last_message_at ??
-// last_sync_at).
-func TestComputeCursorBoundsStartPrecedence(t *testing.T) {
-	createdAt := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+// TestComputeCursorBoundsPrecedence verifies first_seen is the start anchor and
+// last_message_at is preferred over last_sync_at as the end anchor
+// (start = first_seen; end = last_message_at ?? last_sync_at).
+func TestComputeCursorBoundsPrecedence(t *testing.T) {
 	firstSeen := time.Date(2026, 6, 15, 10, 30, 0, 0, time.UTC)
 	lastMessage := time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC)
 	lastSync := time.Date(2026, 6, 15, 11, 30, 0, 0, time.UTC)
 
-	start, end := cursorSessionWindow(CursorSessionBounds{
-		CreatedAt:     new(createdAt),
+	start, end := cursorSessionWindow(cursorSessionMeta{
 		FirstSeen:     new(firstSeen),
 		LastMessageAt: new(lastMessage),
 		LastSyncAt:    new(lastSync),
 	})
-	if start == nil || !start.Equal(createdAt) {
-		t.Errorf("start = %v, want created_at %v (created_at preferred over first_seen)", start, createdAt)
+	if start == nil || !start.Equal(firstSeen) {
+		t.Errorf("start = %v, want first_seen %v", start, firstSeen)
 	}
 	if end == nil || !end.Equal(lastMessage) {
 		t.Errorf("end = %v, want last_message_at %v (preferred over last_sync_at)", end, lastMessage)
 	}
 
-	// Fallbacks: no created_at → first_seen; no last_message_at → last_sync_at.
-	start, end = cursorSessionWindow(CursorSessionBounds{
+	// Fallback: no last_message_at → last_sync_at.
+	_, end = cursorSessionWindow(cursorSessionMeta{
 		FirstSeen:  new(firstSeen),
 		LastSyncAt: new(lastSync),
 	})
-	if start == nil || !start.Equal(firstSeen) {
-		t.Errorf("start = %v, want first_seen fallback %v", start, firstSeen)
-	}
 	if end == nil || !end.Equal(lastSync) {
 		t.Errorf("end = %v, want last_sync_at fallback %v", end, lastSync)
+	}
+
+	// No anchors at all → both nil.
+	start, end = cursorSessionWindow(cursorSessionMeta{})
+	if start != nil || end != nil {
+		t.Errorf("empty meta: start=%v end=%v, want both nil", start, end)
 	}
 }
 
@@ -374,13 +374,13 @@ func TestComputeFromCursorRolloutDurationDegrades(t *testing.T) {
 
 	cases := []struct {
 		name   string
-		bounds CursorSessionBounds
+		bounds cursorSessionMeta
 	}{
 		{"no bounds at all", noBounds},
-		{"start only", CursorSessionBounds{FirstSeen: new(t0)}},
-		{"end only", CursorSessionBounds{LastMessageAt: new(t1)}},
-		{"end before start", CursorSessionBounds{FirstSeen: new(t1), LastMessageAt: new(t0)}},
-		{"zero-length window", CursorSessionBounds{FirstSeen: new(t0), LastMessageAt: new(t0)}},
+		{"start only", cursorSessionMeta{FirstSeen: new(t0)}},
+		{"end only", cursorSessionMeta{LastMessageAt: new(t1)}},
+		{"end before start", cursorSessionMeta{FirstSeen: new(t1), LastMessageAt: new(t0)}},
+		{"zero-length window", cursorSessionMeta{FirstSeen: new(t0), LastMessageAt: new(t0)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -490,7 +490,7 @@ func TestComputeFromCursorRolloutBoundsMainOnly(t *testing.T) {
 	sub := loadCursorSubagentMessages(t)
 	t0 := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	t1 := t0.Add(30 * time.Minute)
-	bounds := CursorSessionBounds{FirstSeen: new(t0), LastMessageAt: new(t1)}
+	bounds := cursorSessionMeta{FirstSeen: new(t0), LastMessageAt: new(t1)}
 
 	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, bounds)
 

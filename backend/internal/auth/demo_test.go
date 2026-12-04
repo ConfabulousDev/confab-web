@@ -57,7 +57,7 @@ func TestDemoSessionCookieID_EmptyEmailReturnsEmpty(t *testing.T) {
 // Mutating methods on a read-only user must return the documented
 // structured 403 body — exact shape, exact strings.
 func TestEnforceReadOnly_BlocksMutatingMethods(t *testing.T) {
-	mw := enforceReadOnly(nil) // db arg unused once read_only is in ctx
+	mw := enforceReadOnly()
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handlerCalled = true })
 	wrapped := mw(next)
@@ -96,7 +96,7 @@ func TestEnforceReadOnly_BlocksMutatingMethods(t *testing.T) {
 
 // Reads must pass through unchanged.
 func TestEnforceReadOnly_AllowsReadMethods(t *testing.T) {
-	mw := enforceReadOnly(nil)
+	mw := enforceReadOnly()
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true
@@ -129,7 +129,7 @@ func TestEnforceReadOnly_AllowsReadMethods(t *testing.T) {
 // us mount enforceReadOnly at the /api/v1 root without breaking
 // non-demo deployments.
 func TestEnforceReadOnly_PassThroughWhenNoReadOnlyFlag(t *testing.T) {
-	mw := enforceReadOnly(nil)
+	mw := enforceReadOnly()
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true
@@ -155,7 +155,7 @@ func TestEnforceReadOnly_PassThroughWhenNoReadOnlyFlag(t *testing.T) {
 
 // Same regression but explicit ctx with read_only=false (real user).
 func TestEnforceReadOnly_PassThroughForRealUsers(t *testing.T) {
-	mw := enforceReadOnly(nil)
+	mw := enforceReadOnly()
 	handlerCalled := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true

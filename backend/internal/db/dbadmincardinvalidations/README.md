@@ -18,7 +18,7 @@ and as a smart-recap quota-bypass signal.
 - **`CountRequest`** — `{ StartDate, EndDate *time.Time, CardTypes []string, Providers []string }`. `CardTypes` holds invalidation targets (card tables and/or `session_title`); `Providers` is already alias-expanded by the caller (`models.ExpandWithAliases`), empty = all.
 - **`CountResult`** — `{ AffectedSessions int, AffectedCards map[string]int }`.
 - **`ExecuteRequest`** — Embeds `CountRequest`, adds `AdminUserID` and `Reason`.
-- **`ExecuteResult`** — `{ CorrelationID uuid.UUID, Result CountResult, CompletedBatches int, Err error }`.
+- **`ExecuteResult`** — `{ CorrelationID uuid.UUID, Result CountResult, CompletedBatches int }`. On partial failure `Execute` returns it together with the error.
 - **`AuditRow`** — Single audit row with `AdminEmail` LEFT JOIN'd from `users` (empty when admin deleted).
 
 ## Key API

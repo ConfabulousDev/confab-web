@@ -2,8 +2,9 @@ package testutil
 
 import (
 	"bytes"
-	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,7 @@ func AuthenticatedRequest(t *testing.T, method, url string, body any, userID int
 	req.Header.Set("Content-Type", "application/json")
 
 	// Add user ID to context (simulating auth middleware)
-	ctx := context.WithValue(req.Context(), auth.GetUserIDContextKey(), userID)
+	ctx := auth.SetUserIDForTest(req.Context(), userID)
 	return req.WithContext(ctx)
 }
 
@@ -596,4 +597,68 @@ func MakeSessionListable(t *testing.T, env *TestEnvironment, sessionID string) {
 		t.Fatalf("make session listable (summary): %v", err)
 	}
 	CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 100)
+}
+
+// GetUserByEmail reads a user row by exact (case-sensitive) email.
+// Returns nil when no user has that email.
+func GetUserByEmail(t *testing.T, env *TestEnvironment, email string) *models.User {
+	t.Helper()
+
+	var user models.User
+	err := env.DB.QueryRow(env.Ctx,
+		`SELECT id, email, name, avatar_url, status, read_only, created_at, updated_at FROM users WHERE email = $1`,
+		email,
+	).Scan(&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.ReadOnly, &user.CreatedAt, &user.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("failed to get user by email %q: %v", email, err)
+	}
+	return &user
+}
+
+// IsUserAdmin reads users.is_admin for userID. Fails the test if the user does not exist.
+func IsUserAdmin(t *testing.T, env *TestEnvironment, userID int64) bool {
+	t.Helper()
+
+	var isAdmin bool
+	if err := env.DB.QueryRow(env.Ctx, `SELECT is_admin FROM users WHERE id = $1`, userID).Scan(&isAdmin); err != nil {
+		t.Fatalf("failed to read is_admin for user %d: %v", userID, err)
+	}
+	return isAdmin
+}
+
+// UserSessionIDs returns the IDs of every session row owned by userID.
+func UserSessionIDs(t *testing.T, env *TestEnvironment, userID int64) []string {
+	t.Helper()
+
+	rows, err := env.DB.Conn().QueryContext(env.Ctx, `SELECT id FROM sessions WHERE user_id = $1`, userID)
+	if err != nil {
+		t.Fatalf("failed to list sessions for user %d: %v", userID, err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("failed to scan session id: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("failed to iterate sessions for user %d: %v", userID, err)
+	}
+	return ids
+}
+
+// SetSessionSuggestedTitle writes sessions.suggested_session_title directly
+// (the column smart recap generation fills in).
+func SetSessionSuggestedTitle(t *testing.T, env *TestEnvironment, sessionID, title string) {
+	t.Helper()
+
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE sessions SET suggested_session_title = $1 WHERE id = $2`, title, sessionID); err != nil {
+		t.Fatalf("failed to set suggested title for session %s: %v", sessionID, err)
+	}
 }

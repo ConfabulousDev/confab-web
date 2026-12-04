@@ -14,7 +14,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/ConfabulousDev/confab-web/internal/auth"
-	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
 	"github.com/ConfabulousDev/confab-web/internal/db/user"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -432,9 +431,9 @@ func TestBootstrapAdmin(t *testing.T) {
 		}
 
 		// Verify user was created
-		user, err := authStore.GetUserByEmail(ctx, "admin@example.com")
-		if err != nil {
-			t.Fatalf("GetUserByEmail failed: %v", err)
+		user := testutil.GetUserByEmail(t, env, "admin@example.com")
+		if user == nil {
+			t.Fatalf("user %q not found", "admin@example.com")
 		}
 
 		if user.Email != "admin@example.com" {
@@ -442,11 +441,7 @@ func TestBootstrapAdmin(t *testing.T) {
 		}
 
 		// Verify user is admin
-		isAdmin, err := authStore.IsUserAdmin(ctx, user.ID)
-		if err != nil {
-			t.Fatalf("IsUserAdmin failed: %v", err)
-		}
-		if !isAdmin {
+		if !testutil.IsUserAdmin(t, env, user.ID) {
 			t.Error("bootstrap user should be admin")
 		}
 
@@ -484,8 +479,7 @@ func TestBootstrapAdmin(t *testing.T) {
 		}
 
 		// Verify admin was NOT created
-		_, err = authStore.GetUserByEmail(ctx, "admin@example.com")
-		if err != db.ErrUserNotFound {
+		if testutil.GetUserByEmail(t, env, "admin@example.com") != nil {
 			t.Error("admin user should not be created when users already exist")
 		}
 	})
@@ -580,7 +574,6 @@ func TestBootstrapAdmin(t *testing.T) {
 	t.Run("normalizes email to lowercase", func(t *testing.T) {
 		env := testutil.SetupTestEnvironment(t)
 		defer env.Cleanup(t)
-		authStore := &dbauth.Store{DB: env.DB}
 
 		ctx := context.Background()
 
@@ -593,9 +586,9 @@ func TestBootstrapAdmin(t *testing.T) {
 		}
 
 		// Should find user with lowercase email
-		user, err := authStore.GetUserByEmail(ctx, "admin@example.com")
-		if err != nil {
-			t.Fatalf("GetUserByEmail failed: %v", err)
+		user := testutil.GetUserByEmail(t, env, "admin@example.com")
+		if user == nil {
+			t.Fatalf("user %q not found", "admin@example.com")
 		}
 		if user.Email != "admin@example.com" {
 			t.Errorf("expected lowercase email, got %s", user.Email)
@@ -614,7 +607,6 @@ func TestBootstrapAdminConcurrent(t *testing.T) {
 
 	env := testutil.SetupTestEnvironment(t)
 	defer env.Cleanup(t)
-	authStore := &dbauth.Store{DB: env.DB}
 	userStore := &user.Store{DB: env.DB}
 
 	t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
@@ -654,15 +646,11 @@ func TestBootstrapAdminConcurrent(t *testing.T) {
 	}
 
 	// And that one user is the admin.
-	admin, err := authStore.GetUserByEmail(context.Background(), "admin@example.com")
-	if err != nil {
-		t.Fatalf("GetUserByEmail failed: %v", err)
+	admin := testutil.GetUserByEmail(t, env, "admin@example.com")
+	if admin == nil {
+		t.Fatalf("user %q not found", "admin@example.com")
 	}
-	isAdmin, err := authStore.IsUserAdmin(context.Background(), admin.ID)
-	if err != nil {
-		t.Fatalf("IsUserAdmin failed: %v", err)
-	}
-	if !isAdmin {
+	if !testutil.IsUserAdmin(t, env, admin.ID) {
 		t.Error("the bootstrapped user should be admin")
 	}
 }

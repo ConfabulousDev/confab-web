@@ -40,7 +40,4 @@ var (
 	// (OAUTH_AUTO_LINK_EMAIL=false, the default) — prevents account takeover via
 	// an attacker-controlled IdP email (cm4f).
 	ErrAutoLinkDisabled = errors.New("oauth email auto-linking is disabled")
-
-	// Codex rollout errors
-	ErrRolloutNotFound = errors.New("rollout not found")
 )

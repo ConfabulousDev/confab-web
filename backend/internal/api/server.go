@@ -15,6 +15,7 @@ import (
 
 	csrf "filippo.io/csrf/gorilla"
 	"github.com/ConfabulousDev/confab-web/internal/admin"
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/clientip"
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -65,23 +66,23 @@ type Server struct {
 	db                  *db.DB
 	storage             *storage.S3Storage
 	oauthConfig         *auth.OAuthConfig
-	emailService        *email.RateLimitedService // Email service for share invitations (may be nil)
-	frontendURL         string                    // Base URL for the frontend (for building session URLs)
-	supportEmail        string                    // Support contact email address
-	sharesEnabled       bool                      // When true, share creation is enabled (ENABLE_SHARE_CREATION=true)
-	shareDailyQuota     int                       // Per-user rolling-24h cap on share creation (SHARE_DAILY_QUOTA, default 100; <=0 disables)
-	saasFooterEnabled   bool                      // When true, SaaS footer is shown (ENABLE_SAAS_FOOTER=true)
-	orgAnalyticsEnabled bool                      // When true, org-wide analytics view is enabled (ENABLE_ORG_ANALYTICS=true)
-	smartRecapEnabled   bool                      // When true, smart recap generation is active (SMART_RECAP_ENABLED=true)
-	globalLimiter       ratelimit.RateLimiter     // Global rate limiter for all requests
-	authLimiter         ratelimit.RateLimiter     // Stricter limiter for auth endpoints
-	uploadLimiter       ratelimit.RateLimiter     // Stricter limiter for uploads
-	validationLimiter   ratelimit.RateLimiter     // Moderate limiter for API key validation
-	clientErrorLimiter  ratelimit.RateLimiter     // Limiter for client error reporting
-	externalReadLimiter ratelimit.RateLimiter     // Limiter for external API read endpoints
-	updateChecker       updateStatusChecker       // Reports whether a newer backend release is available (nil → treated as disabled)
-	pricingSource       *pricingsource.Source     // Serves the effective model price table on /api/v1/pricing
-	buildInfo           BuildInfo                 // Compile-time build identity served on /api/v1/version
+	emailService        *email.RateLimitedService  // Email service for share invitations (may be nil)
+	frontendURL         string                     // Base URL for the frontend (for building session URLs)
+	supportEmail        string                     // Support contact email address
+	sharesEnabled       bool                       // When true, share creation is enabled (ENABLE_SHARE_CREATION=true)
+	shareDailyQuota     int                        // Per-user rolling-24h cap on share creation (SHARE_DAILY_QUOTA, default 100; <=0 disables)
+	saasFooterEnabled   bool                       // When true, SaaS footer is shown (ENABLE_SAAS_FOOTER=true)
+	orgAnalyticsEnabled bool                       // When true, org-wide analytics view is enabled (ENABLE_ORG_ANALYTICS=true)
+	smartRecap          analytics.SmartRecapConfig // Loaded once; Enabled is the effective state (flag + key + model)
+	globalLimiter       ratelimit.RateLimiter      // Global rate limiter for all requests
+	authLimiter         ratelimit.RateLimiter      // Stricter limiter for auth endpoints
+	uploadLimiter       ratelimit.RateLimiter      // Stricter limiter for uploads
+	validationLimiter   ratelimit.RateLimiter      // Moderate limiter for API key validation
+	clientErrorLimiter  ratelimit.RateLimiter      // Limiter for client error reporting
+	externalReadLimiter ratelimit.RateLimiter      // Limiter for external API read endpoints
+	updateChecker       updateStatusChecker        // Reports whether a newer backend release is available (nil → treated as disabled)
+	pricingSource       *pricingsource.Source      // Serves the effective model price table on /api/v1/pricing
+	buildInfo           BuildInfo                  // Compile-time build identity served on /api/v1/version
 }
 
 // NewServer creates a new API server. build carries the running backend build
@@ -96,6 +97,10 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 	}
 	saasFooterEnabled := os.Getenv("ENABLE_SAAS_FOOTER") == "true"
 	updateCheckDisabled := os.Getenv("DISABLE_UPDATE_CHECK") == "true" || saasFooterEnabled
+	smartRecap, err := analytics.LoadSmartRecapConfig(os.Getenv)
+	if err != nil {
+		logger.Fatal("invalid smart recap configuration", "error", err)
+	}
 	return &Server{
 		db:                  database,
 		storage:             store,
@@ -107,7 +112,7 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 		shareDailyQuota:     shareDailyQuotaFromEnv(),
 		saasFooterEnabled:   saasFooterEnabled,
 		orgAnalyticsEnabled: os.Getenv("ENABLE_ORG_ANALYTICS") == "true",
-		smartRecapEnabled:   os.Getenv("SMART_RECAP_ENABLED") == "true",
+		smartRecap:          smartRecap,
 		// Global rate limiter: 100 requests per second, burst of 200
 		// Generous limit to allow normal usage while preventing DoS.
 		// Keyed by client IP, so the bucket cap is sized for the widest fan-out.
@@ -132,6 +137,17 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 		// table without fetching from itself; self-host pulls from code.confabulous.dev.
 		pricingSource: pricingsource.NewFromEnv(saasFooterEnabled),
 		buildInfo:     build,
+	}
+}
+
+// Close stops the rate limiters' background cleanup goroutines. Call it after
+// the HTTP server has shut down. Safe to call more than once.
+func (s *Server) Close() {
+	for _, l := range []ratelimit.RateLimiter{
+		s.globalLimiter, s.authLimiter, s.uploadLimiter,
+		s.validationLimiter, s.clientErrorLimiter, s.externalReadLimiter,
+	} {
+		l.Stop()
 	}
 }
 
@@ -371,7 +387,7 @@ func (s *Server) SetupRoutes() http.Handler {
 			// Sync endpoints with user-based rate limiting and zstd decompression
 			r.Group(func(r chi.Router) {
 				// Rate limit by user ID (not IP) to allow backfill of many sessions
-				r.Use(ratelimit.MiddlewareWithKey(s.uploadLimiter, ratelimit.UserKeyFunc(auth.GetUserIDContextKey())))
+				r.Use(ratelimit.MiddlewareWithKey(s.uploadLimiter, ratelimit.UserKeyFunc(auth.GetUserID)))
 				// Decompress zstd-compressed request bodies
 				r.Use(decompressMiddleware())
 
@@ -429,7 +445,7 @@ func (s *Server) SetupRoutes() http.Handler {
 			r.Delete("/sessions/{id}/github-links/{linkID}", withMaxBody(MaxBodyXS, HandleDeleteGitHubLink(s.db)))
 
 			// Smart recap regeneration (owner-only)
-			r.Post("/sessions/{id}/analytics/smart-recap/regenerate", withMaxBody(MaxBodyXS, HandleRegenerateSmartRecap(s.db, s.storage)))
+			r.Post("/sessions/{id}/analytics/smart-recap/regenerate", withMaxBody(MaxBodyXS, HandleRegenerateSmartRecap(s.db, s.storage, s.smartRecap)))
 
 			// Client error reporting (for frontend observability)
 			r.Post("/client-errors", withMaxBody(MaxBodyM, ratelimit.HandlerFunc(s.clientErrorLimiter, HandleReportClientErrors())))
@@ -505,7 +521,7 @@ func (s *Server) SetupRoutes() http.Handler {
 			// Uses same session access logic as /sessions/{id}
 			r.Get("/sessions/{id}/sync/file", withMaxBody(MaxBodyXS, s.handleCanonicalSyncFileRead))
 			// Session analytics (computed from JSONL, cached in DB)
-			r.Get("/sessions/{id}/analytics", withMaxBody(MaxBodyXS, HandleGetSessionAnalytics(s.db, s.storage)))
+			r.Get("/sessions/{id}/analytics", withMaxBody(MaxBodyXS, HandleGetSessionAnalytics(s.db, s.storage, s.smartRecap)))
 			// GitHub links - list (viewable by anyone with session access)
 			r.Get("/sessions/{id}/github-links", withMaxBody(MaxBodyXS, HandleListGitHubLinks(s.db)))
 		})
@@ -515,7 +531,7 @@ func (s *Server) SetupRoutes() http.Handler {
 		// Uses canonical access model (CF-132) for session access control
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAPIKey(s.db, s.oauthConfig.AllowedEmailDomains))
-			r.Use(ratelimit.MiddlewareWithKey(s.externalReadLimiter, ratelimit.UserKeyFunc(auth.GetUserIDContextKey())))
+			r.Use(ratelimit.MiddlewareWithKey(s.externalReadLimiter, ratelimit.UserKeyFunc(auth.GetUserID)))
 
 			// e6e0: the caller's own sessions for `confab list` (static
 			// segment, so chi matches it ahead of /sessions/{id}).

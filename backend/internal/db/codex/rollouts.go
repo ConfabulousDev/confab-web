@@ -2,32 +2,8 @@ package codex
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
-	"time"
-
-	"github.com/ConfabulousDev/confab-web/internal/db"
 )
-
-// Rollout is one row of codex_rollouts. NULL string columns collapse to "".
-type Rollout struct {
-	ThreadUUID       string
-	UserID           int64
-	ParentThreadUUID *string
-	HostedSessionID  string
-	HostedFileName   string
-	RolloutPath      string
-	CWD              string
-	Model            string
-	Source           string
-	ThreadSource     string
-	AgentPath        string
-	AgentRole        string
-	AgentNickname    string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-}
 
 // UpsertRolloutParams carries the wire fields from a sync/chunk codex_rollout
 // metadata block. user_id is passed separately by the caller (the
@@ -45,39 +21,6 @@ type UpsertRolloutParams struct {
 	AgentPath        string
 	AgentRole        string
 	AgentNickname    string
-}
-
-const rolloutColumns = `thread_uuid, user_id, parent_thread_uuid, hosted_session_id, hosted_file_name,
-	rollout_path, COALESCE(cwd, ''), COALESCE(model, ''), COALESCE(source, ''),
-	COALESCE(thread_source, ''), COALESCE(agent_path, ''),
-	COALESCE(agent_role, ''), COALESCE(agent_nickname, ''),
-	created_at, updated_at`
-
-// scanRollout reads one row in the rolloutColumns order.
-func scanRollout(scanner interface {
-	Scan(dest ...any) error
-}) (*Rollout, error) {
-	var r Rollout
-	if err := scanner.Scan(
-		&r.ThreadUUID,
-		&r.UserID,
-		&r.ParentThreadUUID,
-		&r.HostedSessionID,
-		&r.HostedFileName,
-		&r.RolloutPath,
-		&r.CWD,
-		&r.Model,
-		&r.Source,
-		&r.ThreadSource,
-		&r.AgentPath,
-		&r.AgentRole,
-		&r.AgentNickname,
-		&r.CreatedAt,
-		&r.UpdatedAt,
-	); err != nil {
-		return nil, err
-	}
-	return &r, nil
 }
 
 // UpsertRollout inserts or updates a codex_rollouts row.
@@ -121,70 +64,4 @@ func (s *Store) UpsertRollout(ctx context.Context, userID int64, p UpsertRollout
 		return fmt.Errorf("upsert codex rollout: %w", err)
 	}
 	return nil
-}
-
-// GetRollout returns the rollout row owned by userID with the given thread UUID.
-// Returns db.ErrRolloutNotFound when the row does not exist for this user.
-func (s *Store) GetRollout(ctx context.Context, userID int64, threadUUID string) (*Rollout, error) {
-	query := `SELECT ` + rolloutColumns + ` FROM codex_rollouts WHERE user_id = $1 AND thread_uuid = $2`
-	row := s.conn().QueryRowContext(ctx, query, userID, threadUUID)
-	r, err := scanRollout(row)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, db.ErrRolloutNotFound
-		}
-		return nil, fmt.Errorf("get codex rollout: %w", err)
-	}
-	return r, nil
-}
-
-// ListSubtree returns the row for rootThreadUUID plus all descendants reachable
-// via parent_thread_uuid edges within user_id's namespace, ordered by
-// created_at ASC. Uses UNION (not UNION ALL) so any cycle in the input
-// terminates naturally via per-iteration row deduplication.
-func (s *Store) ListSubtree(ctx context.Context, userID int64, rootThreadUUID string) ([]*Rollout, error) {
-	// The recursive CTE selects raw columns (no COALESCE) so the recursive
-	// JOIN compares parent_thread_uuid against the unaltered thread_uuid; the
-	// final SELECT reuses rolloutColumns to apply COALESCE consistently with
-	// GetRollout's projection.
-	query := `
-		WITH RECURSIVE subtree AS (
-			SELECT thread_uuid, user_id, parent_thread_uuid, hosted_session_id, hosted_file_name,
-				   rollout_path, cwd, model, source, thread_source,
-				   agent_path, agent_role, agent_nickname, created_at, updated_at
-			  FROM codex_rollouts
-			 WHERE user_id = $1 AND thread_uuid = $2
-			UNION
-			SELECT cr.thread_uuid, cr.user_id, cr.parent_thread_uuid, cr.hosted_session_id,
-				   cr.hosted_file_name, cr.rollout_path, cr.cwd, cr.model, cr.source,
-				   cr.thread_source, cr.agent_path, cr.agent_role, cr.agent_nickname,
-				   cr.created_at, cr.updated_at
-			  FROM codex_rollouts cr
-			  JOIN subtree s
-				ON cr.parent_thread_uuid = s.thread_uuid
-			   AND cr.user_id = s.user_id
-		)
-		SELECT ` + rolloutColumns + `
-		  FROM subtree
-		 ORDER BY created_at ASC
-	`
-
-	rows, err := s.conn().QueryContext(ctx, query, userID, rootThreadUUID)
-	if err != nil {
-		return nil, fmt.Errorf("list codex rollout subtree: %w", err)
-	}
-	defer rows.Close()
-
-	var out []*Rollout
-	for rows.Next() {
-		r, err := scanRollout(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan subtree row: %w", err)
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate subtree rows: %w", err)
-	}
-	return out, nil
 }

@@ -7,7 +7,7 @@ User CRUD and admin operations: lookup, listing with stats, status management, a
 | File | Role |
 |------|------|
 | `store.go` | `Store` struct definition |
-| `user.go` | All user operations: `GetUserByID`, `CountUsers`, `ListEffectiveAdminIDs` (active users with `is_admin=true` OR an email in `SUPER_ADMIN_EMAILS`; powers the last-effective-admin guard, g0bq), `UserExistsByEmail`, `ListAllUsers`, `UpdateUserStatus`, `DeleteUser`, `SetUserAdmin`, `HasOwnSessions`, `HasAPIKeys`, `GetUserSessionIDs`, `UpsertDemoIdentity` + `DeletePasswordIdentitiesForUser` (CF-483 demo bootstrap helpers) |
+| `user.go` | All user operations: `GetUserByID`, `CountUsers`, `ListEffectiveAdminIDs` (active users with `is_admin=true` OR an email in `SUPER_ADMIN_EMAILS`; powers the last-effective-admin guard, g0bq), `UserExistsByEmail`, `ListAllUsers`, `UpdateUserStatus`, `DeleteUser`, `SetUserAdmin`, `HasOwnSessions`, `HasAPIKeys`, `UpsertDemoIdentity` + `DeletePasswordIdentitiesForUser` (CF-483 demo bootstrap helpers) |
 
 ## Key API
 
@@ -15,7 +15,6 @@ User CRUD and admin operations: lookup, listing with stats, status management, a
 - **`ListAllUsers(ctx)`** -- Returns all users with admin stats (session count, last API key usage, last login). Used by the admin panel.
 - **`UpdateUserStatus(ctx, userID, status)`** -- Sets a user's status to active or inactive. Returns `ErrUserNotFound` if the user does not exist.
 - **`DeleteUser(ctx, userID)`** -- Permanently deletes a user. Cascading foreign keys handle associated sessions, shares, keys, etc. S3 objects must be deleted separately before calling this.
-- **`GetUserSessionIDs(ctx, userID)`** -- Returns all session UUIDs for a user. No production callers: admin user deletion wipes S3 by the `{userID}/` prefix (`Storage.DeleteAllUserData`), not per session. Tests (here and in `admin`) use it to assert the delete cascade.
 - **`HasOwnSessions(ctx, userID)` / `HasAPIKeys(ctx, userID)`** -- Existence checks used by admin UI to show warnings before destructive operations.
 - **`CountUsers(ctx)` / `UserExistsByEmail(ctx, email)`** -- Simple lookup helpers.
 - **`UpsertDemoIdentity(ctx, email)`** (CF-483) -- `INSERT ... ON CONFLICT (email) DO UPDATE` that provisions or refreshes the demo user row (name='Demo', status='active', is_admin=false, read_only=true). Returns `(*User, preExisted, error)` so the caller can WARN-log when an existing real user got flipped.

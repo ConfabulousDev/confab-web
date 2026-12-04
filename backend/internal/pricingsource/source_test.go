@@ -412,3 +412,11 @@ func TestRefreshIntervalReturnsConfigured(t *testing.T) {
 		t.Errorf("RefreshInterval = %v, want 42m", s.RefreshInterval())
 	}
 }
+
+// expireCache backdates the cached fetch time so the
+// next Effective() refetches.
+func expireCache(s *Source) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fetchedAt = time.Time{}
+}

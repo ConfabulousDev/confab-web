@@ -109,15 +109,6 @@ func (s *S3Storage) Download(ctx context.Context, key string) ([]byte, error) {
 	return data, nil
 }
 
-// Delete removes a file from S3/MinIO
-func (s *S3Storage) Delete(ctx context.Context, key string) error {
-	err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
-	if err != nil {
-		return fmt.Errorf("failed to delete from S3: %w", err)
-	}
-	return nil
-}
-
 // classifyStorageError examines a storage error and returns an appropriate sentinel error
 func classifyStorageError(err error, operation string) error {
 	if err == nil {

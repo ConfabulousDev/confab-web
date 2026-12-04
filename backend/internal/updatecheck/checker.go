@@ -190,11 +190,3 @@ func versionOrUnknown(v string) string {
 	}
 	return v
 }
-
-// expireCache is a test-only seam that backdates the cached fetch time so
-// the next Status() call refetches.
-func expireCache(c *Checker) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.fetchedAt = time.Time{}
-}

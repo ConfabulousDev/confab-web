@@ -107,7 +107,7 @@ Unparseable `PORT`, `HTTP_*_TIMEOUT` and `EMAIL_RATE_LIMIT_PER_HOUR` values keep
 | Var | Default | Purpose |
 |---|---|---|
 | `SMART_RECAP_ENABLED` | (off) | `"true"` enables. Disabled with a startup warning naming the missing var if the active provider's API key or `SMART_RECAP_MODEL` is missing. |
-| `SMART_RECAP_LLM_PROVIDER` | `anthropic` | `anthropic` or `openai`. Any other value is fatal at startup (even when smart recap is disabled). Resolved by `analytics.ResolveSmartRecapLLMConfig`, shared with the API server. |
+| `SMART_RECAP_LLM_PROVIDER` | `anthropic` | `anthropic` or `openai`. Any other value is fatal at startup (even when smart recap is disabled). Loaded with the other smart recap vars by `analytics.LoadSmartRecapConfig`, shared with the API server (one lock timeout, `analytics.SmartRecapLockTimeoutSecs`, for the card lock both contend on). |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `SMART_RECAP_MODEL` | (off) | The active provider's key plus the model are required to actually enable. |
 | `SMART_RECAP_QUOTA_LIMIT` | unlimited | Per-user-per-month cap. `0` = unlimited. Negative or non-integer fails loudly. |
 | `SMART_RECAP_MAX_OUTPUT_TOKENS` | `1000` | Output token cap. Unparseable/non-positive values keep the default (`analytics.DefaultMaxOutputTokens`). |

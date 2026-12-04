@@ -105,6 +105,7 @@ func TestHandleCapabilities(t *testing.T) {
 	// above can't catch a missing/misplaced route registration.
 	t.Run("route is registered under /api/v1/capabilities and needs no auth", func(t *testing.T) {
 		srv := NewServer(&db.DB{}, &storage.S3Storage{}, &auth.OAuthConfig{}, nil, BuildInfo{})
+		t.Cleanup(srv.Close)
 		handler := srv.SetupRoutes()
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil)

@@ -192,13 +192,6 @@ func subjectFor(sharerName, phrase string) string {
 	return fmt.Sprintf("%s shared a %s transcript with you", sharerName, phrase)
 }
 
-// composeSubject is the test entry point: resolves the phrase and formats
-// the subject in one call.
-func composeSubject(ctx context.Context, params ShareInvitationParams) string {
-	phrase := humanProviderLabel(ctx, params.Provider, params.ShareID, params.ToEmail)
-	return subjectFor(params.SharerName, phrase)
-}
-
 // SendShareInvitation sends an invitation email via Resend.
 func (s *ResendService) SendShareInvitation(ctx context.Context, params ShareInvitationParams) error {
 	// Resolve the phrase once so the unknown-provider ERROR log (if any)
@@ -251,13 +244,6 @@ func (s *ResendService) SendShareInvitation(ctx context.Context, params ShareInv
 
 var shareInvitationTmpl = template.Must(template.New("share_invitation").Parse(htmlTemplate))
 
-// renderHTMLTemplate is the test entry point: resolves the phrase and
-// renders the HTML template.
-func renderHTMLTemplate(params ShareInvitationParams, frontendURL string) (string, error) {
-	phrase := humanProviderLabel(context.Background(), params.Provider, params.ShareID, params.ToEmail)
-	return renderHTMLTemplateWithPhrase(params, phrase, frontendURL)
-}
-
 // renderHTMLTemplateWithPhrase renders the HTML template with a pre-resolved
 // provider phrase so SendShareInvitation logs unknown-provider errors only
 // once per send.
@@ -282,13 +268,6 @@ func renderHTMLTemplateWithPhrase(params ShareInvitationParams, phrase, frontend
 	}
 
 	return buf.String(), nil
-}
-
-// renderTextTemplate is the test entry point: resolves the phrase and
-// renders the plain-text template.
-func renderTextTemplate(params ShareInvitationParams, frontendURL string) string {
-	phrase := humanProviderLabel(context.Background(), params.Provider, params.ShareID, params.ToEmail)
-	return renderTextTemplateWithPhrase(params, phrase, frontendURL)
 }
 
 // renderTextTemplateWithPhrase renders the plain-text template with a

@@ -6,7 +6,7 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 
 | File | Role |
 |------|------|
-| `email.go` | `Service` interface, `ResendService` implementation (send endpoint in the unexported `resendEmailsURL` var so tests can point it at a fake server), `RateLimitedService` wrapper, unexported `emailRateLimiter`, HTML/text email templates, and the `humanProviderLabel` / `composeSubject` helpers for provider-aware wording |
+| `email.go` | `Service` interface, `ResendService` implementation (send endpoint in the unexported `resendEmailsURL` var so tests can point it at a fake server), `RateLimitedService` wrapper, unexported `emailRateLimiter`, HTML/text email templates, and the `humanProviderLabel` / `subjectFor` helpers for provider-aware wording |
 | `email_test.go` | Tests for `emailRateLimiter`, `RateLimitedService` (via an in-test `mockService`), template rendering, and the provider-aware wording matrix (`claude-code` / `codex` / `cursor` / `opencode` / legacy / empty / unknown) including an ERROR-log assertion via the `captureLogs` helper |
 | `resend_http_test.go` | `NewResendService` fields and `ResendService.SendShareInvitation` against an `httptest` fake Resend API: authenticated JSON request shape, 4xx/5xx and transport errors, canceled context |
 | `errors.go` | Package-level sentinel error `ErrRateLimitExceeded` |

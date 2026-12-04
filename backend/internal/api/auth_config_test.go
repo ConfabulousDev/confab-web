@@ -503,3 +503,43 @@ func TestHandleAuthConfigVersion(t *testing.T) {
 		}
 	})
 }
+
+// features.smart_recap_enabled reports whether recap can actually run
+// (SMART_RECAP_ENABLED=true AND the active vendor's key AND the model), not
+// the raw flag: the admin Smart Recap tab keys off it.
+func TestAuthConfigSmartRecapEnabledReportsEffectiveState(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"enabled with key and model", map[string]string{"SMART_RECAP_ENABLED": "true", "ANTHROPIC_API_KEY": "ak", "SMART_RECAP_MODEL": "m"}, true},
+		{"enabled without API key", map[string]string{"SMART_RECAP_ENABLED": "true", "SMART_RECAP_MODEL": "m"}, false},
+		{"enabled without model", map[string]string{"SMART_RECAP_ENABLED": "true", "ANTHROPIC_API_KEY": "ak"}, false},
+		{"disabled with key and model", map[string]string{"ANTHROPIC_API_KEY": "ak", "SMART_RECAP_MODEL": "m"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DISABLE_UPDATE_CHECK", "true")
+			for _, k := range []string{
+				"SMART_RECAP_ENABLED", "SMART_RECAP_LLM_PROVIDER", "ANTHROPIC_API_KEY",
+				"OPENAI_API_KEY", "SMART_RECAP_MODEL", "SMART_RECAP_QUOTA_LIMIT",
+			} {
+				t.Setenv(k, tt.env[k])
+			}
+			s := NewServer(nil, nil, &auth.OAuthConfig{}, nil, BuildInfo{})
+			t.Cleanup(s.Close)
+			req := httptest.NewRequest("GET", "/api/v1/auth/config", nil)
+			rr := httptest.NewRecorder()
+
+			s.handleAuthConfig(rr, req)
+
+			var resp authConfigResponse
+			if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+				t.Fatalf("failed to decode response: %v", err)
+			}
+			if resp.Features.SmartRecapEnabled != tt.want {
+				t.Errorf("features.smart_recap_enabled = %v, want %v", resp.Features.SmartRecapEnabled, tt.want)
+			}
+		})
+	}
+}
