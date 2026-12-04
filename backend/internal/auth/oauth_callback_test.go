@@ -648,6 +648,73 @@ func TestHandleGitHubLogin_EmailHint(t *testing.T) {
 	})
 }
 
+// TestHandleGitHubLogin_AuthorizeURLRoundTrips: every authorize-URL parameter
+// must be query-escaped, so operator-configured values containing URL
+// metacharacters (&, ?, #) survive a parse of the Location header unchanged.
+func TestHandleGitHubLogin_AuthorizeURLRoundTrips(t *testing.T) {
+	config := OAuthConfig{
+		GitHubClientID:    "id&x=1",
+		GitHubRedirectURL: "http://localhost:8080/auth/github/callback?next=a&b=c#frag",
+	}
+	const email = "alice+tag@example.com"
+
+	req := httptest.NewRequest("GET", "/auth/github/login?email="+url.QueryEscape(email), nil)
+	rec := httptest.NewRecorder()
+	HandleGitHubLogin(&config).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTemporaryRedirect)
+	}
+
+	var stateCookie string
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "oauth_state" {
+			stateCookie = c.Value
+		}
+	}
+	if stateCookie == "" {
+		t.Fatal("oauth_state cookie not set")
+	}
+
+	location := rec.Header().Get("Location")
+	u, err := url.Parse(location)
+	if err != nil {
+		t.Fatalf("authorize URL does not parse: %v (%s)", err, location)
+	}
+	if got := u.Scheme + "://" + u.Host + u.Path; got != "https://github.com/login/oauth/authorize" {
+		t.Errorf("authorize endpoint = %q, want https://github.com/login/oauth/authorize", got)
+	}
+	if u.Fragment != "" {
+		t.Errorf("authorize URL must have no fragment (redirect_uri '#' leaked unescaped): %q", u.Fragment)
+	}
+
+	q := u.Query()
+	want := map[string]string{
+		"client_id":             config.GitHubClientID,
+		"redirect_uri":          config.GitHubRedirectURL,
+		"state":                 stateCookie,
+		"scope":                 "read:user user:email",
+		"code_challenge_method": "S256",
+		"login":                 email,
+	}
+	for k, v := range want {
+		if got := q.Get(k); got != v {
+			t.Errorf("authorize URL param %s = %q, want %q (must round-trip unchanged)", k, got, v)
+		}
+	}
+	if q.Get("code_challenge") == "" {
+		t.Error("authorize URL param code_challenge must be non-empty")
+	}
+	if len(q) != 7 {
+		t.Errorf("authorize URL has %d params, want exactly 7: %v", len(q), q)
+	}
+	for k, vs := range q {
+		if len(vs) != 1 {
+			t.Errorf("authorize URL param %s appears %d times, want once", k, len(vs))
+		}
+	}
+}
+
 // TestHandleGoogleLogin_EmailHint tests Google email login hint
 func TestHandleGoogleLogin_EmailHint(t *testing.T) {
 	config := OAuthConfig{

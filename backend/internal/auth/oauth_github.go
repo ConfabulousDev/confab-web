@@ -36,9 +36,10 @@ type githubEmail struct {
 // GitHub OAuth/API endpoints. Package-level vars (not consts) only so in-package
 // tests can point them at httptest servers; production never reassigns them.
 var (
-	githubTokenURL  = "https://github.com/login/oauth/access_token"
-	githubUserURL   = "https://api.github.com/user"
-	githubEmailsURL = "https://api.github.com/user/emails"
+	githubAuthorizeURL = "https://github.com/login/oauth/authorize"
+	githubTokenURL     = "https://github.com/login/oauth/access_token"
+	githubUserURL      = "https://api.github.com/user"
+	githubEmailsURL    = "https://api.github.com/user/emails"
 )
 
 // HandleGitHubLogin initiates GitHub OAuth flow
@@ -50,22 +51,21 @@ func HandleGitHubLogin(config *OAuthConfig) http.HandlerFunc {
 			return
 		}
 
-		// Scope: read:user gets profile info, user:email gets email
-		authURL := fmt.Sprintf(
-			"https://github.com/login/oauth/authorize?client_id=%s&redirect_uri=%s&state=%s&scope=read:user user:email",
-			config.GitHubClientID,
-			config.GitHubRedirectURL,
-			state,
-		)
-
-		// PKCE (S256): bind the auth code to this browser's verifier cookie (r9zn).
-		authURL += "&code_challenge=" + url.QueryEscape(challenge) + "&code_challenge_method=S256"
-
+		q := url.Values{
+			"client_id":    {config.GitHubClientID},
+			"redirect_uri": {config.GitHubRedirectURL},
+			"state":        {state},
+			// read:user gets profile info, user:email gets email
+			"scope": {"read:user user:email"},
+			// PKCE (S256): bind the auth code to this browser's verifier cookie (r9zn).
+			"code_challenge":        {challenge},
+			"code_challenge_method": {"S256"},
+		}
 		if validEmail {
-			authURL += "&login=" + url.QueryEscape(expectedEmail)
+			q.Set("login", expectedEmail)
 		}
 
-		http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
+		http.Redirect(w, r, githubAuthorizeURL+"?"+q.Encode(), http.StatusTemporaryRedirect)
 	}
 }
 
