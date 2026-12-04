@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -153,6 +154,59 @@ func TestAdminCanReadInactiveOwnersSession_HTTP_Integration(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	testutil.RequireStatus(t, resp, http.StatusOK)
+}
+
+// wadh: the list never offers a session its detail page refuses. A recipient
+// of a deactivated owner's private share gets 403 on the detail, so the
+// session must not appear in their GET /api/v1/sessions either. An admin with
+// scope=all still lists it (and, per the test above, can open it).
+func TestInactiveOwnersSessionNotListedForRecipient_HTTP_Integration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping HTTP integration test in short mode")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	f := setupAdminFixture(t, env)
+	testutil.CreateTestShare(t, env, f.sessionID, false, nil, []string{f.plainUser.Email})
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE users SET status = 'inactive' WHERE id = $1`, f.owner.ID); err != nil {
+		t.Fatalf("failed to deactivate owner: %v", err)
+	}
+	ts := setupTestServerWithEnv(t, env)
+
+	listIDs := func(t *testing.T, userID int64, query string) []string {
+		t.Helper()
+		client := testutil.NewTestClient(t, ts).WithSession(testutil.CreateTestWebSessionWithToken(t, env, userID))
+		resp, err := client.Get("/api/v1/sessions" + query)
+		if err != nil {
+			t.Fatalf("list request failed: %v", err)
+		}
+		defer resp.Body.Close()
+		testutil.RequireStatus(t, resp, http.StatusOK)
+		var result db.SessionListResult
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		ids := make([]string, 0, len(result.Sessions))
+		for _, s := range result.Sessions {
+			ids = append(ids, s.ID)
+		}
+		return ids
+	}
+
+	recipient := testutil.NewTestClient(t, ts).WithSession(testutil.CreateTestWebSessionWithToken(t, env, f.plainUser.ID))
+	resp, err := recipient.Get("/api/v1/sessions/" + f.sessionID)
+	if err != nil {
+		t.Fatalf("detail request failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("recipient detail of deactivated owner's session: status %d, want 403", resp.StatusCode)
+	}
+	if slices.Contains(listIDs(t, f.plainUser.ID, ""), f.sessionID) {
+		t.Error("recipient's list must not include a session whose detail returns 403 (deactivated owner)")
+	}
+	if !slices.Contains(listIDs(t, f.dbAdmin.ID, "?scope=all"), f.sessionID) {
+		t.Error("admin scope=all list must still include the deactivated owner's session")
+	}
 }
 
 func TestAdminCannotWriteAnotherUsersSession_HTTP_Integration(t *testing.T) {

@@ -2745,3 +2745,91 @@ func TestGetSessionIDByExternalID(t *testing.T) {
 		t.Errorf("GetSessionIDByExternalID(unknown) error = %v, want ErrSessionNotFound", err)
 	}
 }
+
+// =============================================================================
+// wadh: deactivated owners' sessions are hidden from non-admin lists
+// =============================================================================
+
+// TestListUserSessionsPaginated_InactiveOwnerHidden pins the wadh directive:
+// a non-admin viewer never sees a deactivated owner's sessions, not in the
+// list and not in the filter options, in both default and share-all modes.
+// An admin listing with scope=all (AllSessions) still sees them.
+func TestListUserSessionsPaginated_InactiveOwnerHidden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+	ctx := context.Background()
+
+	owner := testutil.CreateTestUser(t, env, "gone@test.com", "Gone")
+	viewer := testutil.CreateTestUser(t, env, "viewer@test.com", "Viewer")
+	admin := testutil.CreateTestUser(t, env, "admin@test.com", "Admin")
+
+	privateID := testutil.CreateTestSessionFull(t, env, owner.ID, "gone-private", testutil.TestSessionFullOpts{
+		Summary: "private", RepoURL: "https://github.com/gone/secret.git", Branch: "gone-branch",
+	})
+	testutil.CreateTestShare(t, env, privateID, false, nil, []string{viewer.Email})
+	systemID := testutil.CreateTestSessionFull(t, env, owner.ID, "gone-system", testutil.TestSessionFullOpts{Summary: "system"})
+	testutil.CreateTestSystemShare(t, env, systemID, nil)
+	ownID := testutil.CreateTestSessionFull(t, env, viewer.ID, "viewer-own", testutil.TestSessionFullOpts{Summary: "own"})
+
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE users SET status = 'inactive' WHERE id = $1`, owner.ID); err != nil {
+		t.Fatalf("deactivate owner: %v", err)
+	}
+
+	for _, shareAll := range []bool{false, true} {
+		env.DB.ShareAllSessions = shareAll
+		result, err := store.ListUserSessionsPaginated(ctx, viewer.ID, db.SessionListParams{PageSize: 50})
+		if err != nil {
+			t.Fatalf("shareAll=%v: ListUserSessionsPaginated: %v", shareAll, err)
+		}
+		if len(result.Sessions) != 1 || result.Sessions[0].ID != ownID {
+			ids := make([]string, 0, len(result.Sessions))
+			for _, s := range result.Sessions {
+				ids = append(ids, s.ExternalID)
+			}
+			t.Errorf("shareAll=%v: viewer must see only their own session, got %v", shareAll, ids)
+		}
+		if slices.Contains(result.FilterOptions.Owners, owner.Email) {
+			t.Errorf("shareAll=%v: filter owners must omit the deactivated owner, got %v", shareAll, result.FilterOptions.Owners)
+		}
+		if slices.Contains(result.FilterOptions.Repos, "gone/secret") {
+			t.Errorf("shareAll=%v: filter repos must omit the deactivated owner's repo, got %v", shareAll, result.FilterOptions.Repos)
+		}
+		if slices.Contains(result.FilterOptions.Branches, "gone-branch") {
+			t.Errorf("shareAll=%v: filter branches must omit the deactivated owner's branch, got %v", shareAll, result.FilterOptions.Branches)
+		}
+	}
+	env.DB.ShareAllSessions = false
+
+	// Admin scope=all still sees them, and their filter options.
+	result, err := store.ListUserSessionsPaginated(ctx, admin.ID, db.SessionListParams{PageSize: 50, AllSessions: true})
+	if err != nil {
+		t.Fatalf("admin scope=all: ListUserSessionsPaginated: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, s := range result.Sessions {
+		seen[s.ID] = true
+	}
+	if !seen[privateID] || !seen[systemID] {
+		t.Errorf("admin scope=all must still list the deactivated owner's sessions (private=%v system=%v)", seen[privateID], seen[systemID])
+	}
+	if !slices.Contains(result.FilterOptions.Owners, owner.Email) {
+		t.Errorf("admin scope=all filter owners must include the deactivated owner, got %v", result.FilterOptions.Owners)
+	}
+	if !slices.Contains(result.FilterOptions.Repos, "gone/secret") {
+		t.Errorf("admin scope=all filter repos must include the deactivated owner's repo, got %v", result.FilterOptions.Repos)
+	}
+
+	// The deactivated owner's own rows are still theirs.
+	result, err = store.ListUserSessionsPaginated(ctx, owner.ID, db.SessionListParams{PageSize: 50})
+	if err != nil {
+		t.Fatalf("owner: ListUserSessionsPaginated: %v", err)
+	}
+	if len(result.Sessions) != 2 {
+		t.Errorf("deactivated owner must still list their own 2 sessions, got %d", len(result.Sessions))
+	}
+}

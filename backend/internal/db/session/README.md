@@ -27,7 +27,7 @@ Provider value constants and the `Claude Code` → `claude-code` legacy mapping 
 
 1. **New list filter**: Add a field to `db.SessionListParams`, then add the corresponding SQL clause in `buildPushdownFilters()`. Since CF-495 the pagination query is a single SQL shape (one `buildFilteredSessionsQuery` that wraps `db.VisibleSessionsCTE`), so there's only one query path to update.
 2. **New session field**: Add to `db.SessionListItem` or `db.SessionDetail` in the root `db/types.go`, then update the shared column list and Scan helper together — `sessionSelectCols` + `scanSessionListItems` for the list, `db.SessionDetailColumns` + `db.SessionDetailScanTargets` for detail (see `backend/CLAUDE.md`).
-3. **New filter option dimension**: Add to `db.SessionFilterOptions`, then update `queryFilterOptions()` (a single live path over `db.VisibleSessionsCTE(s.DB.ShareAllSessions)`).
+3. **New filter option dimension**: Add to `db.SessionFilterOptions`, then update `queryFilterOptions()` (a single live path over `db.VisibleSessionsCTE(showAllSessions, params.AllSessions)`).
 
 ## Invariants
 
@@ -46,6 +46,7 @@ Provider value constants and the `Claude Code` → `claude-code` legacy mapping 
 ## Design Decisions
 
 - **Shared visibility CTE**: Owned, private-share, and system-share rows come from `db.VisibleSessionsCTE` (a UNION ALL, not deduplicated), then are resolved to one row per session by access-type priority — `dedupedVisibleCTE` (`DISTINCT ON (id)`) by default, `visibleSessionsLateral` in share-all mode.
+- **Deactivated owners are hidden** (wadh): the list and `queryFilterOptions` pass `includeInactiveOwners = params.AllSessions` to `db.VisibleSessionsCTE`, so a non-admin (and an admin without `scope=all`) never sees another user's session whose owner is inactive, nor that owner's email, repos or branches in the dropdowns. The list never offers a session whose detail page would 403 with `ErrOwnerInactive`. The viewer's own sessions are always listed.
 - **Filters**: `buildPushdownFilters` returns the filter clauses (listability, repo, branch, provider, PR, search) plus a separate owner clause on `d.owner_email`; all are applied in the outer query's `WHERE`, after visibility is resolved. Search ORs together FTS, commit-SHA prefix, and (for queries ≥ `idSearchMinLen` chars) confab-UUID/`external_id` prefix matching (CF-573); the ID branches cast the column (`s.id::text`) so a non-UUID query can't error. The provider clause uses `models.ExpandWithAliases` so a `claude-code` request also matches the legacy `'Claude Code'` display form in `session_type` (permanent aliasing — see `internal/models/provider.go`).
 - **Share-all path**: With `ShareAllSessions` (or `AllSessions`), the paginated query starts from `sessions` and resolves each row's access with a per-session `LATERAL` probe of the share-all `visible_sessions` (which still includes a private-share branch, so a private share outranks `system_share`). `LIMIT` then applies before per-row work instead of after deduplicating every session.
 - **`paramBuilder`**: Internal helper that tracks `$N` placeholder indices for dynamic SQL construction. Avoids off-by-one errors when building queries with variable filter clauses.

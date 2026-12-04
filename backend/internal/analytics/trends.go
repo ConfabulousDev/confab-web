@@ -83,7 +83,7 @@ func buildTrendsQuery(userID int64, req TrendsRequest, modelSessionIDs []string,
 		modelClause = fmt.Sprintf("\n\t\t\t\tAND vs.id = ANY($%d::uuid[])", len(args))
 	}
 
-	cte := `WITH ` + db.VisibleSessionsCTE(req.ShareAllSessions) + `,
+	cte := `WITH ` + db.VisibleSessionsCTE(req.ShareAllSessions, false) + `,
 		filtered_sessions AS (
 			SELECT
 				vs.id,
@@ -874,7 +874,7 @@ func (s *Store) aggregateProvidersPresent(ctx context.Context, tq trendsQuery) (
 // Owners are lowercased and alphabetical. Repos use db.RepoRootExpr (CF-491
 // canonical) so fork→root collapsing is honored identically to Sessions.
 func (s *Store) aggregateFilterOptions(ctx context.Context, userID int64, shareAllSessions bool) (TrendsFilterOptions, error) {
-	query := `WITH ` + db.VisibleSessionsCTE(shareAllSessions) + `,
+	query := `WITH ` + db.VisibleSessionsCTE(shareAllSessions, false) + `,
 		visible_unique AS (
 			SELECT DISTINCT id, user_id, owner_email FROM visible_sessions
 		),

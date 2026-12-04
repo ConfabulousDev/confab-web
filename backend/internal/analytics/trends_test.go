@@ -2392,3 +2392,67 @@ func TestGetTrends_ModelFilterOptions_ExcludesNonListable(t *testing.T) {
 		}
 	})
 }
+
+// TestGetTrends_InactiveOwnerExcluded pins wadh: Trends follows the session
+// list, so under share-all a deactivated owner's session is excluded from the
+// totals, the costliest-sessions card and the owner dropdown. The viewer's
+// own sessions are unaffected.
+func TestGetTrends_InactiveOwnerExcluded(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	ctx := context.Background()
+	store := analytics.NewStore(env.DB.Conn())
+
+	gone := testutil.CreateTestUser(t, env, "trends-gone@test.com", "Gone")
+	viewer := testutil.CreateTestUser(t, env, "trends-viewer@test.com", "Viewer")
+
+	goneSession := testutil.CreateTestSessionFull(t, env, gone.ID, "trends-gone-session", testutil.TestSessionFullOpts{Summary: "gone"})
+	viewerSession := testutil.CreateTestSessionFull(t, env, viewer.ID, "trends-viewer-session", testutil.TestSessionFullOpts{Summary: "mine"})
+	if err := store.UpsertCards(ctx, &analytics.Cards{TokensV2: v2CostCard(goneSession, 9.00)}); err != nil {
+		t.Fatalf("UpsertCards (gone) failed: %v", err)
+	}
+	if err := store.UpsertCards(ctx, &analytics.Cards{TokensV2: v2CostCard(viewerSession, 1.00)}); err != nil {
+		t.Fatalf("UpsertCards (viewer) failed: %v", err)
+	}
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE users SET status = 'inactive' WHERE id = $1`, gone.ID); err != nil {
+		t.Fatalf("deactivate owner: %v", err)
+	}
+
+	now := time.Now().UTC()
+	req := analytics.TrendsRequest{
+		StartTS:          now.Add(-7 * 24 * time.Hour).Unix(),
+		EndTS:            now.Add(24 * time.Hour).Unix(),
+		Repos:            []string{},
+		IncludeNoRepo:    true,
+		ShareAllSessions: true,
+	}
+	response, err := store.GetTrends(ctx, viewer.ID, req)
+	if err != nil {
+		t.Fatalf("GetTrends failed: %v", err)
+	}
+
+	if response.SessionCount != 1 {
+		t.Errorf("SessionCount = %d, want 1 (deactivated owner's session excluded)", response.SessionCount)
+	}
+	if response.Cards.TopSessions == nil {
+		t.Fatal("expected TopSessions card to be non-nil")
+	}
+	for _, s := range response.Cards.TopSessions.Sessions {
+		if s.ID == goneSession {
+			t.Error("deactivated owner's session must not appear in TopSessions")
+		}
+	}
+	if len(response.Cards.TopSessions.Sessions) != 1 {
+		t.Errorf("TopSessions length = %d, want 1 (viewer's own session only)", len(response.Cards.TopSessions.Sessions))
+	}
+	if slices.Contains(response.FilterOptions.Owners, gone.Email) {
+		t.Errorf("owner dropdown must omit the deactivated owner, got %v", response.FilterOptions.Owners)
+	}
+	if !slices.Contains(response.FilterOptions.Owners, viewer.Email) {
+		t.Errorf("owner dropdown must still list the viewer, got %v", response.FilterOptions.Owners)
+	}
+}
