@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 )
@@ -32,7 +31,7 @@ func StartTestServer(t *testing.T, env *TestEnvironment, handler http.Handler) *
 	t.Helper()
 
 	// Set up required environment variables for the server
-	SetEnvForTest(t, "INSECURE_DEV_MODE", "true") // Allow non-HTTPS cookies in tests
+	t.Setenv("INSECURE_DEV_MODE", "true") // Allow non-HTTPS cookies in tests
 
 	// Listen on a random available port
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -42,9 +41,6 @@ func StartTestServer(t *testing.T, env *TestEnvironment, handler http.Handler) *
 
 	port := listener.Addr().(*net.TCPAddr).Port
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-	// Update BACKEND_URL now that we know the port
-	os.Setenv("BACKEND_URL", baseURL)
 
 	server := &http.Server{
 		Handler:      handler,
@@ -101,14 +97,4 @@ func waitForServer(url string, timeout time.Duration) error {
 	}
 
 	return fmt.Errorf("server not ready after %v", timeout)
-}
-
-// SetEnvForTest sets an environment variable and restores it after the test.
-func SetEnvForTest(t *testing.T, key, value string) {
-	t.Helper()
-	old := os.Getenv(key)
-	os.Setenv(key, value)
-	t.Cleanup(func() {
-		os.Setenv(key, old)
-	})
 }

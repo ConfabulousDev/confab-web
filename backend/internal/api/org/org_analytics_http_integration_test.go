@@ -3,7 +3,6 @@ package org_test
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ConfabulousDev/confab-web/internal/api"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 	"github.com/shopspring/decimal"
 )
@@ -26,7 +26,7 @@ func TestOrgAnalytics_HTTP_Unauthenticated(t *testing.T) {
 		env.CleanDB(t)
 
 		// Enable org analytics
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
@@ -50,7 +50,7 @@ func TestOrgAnalytics_HTTP_InvalidParams(t *testing.T) {
 
 	t.Run("returns 400 for invalid start_ts", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -69,7 +69,7 @@ func TestOrgAnalytics_HTTP_InvalidParams(t *testing.T) {
 
 	t.Run("returns 400 when range exceeds 90 days", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -100,7 +100,7 @@ func TestOrgAnalytics_HTTP_Success(t *testing.T) {
 
 	t.Run("returns org analytics for authenticated user", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -210,7 +210,7 @@ func TestOrgAnalytics_HTTP_WireContract(t *testing.T) {
 
 	t.Run("no filter: renamed fields present, old fields absent", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		user := testutil.CreateTestUser(t, env, "alice@test.com", "Alice")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -263,7 +263,7 @@ func TestOrgAnalytics_HTTP_WireContract(t *testing.T) {
 
 	t.Run("provider=codex narrows to codex only", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		user := testutil.CreateTestUser(t, env, "bob@test.com", "Bob")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -304,7 +304,7 @@ func TestOrgAnalytics_HTTP_WireContract(t *testing.T) {
 
 	t.Run("legacy Claude Code session_type folds into claude-code filter", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		user := testutil.CreateTestUser(t, env, "carol@test.com", "Carol")
 		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -346,7 +346,7 @@ func TestOrgAnalytics_HTTP_EmptyReposEqualsAllRepos(t *testing.T) {
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
-	testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+	t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 	user := testutil.CreateTestUser(t, env, "cf506@test.com", "CF-506 User")
 	sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
@@ -441,7 +441,7 @@ func TestOrgRepos_HTTP_Integration(t *testing.T) {
 
 	t.Run("returns sorted distinct repos across users", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		alice := testutil.CreateTestUser(t, env, "alice@test.com", "Alice")
 		bob := testutil.CreateTestUser(t, env, "bob@test.com", "Bob")
@@ -508,7 +508,7 @@ func TestOrgRepos_HTTP_Integration(t *testing.T) {
 
 	t.Run("returns 401 without session", func(t *testing.T) {
 		env.CleanDB(t)
-		testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+		t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 		ts := setupTestServerWithEnv(t, env)
 		client := testutil.NewTestClient(t, ts) // No session
