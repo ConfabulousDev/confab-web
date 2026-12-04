@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/ConfabulousDev/confab/main/install.
 confab setup --backend-url http://localhost:8080
 ```
 
-Start a Claude Code, Codex, or OpenCode session — it appears in the dashboard automatically.
+Start a Claude Code, Codex, Cursor, or OpenCode session — it appears in the dashboard automatically.
 
 :::caution
 The Quickstart defaults are for evaluation only: insecure-cookie mode is on and the app is published on `127.0.0.1` (localhost), so it isn't exposed to the network. Work through **Production setup** before exposing it to the internet — the server refuses to start with the default `CSRF_SECRET_KEY` or admin password once it detects production intent (HTTPS URL or `INSECURE_DEV_MODE=false`).

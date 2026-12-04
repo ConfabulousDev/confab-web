@@ -358,7 +358,7 @@ func generatePKCE() (verifier, challenge string, err error) {
 // need. Returns the state token, the PKCE code_challenge to append to the
 // auth-init URL, and whether a valid email hint was provided. The verifier
 // itself is stored in the HttpOnly `oauth_verifier` cookie (single-use, cleared
-// on callback) so a stolen authorization code can't be exchanged without it (r9zn, A1).
+// on callback) so a stolen authorization code can't be exchanged without it (r9zn).
 func setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challenge string, validEmail bool, expectedEmail string, err error) {
 	state, err = generateRandomString(32)
 	if err != nil {

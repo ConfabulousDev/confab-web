@@ -17,7 +17,7 @@ import (
 // TestParseAllowedOrigins covers the ALLOWED_ORIGINS parser, which yields ONE
 // normalized list of full serialized origins (scheme://host[:port]) shared by
 // the CORS middleware, the CSRF library's TrustedOrigins and crossOriginGuard
-// (h25b). It includes the CF-425 guard that drops a wildcard "*" entry.
+// (h25b). It includes the guard that drops a wildcard "*" entry.
 // Startup validation in cmd/server/main.go refuses ALLOWED_ORIGINS=* outright;
 // this parser is the in-process defense-in-depth: even if a "*" somehow leaks
 // into the env var, it must never reach the chi CORS middleware (which would

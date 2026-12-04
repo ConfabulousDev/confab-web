@@ -17,7 +17,7 @@ Clicking a session opens a three-pane view:
 
 ## Filters
 
-- **Provider** — Claude Code, Codex, OpenCode.
+- **Provider** — Claude Code, Codex, Cursor, OpenCode.
 - **Repo** — forks roll up to their upstream root automatically.
 - **Owner** — who ran the session.
 - **Date range**.

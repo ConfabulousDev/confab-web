@@ -32,6 +32,21 @@ In-memory token-bucket rate limiter with HTTP middleware for per-IP and per-user
 - **`HandlerFunc(limiter, handler) http.HandlerFunc`** -- Wraps a single handler with IP-keyed rate limiting; shorthand for `Middleware(limiter)(handler)`. Useful for per-endpoint limits.
 - **`UserKeyFunc(getUserID func(context.Context) (int64, bool)) func(*http.Request) string`** -- Key extractor for per-user rate limiting; returns `user:<id>`, or `""` (IP fallback) when `getUserID` finds no user. `api` passes `auth.GetUserID`; this package does not import `auth`.
 
+## Server limiters
+
+`api.NewServer` builds six limiters; `api.Server.Close` stops all of them. The numbers below come from those constructor calls (`NewInMemoryRateLimiter(rps, burst, maxBuckets)`); they are hardcoded, with no env-var overrides.
+
+| Name | rps | burst | maxBuckets | Key func | Applied to |
+|------|-----|-------|------------|----------|------------|
+| `globalLimiter` | 100 | 200 | 100,000 | client IP (`Middleware`) | every request |
+| `authLimiter` | 1 | 30 | 5,000 | client IP (`HandlerFunc`) | login/callback, logout, password login, CLI authorize, device-code flow |
+| `uploadLimiter` | 2.78 | 2000 | 50,000 | `UserKeyFunc(auth.GetUserID)` | `/api/v1/sync/*` |
+| `validationLimiter` | 0.5 | 10 | 5,000 | client IP (`HandlerFunc`) | `GET /api/v1/auth/validate` |
+| `clientErrorLimiter` | 0.5 | 5 | 5,000 | client IP (`HandlerFunc`) | `POST /api/v1/client-errors` |
+| `externalReadLimiter` | 30 | 60 | 20,000 | `UserKeyFunc(auth.GetUserID)` | external read API |
+
+Uploads are keyed by user so that a CLI backfill isn't throttled by everyone else on the same IP. Every limiter keeps its buckets in process, so each instance in a multi-instance deployment enforces the limits on its own.
+
 ## How to Extend
 
 ### Adding a distributed (Redis) rate limiter

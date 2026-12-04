@@ -270,7 +270,7 @@ func createPasswordUserTx(ctx context.Context, tx *sql.Tx, email, passwordHash s
 // BootstrapPasswordAdmin atomically creates the initial admin password user iff
 // no users exist yet. It serializes concurrent callers with a transaction-scoped
 // Postgres advisory lock and re-checks the user count INSIDE the lock, so two
-// server starts against an empty DB can't both create an admin (CF-425 A3/E1).
+// server starts against an empty DB can't both create an admin.
 //
 // Returns created=true with the new user when this call won the race and created
 // the admin; created=false with a nil user when another caller had already

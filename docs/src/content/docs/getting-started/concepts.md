@@ -5,11 +5,11 @@ description: The core data model and how Confabulous Code's pieces fit together.
 
 ## Sessions
 
-A **session** is one continuous conversation with an AI coding agent — every Claude Code, Codex, or OpenCode conversation is one Confabulous Code session.
+A **session** is one continuous conversation with an AI coding agent — every Claude Code, Codex, Cursor, or OpenCode conversation is one Confabulous Code session.
 
 ## Providers
 
-Confabulous Code treats Claude Code, Codex, and OpenCode as **providers** — each has its own parser, analytics, and transcript shape, but they share a common UI and aggregate analytics. See the [provider pages](/providers/claude-code/) for what each one captures.
+Confabulous Code treats [Claude Code](/providers/claude-code/), [Codex](/providers/codex/), [Cursor](/providers/cursor/), and [OpenCode](/providers/opencode/) as **providers** — each has its own parser, analytics, and transcript shape, but they share a common UI and aggregate analytics. Each provider page describes what that provider captures.
 
 ## Smart recap
 

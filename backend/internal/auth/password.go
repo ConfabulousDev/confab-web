@@ -227,7 +227,7 @@ func BootstrapAdmin(ctx context.Context, database *db.DB, allowedDomains []strin
 	// advisory lock and re-checks the user count inside it, so concurrent
 	// server starts against an empty DB serialize: exactly one creates the
 	// admin and the rest no-op (created=false) instead of surfacing a
-	// confusing duplicate-email error (CF-425 A3/E1).
+	// confusing duplicate-email error.
 	user, created, err := authStore.BootstrapPasswordAdmin(ctx, email, passwordHash)
 	if err != nil {
 		return fmt.Errorf("failed to create admin user: %w", err)

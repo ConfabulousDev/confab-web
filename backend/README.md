@@ -1,6 +1,6 @@
 # Confab Backend
 
-Backend service for Confab — the self-hosted Claude Code and Codex session analytics platform. See the [root README](../README.md) for deployment instructions.
+Backend service for Confab — the self-hosted session analytics platform for Claude Code, Codex, Cursor, and OpenCode. See the [root README](../README.md) for deployment instructions.
 
 ## Features
 
@@ -59,12 +59,12 @@ See [`API.md`](API.md) for the full REST reference. Quick links:
 ## Documentation
 
 - **[SECURITY.md](SECURITY.md)** - Complete security guide (authentication, CORS, CSRF, input validation, headers)
-- **[PERFORMANCE.md](PERFORMANCE.md)** - Performance optimization guide (rate limiting, compression, monitoring)
+- **[internal/ratelimit/README.md](internal/ratelimit/README.md)** - Rate limiters: the server limiter table (rps, burst, key)
 - **[TEST.md](TEST.md)** - Testing guide
 
 ## Database Schema
 
-Schema is managed via [`internal/db/migrations/`](internal/db/migrations/) using `golang-migrate`. See [`DB_MIGRATION_STRATEGY.md`](DB_MIGRATION_STRATEGY.md) for the historical decision context and [`internal/db/README.md`](internal/db/README.md) for the modular DB layer.
+Schema is managed via [`internal/db/migrations/`](internal/db/migrations/) using `golang-migrate`. See [`internal/db/README.md`](internal/db/README.md) for the modular DB layer.
 
 ## Development
 

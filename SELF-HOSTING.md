@@ -1,6 +1,6 @@
 # Self-Hosting Guide
 
-Deploy Confabulous Code — self-hosted analytics for your Claude Code and Codex sessions — on your own infrastructure.
+Deploy Confabulous Code — self-hosted analytics for your [Claude Code](https://code-docs.confabulous.dev/providers/claude-code/), [Codex](https://code-docs.confabulous.dev/providers/codex/), [Cursor](https://code-docs.confabulous.dev/providers/cursor/), and [OpenCode](https://code-docs.confabulous.dev/providers/opencode/) sessions — on your own infrastructure.
 
 This guide walks you through setup step by step. For the full environment variable reference, see [CONFIGURATION.md](CONFIGURATION.md). For security details, see [backend/SECURITY.md](backend/SECURITY.md).
 
@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/ConfabulousDev/confab/main/install.
 confab setup --backend-url http://localhost:8080
 ```
 
-Start a Claude Code, Codex, or OpenCode session — it appears in the dashboard automatically.
+Start a Claude Code, Codex, Cursor, or OpenCode session — it appears in the dashboard automatically.
 
 > The Quickstart defaults are for evaluation only: insecure-cookie mode is on and
 > the app is published on `127.0.0.1` (localhost) so it isn't exposed to the
@@ -294,7 +294,7 @@ Then configure it to point at your instance:
 confab setup --backend-url https://confab.example.com
 ```
 
-The install script fetches pre-built binaries from [GitHub Releases](https://github.com/ConfabulousDev/confab/releases). Start a Claude Code or Codex session and it will appear in your dashboard automatically.
+The install script fetches pre-built binaries from [GitHub Releases](https://github.com/ConfabulousDev/confab/releases). Start a Claude Code, Codex, Cursor, or OpenCode session and it will appear in your dashboard automatically.
 
 ---
 

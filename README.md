@@ -1,6 +1,6 @@
 # Confabulous Code
 
-Self-hosted analytics for your Claude Code and Codex sessions.
+Self-hosted analytics for your Claude Code, Codex, Cursor, and OpenCode sessions.
 
 [![GitHub Stars](https://img.shields.io/github/stars/ConfabulousDev/confab-web)](https://github.com/ConfabulousDev/confab-web)
 [![Docker Image](https://img.shields.io/badge/ghcr.io-confabulousdev%2Fconfab--web-blue?logo=docker)](https://ghcr.io/confabulousdev/confab-web)
@@ -23,7 +23,7 @@ Self-hosted analytics for your Claude Code and Codex sessions.
 </tr>
 </table>
 
-**Open-source, self-hosted** platform for archiving, searching, and analyzing your Claude Code and Codex sessions. Runs entirely in Docker on **your own infrastructure**.
+**Open-source, self-hosted** platform for archiving, searching, and analyzing your [Claude Code](https://code-docs.confabulous.dev/providers/claude-code/), [Codex](https://code-docs.confabulous.dev/providers/codex/), [Cursor](https://code-docs.confabulous.dev/providers/cursor/), and [OpenCode](https://code-docs.confabulous.dev/providers/opencode/) sessions. Runs entirely in Docker on **your own infrastructure**.
 
 > [!IMPORTANT]
 > Code sessions contain proprietary code, architecture decisions, and internal workflows. The self hosted Confabulous Code stack keeps all of it on your network — no third-party access, no vendor lock-in.
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/ConfabulousDev/confab/main/install.
 confab setup --backend-url http://localhost:8080
 ```
 
-Start a Claude Code or Codex session — it appears in the dashboard automatically.
+Start a Claude Code, Codex, Cursor, or OpenCode session — it appears in the dashboard automatically.
 
 ## Features
 
@@ -103,7 +103,7 @@ make setup    # first run only: creates backend/.env, installs frontend deps
 make dev      # infra + backend + frontend in one terminal (Ctrl-C stops all)
 ```
 
-Open [http://localhost:5173](http://localhost:5173) and log in with `admin@example.com` / `change-me-immediately` (from `backend/.env`).
+Open [http://localhost:5173](http://localhost:5173) and sign in with `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` from `backend/.env` (defaults `admin@local.dev` / `localdevpassword`).
 
 Prefer separate terminals? Run the pieces on their own:
 

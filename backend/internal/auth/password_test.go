@@ -599,7 +599,7 @@ func TestBootstrapAdmin(t *testing.T) {
 // TestBootstrapAdminConcurrent verifies that concurrent BootstrapAdmin calls
 // against a shared empty DB serialize cleanly: exactly one admin user is
 // created, and every losing call returns nil (not a confusing duplicate-email
-// error). Guards the advisory-lock atomicity fix (7ys0 / CF-425 A3/E1).
+// error). Guards the advisory-lock atomicity fix (7ys0).
 func TestBootstrapAdminConcurrent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")

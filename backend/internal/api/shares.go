@@ -246,7 +246,7 @@ func HandleCreateShare(database *db.DB, frontendURL string, emailService *email.
 			provider := models.NormalizeProvider(session.Provider)
 			shareIDStr := strconv.FormatInt(share.ID, 10)
 			for _, toEmail := range req.Recipients {
-				// ACCEPTED RISK (CF-425 finding H4): the recipient's email is embedded in the
+				// ACCEPTED RISK: the recipient's email is embedded in the
 				// invitation URL as ?email=<recipient>. It leaks into that recipient's own browser
 				// history, the login redirect, and Referer headers. We keep it intentionally: the
 				// login flow uses it to pre-fill the email and to drive the expected-account mismatch
