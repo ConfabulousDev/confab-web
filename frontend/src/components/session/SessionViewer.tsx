@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import type { SessionDetail, TranscriptLine } from '@/types';
 import type { RawCodexLine } from '@/schemas/codexTranscript';
-import { getAdapter } from '@/providers/registry';
+import { getAdapter, isTokensMeasurable } from '@/providers/registry';
 import type { TranscriptThreadRef } from '@/providers/types';
 import { useTranscriptData } from '@/providers/useTranscriptData';
 import SessionHeader from './SessionHeader';
@@ -269,6 +269,8 @@ function SessionViewer({
   );
 
   const showTranscriptControls = activeTab === 'transcript';
+  // fk34: the cost toggle needs token data; Cursor transcripts have none.
+  const costModeAvailable = showTranscriptControls && isTokensMeasurable(session.provider);
   const { FilterDropdown: AdapterFilterDropdown, TranscriptPane: AdapterTranscriptPane } = adapter;
 
   return (
@@ -301,8 +303,8 @@ function SessionViewer({
           isShared={isShared}
           sharedByEmail={session.shared_by_email}
           viewingAsAdmin={session.access_type === 'admin'}
-          isCostMode={showTranscriptControls ? isCostMode : undefined}
-          onToggleCostMode={showTranscriptControls ? toggleCostMode : undefined}
+          isCostMode={costModeAvailable ? isCostMode : undefined}
+          onToggleCostMode={costModeAvailable ? toggleCostMode : undefined}
           filterSlot={
             showTranscriptControls ? (
               <AdapterFilterDropdown counts={counts} filters={filters} />

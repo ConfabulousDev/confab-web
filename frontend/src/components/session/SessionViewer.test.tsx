@@ -23,6 +23,7 @@ import {
 import type { SessionDetail } from '@/schemas/api';
 import type { SessionAnalytics } from '@/schemas/api';
 import { makeSessionDetailFixture } from '@/test-fixtures/session';
+import type { ProviderId } from '@/utils/providers';
 import {
   fetchParsedCodexTranscript,
   parseCodexJSONL,
@@ -61,6 +62,38 @@ vi.mock('./CodexTranscriptPane', () => ({
     return <div data-testid="codex-transcript-pane" />;
   },
 }));
+// fk34: Cursor/OpenCode panes are render-only stubs; their services resolve
+// an empty transcript so the transcript tab mounts without network.
+vi.mock('./CursorTranscriptPane', () => ({
+  default: () => <div data-testid="cursor-transcript-pane" />,
+}));
+vi.mock('./OpenCodeTranscriptPane', () => ({
+  default: () => <div data-testid="opencode-transcript-pane" />,
+}));
+vi.mock('@/services/cursorTranscriptService', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/services/cursorTranscriptService')>(
+      '@/services/cursorTranscriptService'
+    );
+  return {
+    ...actual,
+    fetchParsedCursorTranscript: vi.fn((sessionId: string) =>
+      Promise.resolve({ sessionId, items: [], rawLines: [], totalLines: 0 })
+    ),
+  };
+});
+vi.mock('@/services/opencodeTranscriptService', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/services/opencodeTranscriptService')>(
+      '@/services/opencodeTranscriptService'
+    );
+  return {
+    ...actual,
+    fetchParsedOpenCodeTranscript: vi.fn((sessionId: string) =>
+      Promise.resolve({ sessionId, items: [], rawLines: [], totalLines: 0 })
+    ),
+  };
+});
 vi.mock('./GitHubLinksCard', () => ({
   default: () => null,
 }));
@@ -713,4 +746,64 @@ describe('SessionViewer / Codex deep-link filter reset', () => {
     renderCodexTranscript(REASONING_TS);
     await waitFor(() => expect(paneItemKinds('filteredItems')).toContain('reasoning_hidden'));
   });
+});
+
+// fk34: the "$" cost-breakdown toggle is offered only for providers whose
+// synced transcripts carry token/cost data (`isTokensMeasurable`). Cursor
+// (tokensMeasurable: false) has no cost rail or badges, so the toggle would
+// be a no-op there.
+describe('SessionViewer / cost-mode toggle availability', () => {
+  const PANE_TEST_ID: Record<ProviderId, string> = {
+    'claude-code': 'claude-transcript-pane',
+    codex: 'codex-transcript-pane',
+    opencode: 'opencode-transcript-pane',
+    cursor: 'cursor-transcript-pane',
+  };
+
+  function renderProvider(provider: ProviderId, activeTab: 'summary' | 'transcript') {
+    render(
+      <MemoryRouter>
+        <SessionViewer
+          session={makeSessionDetailFixture(provider)}
+          activeTab={activeTab}
+          onTabChange={() => {}}
+          initialAnalytics={codexAnalytics}
+          {...(provider === 'claude-code' ? { initialMessages: [] } : {})}
+          {...(provider === 'codex' ? { initialCodexRawLines: [] } : {})}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    headerProps.current = undefined;
+  });
+
+  it('must not offer the cost toggle on Cursor transcripts (tokens not measurable)', async () => {
+    renderProvider('cursor', 'transcript');
+    await screen.findByTestId(PANE_TEST_ID.cursor);
+    expect(headerProps.current).toBeDefined();
+    expect(headerProps.current?.onToggleCostMode).toBeUndefined();
+    expect(headerProps.current?.isCostMode).toBeUndefined();
+  });
+
+  it.each(['claude-code', 'codex', 'opencode'] as const)(
+    'keeps the cost toggle on %s transcripts',
+    async (provider) => {
+      renderProvider(provider, 'transcript');
+      await screen.findByTestId(PANE_TEST_ID[provider]);
+      expect(typeof headerProps.current?.onToggleCostMode).toBe('function');
+      expect(headerProps.current?.isCostMode).toBe(false);
+    },
+  );
+
+  it.each(['claude-code', 'codex', 'opencode', 'cursor'] as const)(
+    'offers no cost toggle on the %s summary tab',
+    (provider) => {
+      renderProvider(provider, 'summary');
+      expect(headerProps.current).toBeDefined();
+      expect(headerProps.current?.onToggleCostMode).toBeUndefined();
+      expect(headerProps.current?.isCostMode).toBeUndefined();
+    },
+  );
 });
