@@ -12,6 +12,10 @@ Page-level components corresponding to routes. All pages are lazy-loaded for cod
 | `TrendsPage.tsx` | Trends analytics dashboard with date range, repo, provider, and owner (CF-495) filters. Document title + heading "Trends" (was "Personal Trends"). Owner + repo dropdown options come from `data.filter_options` — no side-call to `/api/sessions`. Owner-narrowed empty state offers a one-click clear-filter CTA. The Costliest Sessions card's 10/25/50 top-N selector (h7xe) is URL-synced page state (`?topN=`, sent to the backend as `?top_n=`), kept separate from the filter-bar value but committed through the same refetch path. |
 | `OrgPage.tsx` | Organization-level analytics with per-user table |
 | `APIKeysPage.tsx` | API key management (create, list, delete) |
+| `ShareLinksPage.tsx` | The user's share links (`/shares`): sortable list with copy-link and revoke |
+| `admin/AdminPage.tsx` | Admin console shell (`/admin/*`, admins only via `AdminRoute`): sidebar plus nested routes for the pages below |
+| `admin/Admin*Page.tsx` | One page per admin tab: `AdminUsersPage` (`users`), `AdminSystemSharesPage` (`system-shares`), `AdminSettingsPage` (`smart-recap` prompt), `AdminCardInvalidationsPage` (`cards`), `AdminUnpricedModelsPage` (`unpriced-models`), `AdminPrecomputeFailuresPage` (`precompute-failures`), `AdminSessionInsightsPage` (`session-insights`) |
+| `admin/invalidateCardsRequest.ts`, `admin/sessionInsights.ts`, `admin/sessionInsightsFixtures.ts`, `admin/adminShared.module.css` | Helpers for the admin pages: the card-invalidation request builder, the Session Insights pure chart-data helpers and their shared test/story fixtures, and shared admin styles |
 | `LoginPage.tsx` | OAuth login page with provider selection. Carries understated "Docs" (`DOCS_URL`) and "Report an issue" (`GITHUB_ISSUES_URL`) links below the auth options (CF-571); these only render when the form is shown (not during single-provider auto-redirect). |
 | `PoliciesPage.tsx` | Legal policies index (SaaS mode only). Cards rendered from the `legal/docs.ts` registry as internal links |
 | `LegalDocPage.tsx` | One legal document by `slug` (SaaS mode only): title, "Last updated" from the registry, and the Markdown body via `renderLegalMarkdown` (heading ids for the in-doc table of contents). Scrolls to `location.hash` after mount (deep links), routes `/…` links in the body client-side, and hides the app header/footer when printing. The Markdown map (`legal/content.ts`) is imported only here, so the policy text stays in this lazy chunk |
@@ -37,6 +41,7 @@ const SessionsPage = lazy(() => import('@/pages/SessionsPage'));
 | `/org` | `OrgPage` | Yes | Protected + org analytics feature flag |
 | `/keys` | `APIKeysPage` | Yes | Protected route |
 | `/shares` | `ShareLinksPage` | Yes | Protected route |
+| `/admin/*` | `AdminPage` | Yes | Admins only (`AdminRoute` redirects others to `/`) |
 | `/login` | `LoginPage` | No | |
 | `/policies` | `PoliciesPage` | No | SaaS mode only |
 | `/terms` | `LegalDocPage` | No | Legal doc page (in-repo Markdown), SaaS only. Path must stay stable (OAuth consent screens link here) |

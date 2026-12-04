@@ -197,7 +197,7 @@ function ContentBlock({ block, toolName: initialToolName = '', searchQuery, isCu
         <em>Unknown content block: {block.type}</em>
         <ReportUnknownButton
           descriptor={{
-            provider: 'claude',
+            provider: 'claude-code',
             surface: 'content block',
             type: String(block.type),
             keyFingerprint: computeKeyFingerprint(block),

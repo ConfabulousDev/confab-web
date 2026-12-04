@@ -2,17 +2,17 @@
 //
 // Two views of the same adapter:
 //   - `ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts>` is the
-//     fully-typed implementer view. Each adapter file (claudeAdapter,
-//     codexAdapter) writes its literal against the concrete-typed alias
-//     (`ClaudeAdapter` / `CodexAdapter`) so its closures stay self-checked.
-//   - `OpaqueAdapter` is the consumer view (SessionViewer, registry). Every
-//     method signature is widened to `unknown[]` / `unknown` so the call site
-//     never needs `as` casts; items flow opaquely from `fetchInitial` through
-//     `itemMatchesFilter` and out to `TranscriptPane`.
+//     fully-typed implementer view. Each adapter file writes its literal
+//     against its concrete-typed alias (`ClaudeAdapter`, `CodexAdapter`,
+//     `OpenCodeAdapter`, `CursorAdapter`) so its closures stay self-checked.
+//   - `OpaqueAdapter` is the consumer view (SessionViewer, useTranscriptData,
+//     registry). Every method signature is widened to `unknown[]` / `unknown`
+//     so call sites never need `as` casts. Items come from `fetchInitial` and
+//     are only handed back to the same adapter's methods (`itemMatchesFilter`,
+//     `countCategories`, `computeMeta`, `TranscriptPane`, ...), never inspected.
 //
 // The cast from a concrete adapter to `OpaqueAdapter` happens exactly once
-// per adapter, at its module's `export const ... = ... as OpaqueAdapter`
-// line. See `claudeAdapter.tsx` / `codexAdapter.tsx`.
+// per adapter, in the `REGISTRY` map in `registry.ts`.
 
 import type { FC } from 'react';
 import type { ProviderId } from '@/utils/providers';
@@ -64,7 +64,8 @@ interface TranscriptPaneProps<TItem> {
   visibleIndices: Set<number>;
   loading: boolean;
   error: string | null;
-  /** Provider-specific opaque id. Claude: message UUID. Codex: lineId. */
+  /** Provider-specific opaque id. Claude: message UUID. Codex: ISO 8601
+   *  timestamp (CF-475). Cursor/OpenCode: render-item id. */
   targetId?: string;
   isCostMode: boolean;
   /** Session time bounds (ce79). Always provided by SessionViewer. Only the

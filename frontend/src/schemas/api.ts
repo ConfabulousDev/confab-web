@@ -37,9 +37,9 @@ const SessionSchema = z.object({
   suggested_session_title: z.string().max(100).nullable().optional(),
   summary: z.string().nullable().optional(),
   first_user_message: z.string().nullable().optional(),
-  // Canonical agent identifier: 'claude-code' or 'codex'. Future providers
-  // may be added; treat as a free string at the schema layer so older
-  // backends shipping new values do not fail validation.
+  // Canonical agent identifier (a `ProviderId`, e.g. 'claude-code'). Future
+  // providers may be added; treat as a free string at the schema layer so
+  // older backends shipping new values do not fail validation.
   provider: z.string(),
   total_lines: z.number(),
   git_repo: z.string().nullable().optional(),
@@ -72,7 +72,7 @@ export const SessionListResponseSchema = z.object({
 export const SessionDetailSchema = z.object({
   id: z.string(),
   external_id: z.string(),
-  // Canonical agent identifier: 'claude-code' or 'codex'.
+  // Canonical agent identifier (a `ProviderId`, e.g. 'claude-code').
   provider: z.string(),
   custom_title: z.string().max(255).nullable().optional(),
   suggested_session_title: z.string().max(100).nullable().optional(),
@@ -771,7 +771,7 @@ const AdminSystemShareSchema = z.object({
   id: z.number(),
   session_id: z.string(),
   external_id: z.string(),
-  // Canonical provider value (e.g. 'claude-code' / 'codex'). Permissive z.string()
+  // Canonical provider value (a `ProviderId`). Permissive z.string()
   // matches the codebase's backend-first rollout pattern; unknown future values
   // pass through providerLabel() as-is. CF-370.
   provider: z.string(),
@@ -978,7 +978,7 @@ export type ReleasePrecomputeFailuresResponse = z.infer<typeof ReleasePrecompute
 
 /**
  * Validate API response data against a schema.
- * Throws ZodError with detailed messages on failure.
+ * Throws APIValidationError (wrapping the ZodError) on failure.
  */
 export function validateResponse<T>(schema: z.ZodType<T>, data: unknown, endpoint: string): T {
   const result = schema.safeParse(data);

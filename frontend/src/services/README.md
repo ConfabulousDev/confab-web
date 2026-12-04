@@ -39,6 +39,8 @@ A singleton `APIClient` class that wraps `fetch` with:
 | `analyticsAPI` | `get`, `regenerateSmartRecap` | Session analytics with 304 support |
 | `trendsAPI` | `get` | Aggregated trends with epoch-based date params |
 | `orgAnalyticsAPI` | `get` | Organization-level analytics |
+| `orgReposAPI` | `get` | Repo filter options for org analytics |
+| `adminAPI` | `listUsers`, `createUser`, `deactivateUser`, `activateUser`, `grantAdmin`, `revokeAdmin`, `deleteUser`, `listSystemShares`, `createSystemShare`, smart-recap prompt get/set/delete and regenerate, card invalidation, unpriced models, session insights, precompute failures | Admin console (`/api/v1/admin/*`) |
 
 #### Error classes
 
@@ -143,8 +145,9 @@ without re-fetching:
      `turn_context.model`, and `task_started.model`; attach it to each
      assistant render item. Codex CLI ~0.130+ (CF-379) writes the model
      per-turn into `turn_context`; older CLIs put it on `session_meta` or
-     `task_started`. Mirrors the backend parser's fallback chain at
-     `backend/internal/codex/parser.go:271-285`.
+     `task_started`. Mirrors the backend parser's fallback chain
+     (`handleSessionMeta`, `handleTurnContext` and the `task_started` case of
+     `handleEventMsg` in `backend/internal/codex/parser.go`).
    - Emit `CodexReasoningHiddenItem` placeholders for encrypted reasoning
      lines, `CodexTurnSeparatorItem` per `task_complete` (with
      `durationMs` + `timeToFirstTokenMs`), and `CodexCompactedItem` per
@@ -155,8 +158,10 @@ without re-fetching:
    - **CF-360 — `lineId`**: stamps every emitted item with `String(idx)`,
      where `idx` is the item's position in the input `rawLines` array. The
      id is monotonic, unique per item, and stable across re-renders of the
-     same append-only `rawLines` stream — the contract the `?msg=<lineId>`
-     deep-link relies on. Multi-line items (tool_call + output pairing,
+     same append-only `rawLines` stream. (CF-360's `?msg=<lineId>` deep link
+     relied on it; CF-475 moved deep links to the row's ISO 8601 timestamp, so
+     `lineId` is now the row identity that maps filtered rows back to the
+     unfiltered stream.) Multi-line items (tool_call + output pairing,
      compaction) keep the `lineId` of the line that *created* them; output
      mutations preserve `lineId` through the existing spread-update pattern.
      See `@/types/codexRenderItem` for the full invariant doc.
@@ -170,8 +175,9 @@ Key exports:
 - `extractCodexModel(rawLines)` -- Pure helper (CF-386). Walks parsed rollout
   lines and returns the first non-empty `payload.model` from a `session_meta`
   or `turn_context` envelope, matching the backend Codex parser's fallback
-  chain (`backend/internal/codex/parser.go:170-177`). Used by `SessionViewer`
-  to derive the model name for the session header on both providers.
+  chain (`handleSessionMeta` / `handleTurnContext` in
+  `backend/internal/codex/parser.go`). Called by `codexAdapter.extractModel`,
+  which `SessionViewer` uses to derive the Codex session header's model name.
   Returns `undefined` when no envelope carries a non-empty string model.
   Replaces CF-383's `fetchCodexSessionMeta`, which read only the first line
   and missed the canonical `turn_context` source.
@@ -211,7 +217,7 @@ Key exports:
 
 ## Invariants / Conventions
 
-- All API responses are Zod-validated at runtime -- schema mismatches throw a Zod `ZodError` via `validateResponse()`
+- All API responses are Zod-validated at runtime -- schema mismatches throw an `APIValidationError` (wrapping the `ZodError`) via `validateResponse()`
 - The API client is a singleton (`const api = new APIClient()`)
 - 401 handling is centralized: all endpoints redirect to `/` on 401 unless explicitly skipped
 - Transcript `line_offset` tracking uses total JSONL lines (not parsed message count) to stay in sync with the backend

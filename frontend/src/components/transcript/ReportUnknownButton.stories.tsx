@@ -12,7 +12,7 @@ type Story = StoryObj<typeof ReportUnknownButton>;
 export const ClaudeMessage: Story = {
   args: {
     descriptor: {
-      provider: 'claude',
+      provider: 'claude-code',
       surface: 'message',
       type: 'queue-operation-v2',
       keyFingerprint: ['type', 'timestamp', 'uuid', 'operation'],
@@ -23,7 +23,7 @@ export const ClaudeMessage: Story = {
 export const ClaudeContentBlock: Story = {
   args: {
     descriptor: {
-      provider: 'claude',
+      provider: 'claude-code',
       surface: 'content block',
       type: 'tool_progress',
       keyFingerprint: ['type', 'id', 'progress'],

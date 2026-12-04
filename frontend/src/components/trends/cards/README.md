@@ -75,13 +75,13 @@ To add a new trends card:
 
 ## Design Decisions
 
-- **No registry pattern**: Unlike session cards, trends cards are a fixed set rendered directly in `TrendsPage`. The overhead of a registry isn't warranted since new trend cards are rare and the layout is different (full-width sections, not a responsive grid).
+- **No registry pattern**: Unlike session cards, trends cards are a fixed set rendered directly in `TrendsPage`. The overhead of a registry isn't warranted since new trend cards are rare. `TrendsPage` lists them in a fixed order inside the shared responsive `CardGrid`.
 - **Recharts for visualizations**: Data charts (Tokens daily cost, Activity, Cost Distribution) use Recharts `BarChart`/`ResponsiveContainer`, with tooltip/container styling shared via `trendsChart.module.css`. Small inline indicators (e.g. percentile tiles, utilization meters) stay plain CSS.
 - **Epoch-based date parameters**: The `trendsAPI` converts local YYYY-MM-DD dates to epoch seconds with timezone offset, ensuring correct daily grouping regardless of the user's timezone.
 
 ## Testing
 
-Trend cards are covered by Storybook stories (`*.stories.tsx`) for visual regression testing.
+Trend cards are covered by Storybook stories (`*.stories.tsx`) for visual regression testing, and the data-dependent cards (`TrendsActivityCard`, `TrendsTokensCard`, `TrendsCostByModelCard`, `TrendsCostDistributionCard`, `TrendsTopSessionsCard`) also have Vitest unit tests (`*.test.tsx`).
 
 ## Dependencies
 

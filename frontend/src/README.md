@@ -24,7 +24,7 @@ with Storybook.
 | `services/` | API client (fetch wrapper + Zod validation), transcript/message parsing. Both transcript services stamp canonical `TokenUsage` (`input`/`output`/`cacheWrite`/`cacheWrite1h`/`cacheRead`) on assistant messages at parse time (CF-418) | Changing API calls, adding new endpoints |
 | `styles/` | CSS variables for theme support (light/dark), shared CSS module base styles | Changing theme colors, adding design tokens, extracting shared component styles |
 | `test/` | Test setup (Vitest configuration) | Changing test infrastructure |
-| `test-fixtures/` | Shared per-provider fixtures: `codex-rollout.jsonl`, plus `makeSessionFixture(provider, overrides)` / `makeSessionDetailFixture(provider, overrides)` (CF-420) | Adding per-provider default test data; reducing fixture churn when a new provider lands |
+| `test-fixtures/` | Shared per-provider fixtures: `codex-rollout.jsonl`, `makeSessionFixture(provider, overrides)` / `makeSessionDetailFixture(provider, overrides)` (`session.ts`, CF-420), `makeOrgUserFixture` (`org.ts`), and the Claude subagent wire-shape builders (`claudeSubagent.ts`, et0r) | Adding per-provider default test data; reducing fixture churn when a new provider lands |
 | `types/` | Shared TypeScript type definitions | Adding cross-module types |
 | `utils/` | Pure utility functions: formatting, date ranges, canonical `TokenUsage` + provider-keyed pricing (CF-418), sorting | Adding helper functions, changing display formatting |
 
@@ -41,7 +41,7 @@ Backend API (/api/v1/...)
 │  Centralized fetch wrapper                   │
 │  - Sends requests with credentials           │
 │  - Validates responses with Zod schemas      │
-│  - Handles 401 → redirect to login           │
+│  - Handles 401 → redirect to `/`             │
 │  - Re-exports typed response data            │
 └──────────────────┬───────────────────────────┘
                    │

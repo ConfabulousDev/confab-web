@@ -5,11 +5,11 @@
 //   - row hover → selection state, fed back into the bar
 //   - >5min idle gaps AND calendar-day changes render a shared `TimeSeparator`
 //     divider (6h7m unifies the two into one divider type)
-//   - CF-360: deep-link to a row by `lineId`, copy-text/copy-link/skip-nav
-//     chrome on every row.
+//   - deep-link to a row by ISO timestamp (CF-475; CF-360 used `lineId`),
+//     copy-text/copy-link/skip-nav chrome on every row.
 //
-// Structure mirrors `components/session/MessageTimeline.tsx`; only the
-// data shape and renderer dispatch are Codex-specific.
+// Structure mirrors `../claude/ClaudeMessageTimeline.tsx`; only the data
+// shape and renderer dispatch are Codex-specific.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -303,7 +303,7 @@ export default function CodexMessageTimeline({
   }
 
   // CF-361: distinct empty state when the active filter hides every row.
-  // Mirrors `MessageTimeline.tsx:419-423` text.
+  // Mirrors the filtered-empty state in `ClaudeMessageTimeline`.
   if (filteredItems.length === 0) {
     return (
       <div className={styles.empty}>

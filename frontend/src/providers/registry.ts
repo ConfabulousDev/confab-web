@@ -1,9 +1,8 @@
 // Provider adapter registry (CF-417).
 //
-// Maps a canonical provider id to its adapter. Adding a third provider:
-//   1. Add the new id to `PROVIDER_VALUES` in `utils/providers.ts` (Phase 1).
-//   2. Write its adapter file under `providers/`.
-//   3. Register it here.
+// Maps a canonical provider id to its adapter. To add a provider, follow the
+// "Adding a provider" checklist in `providers/README.md` (it also covers the
+// pricing, metadata and fixture maps that `tsc` requires).
 //
 // `getAdapter` throws on unknown providers — backend already normalizes
 // `session.provider` on read (see `backend/internal/models/provider.go`),
@@ -16,7 +15,8 @@ import { opencodeAdapter } from './opencodeAdapter';
 import { cursorAdapter } from './cursorAdapter';
 import type { OpaqueAdapter } from './types';
 
-// Each concrete adapter is fully typed against `ClaudeAdapter` / `CodexAdapter`
+// Each concrete adapter is fully typed against its concrete alias
+// (`ClaudeAdapter`, `CodexAdapter`, `OpenCodeAdapter`, `CursorAdapter`)
 // inside its module; widening to `OpaqueAdapter` happens once, here. See
 // `types.ts` for the rationale on the opaque boundary.
 /* eslint-disable @typescript-eslint/consistent-type-assertions */

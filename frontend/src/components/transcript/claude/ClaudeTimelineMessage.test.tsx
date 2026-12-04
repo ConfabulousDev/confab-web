@@ -585,6 +585,20 @@ describe('ClaudeTimelineMessage', () => {
       expect(screen.getByText('Report bug')).toBeInTheDocument();
     });
 
+    it('titles the bug report with the canonical claude-code provider id', () => {
+      const message = createUnknownMessage();
+      render(
+        <ClaudeTimelineMessage
+          message={message}
+          toolNameMap={emptyToolNameMap}
+        />
+      );
+
+      const href = screen.getByText('Report bug').closest('a')?.getAttribute('href') ?? '';
+      const title = new URL(href).searchParams.get('title') ?? '';
+      expect(title).toMatch(/^\[parser-gap\] claude-code: /);
+    });
+
     it('shows the raw JSON payload text once expanded', async () => {
       const user = userEvent.setup();
       const message = createUnknownMessage({ fromAgent: 'agent-1', toAgent: 'agent-2' });

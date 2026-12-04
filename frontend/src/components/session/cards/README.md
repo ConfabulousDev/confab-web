@@ -49,14 +49,15 @@ All cards are registered in `registry.ts` as an ordered array of `CardDefinition
 
 **Current card order:**
 1. Smart Recap (`span: 'full'`, always rendered -- handles no-data states internally)
-2. Tokens (standard)
-3. Session (standard)
-4. Conversation (compact)
-5. Code Activity (standard)
-6. Tools (`span: 2`, tall, hidden when `total_calls === 0`)
-7. Agents and Skills (`span: 2`, tall, hidden when no invocations)
-8. Workflows (`span: 2`, hidden when `runs.length === 0`)
-9. Redactions (compact, hidden when `total_redactions === 0`)
+2. Tokens (standard; flat `tokens` card, suppressed by `SessionSummaryPanel` whenever `tokens_v2` is present)
+3. Tokens (standard; per-model `tokens_v2` card, `order: 1.5`, hidden when its data is absent)
+4. Session (standard)
+5. Conversation (compact)
+6. Code Activity (standard)
+7. Tools (`span: 2`, tall, hidden when `total_calls === 0`)
+8. Agents and Skills (`span: 2`, tall, hidden when no invocations)
+9. Workflows (`span: 2`, hidden when `runs.length === 0`)
+10. Redactions (compact, hidden when `total_redactions === 0`)
 
 Cards with `shouldRender` returning false are not rendered at all (no empty grid cell).
 

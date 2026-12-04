@@ -5,9 +5,11 @@
 // four render surfaces (Claude message, Claude content block, Codex line,
 // OpenCode line) share one privacy contract.
 import { buildGitHubIssueUrl } from './externalLinks';
+import type { ProviderId } from './providers';
 
 export interface UnknownDescriptor {
-  provider: 'claude' | 'codex' | 'opencode';
+  /** Canonical provider id; it leads the issue title (`claude-code: …`). */
+  provider: ProviderId;
   /** Where it rendered: 'message' | 'content block' | 'line'. */
   surface: string;
   /** The unrecognized type/role string. '(none)' when absent. */

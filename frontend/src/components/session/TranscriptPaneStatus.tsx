@@ -1,7 +1,8 @@
-// Shared loading / error placeholder for the transcript-tab panes
-// (`ClaudeTranscriptPane`, `CodexTranscriptPane`). Both panes render the
-// same centered-text status while their owner (`SessionViewer`) is still
-// fetching the rollout, so the markup + CSS lives here once.
+// Shared loading / error placeholder for every transcript-tab pane
+// (`ClaudeTranscriptPane`, `CodexTranscriptPane`, `OpenCodeTranscriptPane`,
+// `CursorTranscriptPane`). Each renders the same centered-text status while
+// its owner (`SessionViewer`) is still fetching the transcript, so the
+// markup + CSS lives here once.
 
 import styles from './TranscriptPaneStatus.module.css';
 
