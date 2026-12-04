@@ -406,6 +406,17 @@ describe('useURLFilters', () => {
       applyUpdater();
       expect(currentParams.has('hide')).toBe(false);
     });
+
+    it('writes an empty param for an empty array, so it reads back as empty rather than the default', () => {
+      const { result, rerender } = renderHook(() =>
+        useURLFilters<{ hide: string[] }>(config),
+      );
+      act(() => result.current.setFilter('hide', []));
+      applyUpdater();
+      expect(currentParams.get('hide'), 'an empty list must survive the URL round-trip').toBe('');
+      rerender();
+      expect(result.current.filters.hide).toEqual([]);
+    });
   });
 
   // --- Multiple fields ---

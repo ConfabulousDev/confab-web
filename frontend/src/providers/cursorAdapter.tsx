@@ -93,14 +93,15 @@ export const cursorAdapter: CursorAdapter = {
   calculateMessageCost: () => 0,
 
   useDeepLinkFilterReset(items, targetId, filters) {
+    const { state, setState } = filters;
     useEffect(() => {
       if (!targetId || items.length === 0) return;
       const target = items.find((it) => it.id === targetId);
       if (!target) return;
-      if (cursorItemMatchesFilter(target, filters.state)) return;
+      if (cursorItemMatchesFilter(target, state)) return;
       // Target is filtered out — reveal everything so the deep link lands.
-      filters.setState({ ...DEFAULT_CURSOR_FILTER_STATE }, { replace: true });
-    }, [targetId, items, filters]);
+      setState({ ...DEFAULT_CURSOR_FILTER_STATE }, { replace: true });
+    }, [targetId, items, state, setState]);
   },
 
   FilterDropdown({ counts, filters }) {

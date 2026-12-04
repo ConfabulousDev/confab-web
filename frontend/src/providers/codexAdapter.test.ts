@@ -161,9 +161,9 @@ describe('codexAdapter', () => {
     expect(typeof codexAdapter.TranscriptPane).toBe('function');
   });
 
-  it('exposes useFilters and useDeepLinkFilterReset as functions', () => {
+  // useDeepLinkFilterReset behavior: deepLinkFilterReset.test.ts (wqxw).
+  it('exposes useFilters as a function', () => {
     expect(typeof codexAdapter.useFilters).toBe('function');
-    expect(typeof codexAdapter.useDeepLinkFilterReset).toBe('function');
   });
 });
 

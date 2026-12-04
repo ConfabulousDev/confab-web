@@ -4,7 +4,7 @@
 // CodexFilterDropdown / CodexTranscriptPane modules to satisfy the
 // `ProviderAdapter` contract. No data-layer reimplementation.
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   fetchParsedCodexTranscript,
   fetchNewCodexLines,
@@ -20,6 +20,7 @@ import {
 import { calculateCost } from '@/utils/tokenStats';
 import CodexFilterDropdown from '@/components/session/CodexFilterDropdown';
 import CodexTranscriptPane from '@/components/session/CodexTranscriptPane';
+import { resolveCodexDeepLinkTarget } from '@/components/transcript/codex/resolveCodexDeepLinkTarget';
 import type { RawCodexLine } from '@/schemas/codexTranscript';
 import type {
   CodexAdapter,
@@ -140,19 +141,25 @@ export const codexAdapter: CodexAdapter = {
   },
 
   useDeepLinkFilterReset(items, targetId, filters) {
+    const { state, setState } = filters;
+    // `?msg=` carries an ISO timestamp (CF-475). Resolve it against the full
+    // item list the same way the pane resolves it against the visible ones, so
+    // after a reset both land on the same row.
+    const target = useMemo(() => {
+      if (!targetId) return undefined;
+      const idx = resolveCodexDeepLinkTarget(items, targetId);
+      return idx === null ? undefined : items[idx];
+    }, [items, targetId]);
     useEffect(() => {
-      if (!targetId || items.length === 0) return;
-      const target = items.find((it) => it.lineId === targetId);
-      if (!target) return;
-      if (codexItemMatchesFilter(target, filters.state)) return;
-      filters.setState(
+      if (!target || codexItemMatchesFilter(target, state)) return;
+      setState(
         {
           ...DEFAULT_CODEX_FILTER_STATE,
           reasoning_hidden: target.kind === 'reasoning_hidden',
         },
         { replace: true },
       );
-    }, [targetId, items, filters]);
+    }, [target, state, setState]);
   },
 
   FilterDropdown({ counts, filters }) {

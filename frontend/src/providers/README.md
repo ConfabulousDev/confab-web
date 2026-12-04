@@ -18,6 +18,7 @@ Per-provider transcript adapters (CF-417). `SessionViewer` and
 | `useTranscriptData.test.ts` | et0r: skip-vs-prefer cache, no fetch without a file name, 404 → `notFound` → poll recovery, non-404 errors, same-render reset on file change (jgk8: no render pass sees the old file's lines), stale-poll discard, seed changes. |
 | `registry.test.ts` | Drift guard: every `PROVIDER_VALUES` entry must resolve to a distinct adapter; unknown providers must throw. |
 | `claudeAdapter.test.ts` / `codexAdapter.test.ts` / `opencodeAdapter.test.ts` / `cursorAdapter.test.ts` | Per-adapter delegation + pure-method tests. Services are mocked with `vi.mock`. |
+| `deepLinkFilterReset.test.ts` | (wqxw) Table-driven `renderHook` spec of every adapter's `useDeepLinkFilterReset`: hidden target resets once with `{ replace: true }`, visible/unknown/empty targets don't, no re-fire across renders. |
 
 ## `ProviderAdapter` interface
 
@@ -84,13 +85,38 @@ same provider, so the runtime cast is safe. The widening cast in
 
 ### Why `useDeepLinkFilterReset` is a hook-on-adapter
 
-The two providers identify deep-link targets differently (Claude: message
-UUID; Codex: ISO 8601 timestamp resolved by `resolveCodexDeepLinkTarget` —
-CF-475) and reset different filter categories when the target is hidden
-(Claude: `system`; Codex: `reasoning_hidden`). Putting the provider-specific
-find + reset logic on the adapter keeps SessionViewer agnostic. The hook is
-called as `adapter.useDeepLinkFilterReset(...)` — React's rules-of-hooks
-plugin accepts property-access calls whose last segment starts with `use`.
+Providers identify deep-link targets (`?msg=`) differently and reset different
+filters when the target is hidden. When the target row is filtered out, each
+hook calls `filters.setState(..., { replace: true })` once so the row shows:
+
+| Adapter | `targetId` | Target lookup | Reset to |
+|---|---|---|---|
+| Claude | message UUID | exact `uuid` match | defaults + `system: true` |
+| Codex | ISO 8601 timestamp (CF-475) | `resolveCodexDeepLinkTarget(items, targetId)`: the latest row at or before it, as the pane resolves it | defaults + `reasoning_hidden: true` if the target is reasoning |
+| Cursor, OpenCode | render-item `id` | exact `id` match | defaults (everything visible) |
+
+Codex resolves against the full item list the same way the pane resolves
+against the visible ones, so after a reset both land on the same row. Bare
+digits (legacy CF-360 lineId links) resolve to nothing and land at the top.
+
+**Stable deps.** Each hook destructures `{ state, setState }` from `filters` and
+lists those in its effect deps, never the `filters` object: `useFilters()`
+returns a fresh literal every render, so a `filters` dep re-fires the effect on
+every render. `setState` is a `useCallback` and `state` is memoized on the
+`?hide=` value, so the effect re-runs only when the target or the filters
+actually change.
+
+**Known limitations.** Claude's reset reveals only `system`, so a link to a
+default-hidden attachment or away-summary row lands on the nearest visible row
+instead. Re-hiding the target's category while `?msg=` is still in the URL
+re-triggers the reset. A Codex reasoning row that shares its millisecond with a
+later row resolves to the later row.
+
+Putting the provider-specific find + reset logic on the adapter keeps
+SessionViewer agnostic. The hook is called as
+`adapter.useDeepLinkFilterReset(...)` — React's rules-of-hooks plugin accepts
+property-access calls whose last segment starts with `use`. Behavior for all
+four adapters is pinned in `deepLinkFilterReset.test.ts`.
 
 ## Adding a third provider
 
