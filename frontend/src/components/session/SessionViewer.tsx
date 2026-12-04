@@ -301,7 +301,6 @@ function SessionViewer({
           onSessionUpdate={onSessionUpdate}
           isOwner={isOwner}
           isShared={isShared}
-          sharedByEmail={session.shared_by_email}
           viewingAsAdmin={session.access_type === 'admin'}
           isCostMode={costModeAvailable ? isCostMode : undefined}
           onToggleCostMode={costModeAvailable ? toggleCostMode : undefined}

@@ -70,7 +70,6 @@ interface SessionHeaderProps {
   onSessionUpdate?: (session: SessionDetail) => void;
   isOwner?: boolean;
   isShared?: boolean;
-  sharedByEmail?: string | null; // Email of session owner (for non-owner access)
   /** xtrf: the viewer is an admin with no owner/share access. Replaces the
    *  "Shared Session" indicator with a "Viewing as admin" badge naming the owner. */
   viewingAsAdmin?: boolean;
