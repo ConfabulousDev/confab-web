@@ -320,13 +320,13 @@ func (s *Server) serveSessionFileDownload(w http.ResponseWriter, r *http.Request
 	// Download and validate all chunks before writing headers, so storage and
 	// merge-limit errors are still reported as a 500. The merge itself is
 	// streamed into the response below.
-	storageCtx, storageCancel := context.WithTimeout(r.Context(), StorageTimeout)
-	defer storageCancel()
+	listCtx, listCancel := context.WithTimeout(r.Context(), StorageTimeout)
+	defer listCancel()
 
-	chunkKeys, err := s.storage.ListChunks(storageCtx, sessionUserID, sessionProvider, externalID, fileName)
+	chunkKeys, err := s.storage.ListChunks(listCtx, sessionUserID, sessionProvider, externalID, fileName)
 	var chunks []storage.ChunkInfo
 	if err == nil {
-		chunks, err = s.storage.DownloadChunks(storageCtx, chunkKeys)
+		chunks, err = s.downloadChunksScaled(w, r, chunkKeys)
 	}
 	if err == nil {
 		err = storage.ValidateMerge(chunks)
