@@ -465,7 +465,7 @@ func TestZstdRequestDecompression(t *testing.T) {
 	})
 }
 
-// TestZstdBombBounded pins the CF-425 guard that decompressMiddleware caps the
+// TestZstdBombBounded pins the guard that decompressMiddleware caps the
 // decompressed body at maxDecompressedBody. A "zstd bomb" — a small compressed
 // payload whose decompressed form is far larger — must not let a handler
 // consume unbounded memory.

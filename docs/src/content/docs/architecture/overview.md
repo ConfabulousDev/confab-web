@@ -15,7 +15,7 @@ description: How the Confabulous Code backend and frontend fit together.
 
 ## Provider abstraction
 
-Both the parser and the analytics pipeline are organized around a `SessionProvider` interface, with one implementation per provider (Claude Code, Codex, OpenCode). Adding another provider is documented in `backend/internal/analytics/PROVIDER_EXTENSION.md`.
+Both the parser and the analytics pipeline are organized around a `SessionProvider` interface, with one implementation per provider ([Claude Code](/providers/claude-code/), [Codex](/providers/codex/), [Cursor](/providers/cursor/), [OpenCode](/providers/opencode/)). Adding another provider is documented in `backend/internal/analytics/PROVIDER_EXTENSION.md`.
 
 ## Session visibility
 

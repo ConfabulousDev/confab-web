@@ -28,7 +28,7 @@ Before adding new logic, check the package README for an existing helper. Grep t
 - `backend/internal/db/` — shared DB types/helpers, session visibility CTE, repo-filter SQL fragments (incl. read-time fork→upstream resolution from per-session `git_info`), codex sidecar.
 - `backend/internal/models/` — domain types and provider identity (`NormalizeProvider`, `AllowedProviders`, legacy alias map).
 - `frontend/src/providers/` — per-provider transcript adapters behind a shared `ProviderAdapter` interface; `frontend/src/utils/providers.ts` — cosmetic registry (icon/label/color).
-- `frontend/src/utils/tokenStats.ts` — canonical `TokenUsage` shape and provider-keyed pricing table.
+- `frontend/src/utils/tokenStats.ts` — canonical `TokenUsage` shape and the pricing lookup over the backend-served table (the frontend bundles no prices).
 - For shared DB structs (`SessionDetail`, `SessionListItem`, …): use the shared column-list/Scan-target helpers and add a wire-level integration test. Full procedure in `backend/CLAUDE.md`.
 
 ## Per-area conventions
@@ -40,6 +40,7 @@ Before adding new logic, check the package README for an existing helper. Grep t
 ## Skills
 
 - `/add-session-card` — full playbook for new analytics cards (DB migration, collector, types, store, compute, frontend Zod schema + component + registry, Storybook).
+- `/bugfix` — TDD bug fix: write the failing test first, then the fix.
 - `/cut-release` — tag, write release notes (with rigorous migration + API verification), publish via gh.
 <!-- BEGIN KATA (managed by `kata init --with-agents`) -->
 

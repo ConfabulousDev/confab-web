@@ -618,7 +618,7 @@ CSRF is enforced by [`filippo.io/csrf`](https://pkg.go.dev/filippo.io/csrf) via 
 | Client error | 0.5 req/s | 5 | Client IP | `POST /api/v1/client-errors` |
 | External read | 30 req/s | 60 | API key user | External read endpoints (condensed transcript, file list/download) |
 
-Numbers come from `NewServer()` in `internal/api/server.go` — see [`PERFORMANCE.md`](PERFORMANCE.md) for the rationale and tuning notes.
+Numbers come from `NewServer()` in `internal/api/server.go` — see [`internal/ratelimit/README.md`](internal/ratelimit/README.md) for bucket caps and key functions.
 
 ### IP Address Detection
 

@@ -38,7 +38,7 @@ The setup flow opens a browser tab to authorize the CLI against your account, th
 
 ## 4. Start a session
 
-Start any Claude Code, Codex, or OpenCode session. The CLI streams transcripts to your backend in real time — open your dashboard and you'll see the session appear and update live as you work.
+Start any Claude Code, Codex, Cursor, or OpenCode session. The CLI streams transcripts to your backend in real time — open your dashboard and you'll see the session appear and update live as you work.
 
 ## What's next
 

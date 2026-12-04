@@ -25,7 +25,7 @@ See [`src/README.md`](src/README.md) for the module-by-module index and data-flo
 - `src/services/` — API client wrapper (Zod-validated).
 - `src/schemas/` — Zod schemas for API responses.
 - `src/components/` — shared UI; session/cards live under `components/session/cards/`.
-- `src/providers/` — per-provider transcript adapters (Claude, Codex) behind a shared `ProviderAdapter` interface.
+- `src/providers/` — per-provider transcript adapters (Claude Code, Codex, Cursor, OpenCode) behind a shared `ProviderAdapter` interface.
 - `src/utils/` — pure helpers (formatting, date ranges, pricing, providers).
 - Generated brand assets in `public/` (all-Lobster "Confabulous Code" wordmark; regenerate by hand and commit the output, the command is in each source's header):
   - `og-image.png` — the 1200×630 link-preview image, from `scripts/og-image.html` (Playwright screenshot).

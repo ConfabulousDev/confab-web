@@ -10,7 +10,7 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
-// TestSanitizeContentDispositionFilename pins the CF-425 behavior that the
+// TestSanitizeContentDispositionFilename pins the behavior that the
 // download endpoint emits a safe filename in the Content-Disposition header —
 // stripping characters that could break header syntax (CR/LF/quotes) or be
 // misinterpreted as a path by client tools (/, \, ..).

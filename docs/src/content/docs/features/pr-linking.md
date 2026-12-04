@@ -6,7 +6,7 @@ description: Two-way links between Confabulous Code sessions and the GitHub PRs 
 Confabulous Code links each session to the pull requests and commits the agent produced during that session, and the inverse direction is also wired up: every linked PR and commit carries a reference back to its originating session.
 
 :::note
-GitHub commit and PR linking is available for Claude Code and Codex sessions. OpenCode sessions are synced and analyzed, but do not produce these links.
+GitHub commit and PR linking is available for Claude Code and Codex sessions. Cursor and OpenCode sessions are synced and analyzed, but do not produce these links.
 :::
 
 ## Confabulous Code → GitHub
