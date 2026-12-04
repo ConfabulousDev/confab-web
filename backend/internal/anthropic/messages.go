@@ -10,7 +10,6 @@ import (
 type MessagesRequest struct {
 	Model        string          `json:"model"`
 	MaxTokens    int             `json:"max_tokens"`
-	Temperature  *float64        `json:"temperature,omitempty"`
 	System       string          `json:"system,omitempty"`
 	Messages     []Message       `json:"messages"`
 	Thinking     *ThinkingConfig `json:"thinking,omitempty"`

@@ -6,14 +6,14 @@ HTTP client for the Anthropic Messages API.
 
 | File | Role |
 |------|------|
-| `client.go` | `Client` struct, constructor with functional options, `CreateMessage` method |
-| `client_test.go` | Tests using `httptest.Server` for `CreateMessage`, client options, and `GetTextContent` |
+| `client.go` | `Client` struct, constructor with functional options, `CreateMessage` method, response-size cap and error-body truncation |
+| `client_test.go` | Tests using `httptest.Server` for `CreateMessage` (structured vs plain errors, error-body truncation, response-size cap), client options, and `GetTextContent` |
 | `messages.go` | Request/response types, `APIError`, and helper methods |
 
 ## Key Types
 
 - **`Client`** -- HTTP client holding API key, base URL, and `*http.Client`. Created via `NewClient`.
-- **`MessagesRequest`** -- Request payload: model, max tokens, optional temperature, system prompt, messages, optional `Thinking`, and optional `OutputConfig`. Optional fields are omitted from the JSON when unset.
+- **`MessagesRequest`** -- Request payload: model, max tokens, system prompt, messages, optional `Thinking`, and optional `OutputConfig`. Optional fields are omitted from the JSON when unset.
 - **`ThinkingConfig`** -- Extended-thinking control (`thinking`), e.g. `Type: "disabled"`.
 - **`OutputConfig`** / **`OutputFormat`** -- Structured outputs (`output_config.format`): `Type: "json_schema"` plus a raw JSON Schema.
 - **`Message`** -- A single conversation turn with `Role` and `Content`.
@@ -27,7 +27,7 @@ HTTP client for the Anthropic Messages API.
 
 - **`NewClient(apiKey string, opts ...ClientOption) *Client`** -- Creates a client. Default timeout is 60 seconds, default base URL is `https://api.anthropic.com`.
 - **`WithBaseURL(url string) ClientOption`** -- Overrides the base URL (useful for testing).
-- **`(*Client).CreateMessage(ctx, *MessagesRequest) (*MessagesResponse, error)`** -- Sends a message and returns the response. Returns `*APIError` for HTTP 4xx/5xx responses when the body can be parsed; returns a plain error otherwise.
+- **`(*Client).CreateMessage(ctx, *MessagesRequest) (*MessagesResponse, error)`** -- Sends a message and returns the response. Returns `*APIError` for HTTP 4xx/5xx responses whose body parses as an Anthropic error with a non-empty `error.message`; returns a plain error otherwise (`API error (status N): <body>`, body echoed up to 2 KiB then `... (truncated)`). A response body over 8 MiB returns `response body exceeds 8388608 bytes`.
 - **`(*MessagesResponse).GetTextContent() string`** -- Concatenates all text content blocks into a single string.
 
 ## How to Extend
@@ -40,7 +40,8 @@ HTTP client for the Anthropic Messages API.
 ## Invariants
 
 - **This package does no logging.** Every failure path returns a wrapped error; the caller decides what to record. Token usage and generation time are persisted by the caller on the smart-recap card.
-- **API errors are structured.** HTTP 4xx/5xx responses are parsed into `*APIError` with status code, error type, and message. Callers can type-assert to get details.
+- **API errors are structured when they can be.** HTTP 4xx/5xx responses with an Anthropic error body (non-empty `error.message`) are parsed into `*APIError` with status code, error type, and message; callers can type-assert to get details. Any other body (HTML, or JSON that isn't an Anthropic error object, such as `{"detail":"overloaded"}`) becomes a plain error carrying the status and the body, so it is never lost. Such bodies come from proxies and gateways (for example a LiteLLM-style gateway set via `TEST_SMART_RECAP_BASE_URL`).
+- **Response reads are bounded.** At most 8 MiB (`maxResponseBytes`) of a response body is read; a larger body is an error, never a truncated parse. Plain error strings echo at most 2 KiB (`maxErrorBodyEcho`) of the body.
 - **API version is pinned.** The `anthropic-version` header is set to `2023-06-01` for all requests.
 
 ## Design Decisions
