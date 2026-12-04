@@ -169,16 +169,17 @@ export const claudeAdapter: ClaudeAdapter = {
   },
 
   useDeepLinkFilterReset(items, targetId, filters) {
+    const { state, setState } = filters;
     useEffect(() => {
       if (!targetId || items.length === 0) return;
       const target = items.find((m) => 'uuid' in m && m.uuid === targetId);
       if (!target) return;
-      if (claudeItemMatchesFilter(target, filters.state)) return;
-      filters.setState(
+      if (claudeItemMatchesFilter(target, state)) return;
+      setState(
         { ...DEFAULT_CLAUDE_FILTER_STATE, system: target.type === 'system' },
         { replace: true },
       );
-    }, [targetId, items, filters]);
+    }, [targetId, items, state, setState]);
   },
 
   FilterDropdown({ counts, filters }) {

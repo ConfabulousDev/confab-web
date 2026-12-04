@@ -207,12 +207,13 @@ describe('useCodexTranscriptFilters', () => {
     });
 
     it('flips reasoning_hidden from default-hidden to visible (URL slot empties)', () => {
-      const { result } = renderHook(() => useCodexTranscriptFilters());
+      const { result, rerender } = renderHook(() => useCodexTranscriptFilters());
       act(() => result.current.toggleCategory('reasoning_hidden'));
-      // After toggling, reasoning_hidden is visible — `hide` no longer needs it.
-      // Param should either be absent or not contain reasoning_hidden.
-      const hide = currentParams.get('hide');
-      expect(hide === null || !hide.includes('reasoning_hidden')).toBe(true);
+      // reasoning_hidden is hidden by default, so "nothing hidden" must be an
+      // explicit empty `?hide=`: an absent param reads back as the default.
+      expect(currentParams.get('hide')).toBe('');
+      rerender();
+      expect(result.current.filterState.reasoning_hidden).toBe(true);
     });
 
     it('tri-state collapse for assistant parent: if any sub is visible, all go hidden', () => {

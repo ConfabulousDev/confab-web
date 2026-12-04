@@ -230,9 +230,9 @@ describe('claudeAdapter', () => {
     expect(typeof claudeAdapter.TranscriptPane).toBe('function');
   });
 
-  it('exposes useFilters and useDeepLinkFilterReset as functions', () => {
+  // useDeepLinkFilterReset behavior: deepLinkFilterReset.test.ts (wqxw).
+  it('exposes useFilters as a function', () => {
     expect(typeof claudeAdapter.useFilters).toBe('function');
-    expect(typeof claudeAdapter.useDeepLinkFilterReset).toBe('function');
   });
 });
 

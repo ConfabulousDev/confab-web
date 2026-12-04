@@ -157,9 +157,9 @@ describe('opencodeAdapter', () => {
     expect(typeof opencodeAdapter.TranscriptPane).toBe('function');
   });
 
-  it('exposes useFilters and useDeepLinkFilterReset as functions', () => {
+  // useDeepLinkFilterReset behavior: deepLinkFilterReset.test.ts (wqxw).
+  it('exposes useFilters as a function', () => {
     expect(typeof opencodeAdapter.useFilters).toBe('function');
-    expect(typeof opencodeAdapter.useDeepLinkFilterReset).toBe('function');
   });
 });
 

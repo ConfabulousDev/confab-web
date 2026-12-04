@@ -134,9 +134,9 @@ describe('cursorAdapter', () => {
     expect(typeof cursorAdapter.TranscriptPane).toBe('function');
   });
 
-  it('exposes useFilters and useDeepLinkFilterReset as functions', () => {
+  // useDeepLinkFilterReset behavior: deepLinkFilterReset.test.ts (wqxw).
+  it('exposes useFilters as a function', () => {
     expect(typeof cursorAdapter.useFilters).toBe('function');
-    expect(typeof cursorAdapter.useDeepLinkFilterReset).toBe('function');
   });
 });
 
