@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -319,32 +320,111 @@ func TestSearchIndexContentCombinedText(t *testing.T) {
 	}
 }
 
-func TestFlattenJSONStringArray(t *testing.T) {
+func TestSmartRecapSearchText(t *testing.T) {
 	tests := []struct {
-		name     string
-		input    []byte
-		expected []string
+		name   string
+		record *SmartRecapCardRecord
+		want   string
 	}{
-		{"empty array", []byte(`[]`), nil},
-		{"null", []byte(`null`), nil},
-		{"empty bytes", nil, nil},
-		{"single item", []byte(`["hello"]`), []string{"hello"}},
-		{"multiple items", []byte(`["a","b","c"]`), []string{"a", "b", "c"}},
-		{"items with spaces", []byte(`["hello world","foo bar"]`), []string{"hello world", "foo bar"}},
-		{"escaped quotes", []byte(`["say \"hello\""]`), []string{`say "hello"`}},
+		{"nil receiver yields empty text", nil, ""},
+		{
+			"object items with and without message id index only their text",
+			&SmartRecapCardRecord{
+				Recap:    "Fixed the login redirect",
+				WentWell: []AnnotatedItem{{Text: "Found the root cause", MessageID: "12"}, {Text: "Codex item"}},
+				WentBad:  []AnnotatedItem{{Text: "Slow start", MessageID: "3"}},
+			},
+			"Fixed the login redirect\nFound the root cause\nCodex item\nSlow start",
+		},
+		{
+			"items follow recap in field order across all five lists",
+			&SmartRecapCardRecord{
+				Recap:                     "R",
+				WentWell:                  []AnnotatedItem{{Text: "ww"}},
+				WentBad:                   []AnnotatedItem{{Text: "wb"}},
+				HumanSuggestions:          []AnnotatedItem{{Text: "hs"}},
+				EnvironmentSuggestions:    []AnnotatedItem{{Text: "es"}},
+				DefaultContextSuggestions: []AnnotatedItem{{Text: "dcs"}},
+			},
+			"R\nww\nwb\nhs\nes\ndcs",
+		},
+		{
+			"empty item text is dropped",
+			&SmartRecapCardRecord{Recap: "R", WentWell: []AnnotatedItem{{Text: ""}, {Text: "kept"}, {Text: "", MessageID: "9"}}},
+			"R\nkept",
+		},
+		{
+			"commas braces and quotes survive intact",
+			&SmartRecapCardRecord{WentWell: []AnnotatedItem{{Text: `Fixed {"auth"}, quickly, said "done"`}}},
+			`Fixed {"auth"}, quickly, said "done"`,
+		},
+		{
+			"all lists empty yields recap only",
+			&SmartRecapCardRecord{Recap: "Only the recap", WentWell: []AnnotatedItem{}},
+			"Only the recap",
+		},
+		{"empty recap and no items yields empty text", &SmartRecapCardRecord{}, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := flattenJSONStringArray(tt.input)
-			if len(result) != len(tt.expected) {
-				t.Fatalf("len = %d, want %d", len(result), len(tt.expected))
-			}
-			for i, v := range result {
-				if v != tt.expected[i] {
-					t.Errorf("[%d] = %q, want %q", i, v, tt.expected[i])
-				}
+			if got := tt.record.SearchText(); got != tt.want {
+				t.Errorf("SearchText() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// searchTextExcludedFields lists the string / []AnnotatedItem fields of
+// SmartRecapCardRecord that are deliberately NOT search content. Every other
+// such field must be consumed by SearchText.
+var searchTextExcludedFields = map[string]bool{
+	"SessionID":   true,
+	"ModelUsed":   true,
+	"LLMProvider": true,
+}
+
+// TestSmartRecapSearchTextCoversAllFields fails when a new recap text field is
+// added to SmartRecapCardRecord without being indexed by SearchText or listed
+// in searchTextExcludedFields.
+func TestSmartRecapSearchTextCoversAllFields(t *testing.T) {
+	annotatedSliceType := reflect.TypeFor[[]AnnotatedItem]()
+	recordType := reflect.TypeFor[SmartRecapCardRecord]()
+
+	for name := range searchTextExcludedFields {
+		if _, ok := recordType.FieldByName(name); !ok {
+			t.Errorf("searchTextExcludedFields lists %q, which is not a SmartRecapCardRecord field", name)
+		}
+	}
+
+	var record SmartRecapCardRecord
+	v := reflect.ValueOf(&record).Elem()
+	sentinels := map[string]string{}
+	for i := 0; i < recordType.NumField(); i++ {
+		f := recordType.Field(i)
+		sentinel := "sentinel" + f.Name + "zz"
+		switch {
+		case f.Type.Kind() == reflect.String:
+			v.Field(i).SetString(sentinel)
+		case f.Type == annotatedSliceType:
+			v.Field(i).Set(reflect.ValueOf([]AnnotatedItem{{Text: sentinel, MessageID: "msg" + f.Name}}))
+		default:
+			continue
+		}
+		sentinels[f.Name] = sentinel
+	}
+
+	got := record.SearchText()
+	for name, sentinel := range sentinels {
+		indexed := strings.Contains(got, sentinel)
+		switch {
+		case searchTextExcludedFields[name] && indexed:
+			t.Errorf("excluded field %s must not be indexed, but SearchText() contains it: %q", name, got)
+		case !searchTextExcludedFields[name] && !indexed:
+			t.Errorf("field %s must be consumed by SearchText or listed in searchTextExcludedFields; SearchText() = %q", name, got)
+		}
+		if strings.Contains(got, "msg"+name) {
+			t.Errorf("field %s: message id must not be indexed; SearchText() = %q", name, got)
+		}
 	}
 }

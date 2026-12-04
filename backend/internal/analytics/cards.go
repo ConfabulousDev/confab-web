@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -55,7 +56,7 @@ const (
 	RedactionsCardVersion      = 2 // v2: filter out "TYPE" placeholder
 	WorkflowsCardVersion       = 1 // v1: per-run workflow subagent aggregates (CF-534)
 	SmartRecapCardVersion      = 1 // v1: initial AI-powered session recap
-	SearchIndexVersion         = 1 // v1: initial full-text search index
+	SearchIndexVersion         = 2 // v2: recap items flattened via SmartRecapCardRecord.SearchText (8ge0)
 )
 
 // =============================================================================
@@ -469,6 +470,32 @@ func (c *RedactionsCardRecord) IsValid(currentLineCount int64) bool {
 // IsValid checks if a workflows card record is valid for the current line count.
 func (c *WorkflowsCardRecord) IsValid(currentLineCount int64) bool {
 	return c != nil && c.Version == WorkflowsCardVersion && c.UpToLine == currentLineCount
+}
+
+// SearchText flattens the recap's human-readable text for the search index
+// (Weight B): Recap, then the Text of every item in WentWell, WentBad,
+// HumanSuggestions, EnvironmentSuggestions and DefaultContextSuggestions,
+// skipping empty strings and joined by newlines. A nil receiver yields "".
+// Every string / []AnnotatedItem field must be consumed here or listed in
+// searchTextExcludedFields (enforced by TestSmartRecapSearchTextCoversAllFields).
+func (c *SmartRecapCardRecord) SearchText() string {
+	if c == nil {
+		return ""
+	}
+	var parts []string
+	if c.Recap != "" {
+		parts = append(parts, c.Recap)
+	}
+	for _, items := range [][]AnnotatedItem{
+		c.WentWell, c.WentBad, c.HumanSuggestions, c.EnvironmentSuggestions, c.DefaultContextSuggestions,
+	} {
+		for _, item := range items {
+			if item.Text != "" {
+				parts = append(parts, item.Text)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // HasValidVersion checks if a smart recap card record exists with the correct version.

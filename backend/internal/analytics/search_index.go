@@ -34,9 +34,11 @@ func (c *SearchIndexContent) CombinedText() string {
 }
 
 // extractSearchContent builds the search index content for a session: metadata
-// (Weight A) and recap (Weight B) are queried from the DB; userMessagesText is
-// the provider's pre-extracted Weight C text (SessionProvider.SearchText).
-func extractSearchContent(ctx context.Context, db *sql.DB, sessionID string, userMessagesText string) (*SearchIndexContent, error) {
+// (Weight A) is queried from the sessions table; the smart recap (Weight B) is
+// loaded through store.GetSmartRecapCard and flattened by
+// SmartRecapCardRecord.SearchText; userMessagesText is the provider's
+// pre-extracted Weight C text (SessionProvider.SearchText).
+func extractSearchContent(ctx context.Context, db *sql.DB, store *Store, sessionID string, userMessagesText string) (*SearchIndexContent, error) {
 	content := &SearchIndexContent{}
 
 	// Weight A: metadata from sessions table
@@ -47,12 +49,12 @@ func extractSearchContent(ctx context.Context, db *sql.DB, sessionID string, use
 	content.MetadataText = sanitizeSearchText(metadataText)
 	content.MetadataHash = metadataHash
 
-	// Weight B: recap from session_card_smart_recap
-	recapText, err := extractRecapText(ctx, db, sessionID)
+	// Weight B: smart recap (nil card when the session has none)
+	recap, err := store.GetSmartRecapCard(ctx, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("extracting recap: %w", err)
 	}
-	content.RecapText = sanitizeSearchText(recapText)
+	content.RecapText = sanitizeSearchText(recap.SearchText())
 
 	// Weight C: user messages from transcript
 	content.UserMessagesText = sanitizeSearchText(userMessagesText)
@@ -90,112 +92,6 @@ func extractMetadata(ctx context.Context, db *sql.DB, sessionID string) (text, h
 	hash = fmt.Sprintf("%x", md5.Sum([]byte(hashInput)))
 
 	return text, hash, nil
-}
-
-// extractRecapText queries the smart recap card and flattens all text content.
-func extractRecapText(ctx context.Context, db *sql.DB, sessionID string) (string, error) {
-	var recap sql.NullString
-	var wentWellJSON, wentBadJSON, humanSugJSON, envSugJSON, ctxSugJSON []byte
-
-	query := `
-		SELECT recap, went_well, went_bad, human_suggestions, environment_suggestions, default_context_suggestions
-		FROM session_card_smart_recap
-		WHERE session_id = $1
-	`
-	err := db.QueryRowContext(ctx, query, sessionID).Scan(
-		&recap, &wentWellJSON, &wentBadJSON, &humanSugJSON, &envSugJSON, &ctxSugJSON,
-	)
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-
-	var parts []string
-	if recap.Valid && recap.String != "" {
-		parts = append(parts, recap.String)
-	}
-
-	// Flatten JSONB string arrays
-	for _, jsonBytes := range [][]byte{wentWellJSON, wentBadJSON, humanSugJSON, envSugJSON, ctxSugJSON} {
-		items := flattenJSONStringArray(jsonBytes)
-		parts = append(parts, items...)
-	}
-
-	return strings.Join(parts, "\n"), nil
-}
-
-// flattenJSONStringArray parses a JSON array of strings and returns non-empty items.
-func flattenJSONStringArray(data []byte) []string {
-	if len(data) == 0 {
-		return nil
-	}
-	// Simple parsing: split by `","` after trimming brackets
-	s := strings.TrimSpace(string(data))
-	if s == "[]" || s == "null" || s == "" {
-		return nil
-	}
-	// Remove outer brackets
-	s = strings.TrimPrefix(s, "[")
-	s = strings.TrimSuffix(s, "]")
-	if s == "" {
-		return nil
-	}
-
-	var items []string
-	// Split on "," (quoted comma) to handle JSON string arrays
-	// This is a simple approach that works for well-formed arrays without escaped quotes
-	for _, raw := range splitJSONArray(s) {
-		raw = strings.TrimSpace(raw)
-		// Remove surrounding quotes
-		if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
-			raw = raw[1 : len(raw)-1]
-		}
-		// Unescape common JSON escapes
-		raw = strings.ReplaceAll(raw, `\"`, `"`)
-		raw = strings.ReplaceAll(raw, `\\`, `\`)
-		if raw != "" {
-			items = append(items, raw)
-		}
-	}
-	return items
-}
-
-// splitJSONArray splits a JSON array body on commas that are between elements.
-func splitJSONArray(s string) []string {
-	var parts []string
-	var current strings.Builder
-	inString := false
-	escaped := false
-
-	for _, ch := range s {
-		if escaped {
-			current.WriteRune(ch)
-			escaped = false
-			continue
-		}
-		if ch == '\\' && inString {
-			current.WriteRune(ch)
-			escaped = true
-			continue
-		}
-		if ch == '"' {
-			inString = !inString
-			current.WriteRune(ch)
-			continue
-		}
-		if ch == ',' && !inString {
-			parts = append(parts, current.String())
-			current.Reset()
-			continue
-		}
-		current.WriteRune(ch)
-	}
-	if current.Len() > 0 {
-		parts = append(parts, current.String())
-	}
-	return parts
 }
 
 // userMessagesBuilder accumulates the Claude Weight C search text (human

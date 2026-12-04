@@ -90,7 +90,7 @@ func TestUpsertSearchIndex_AcceptsTextThatWasNULBearing(t *testing.T) {
 	sessionID := testutil.CreateTestSession(t, env, user.ID, "test-search-idx-nul")
 	ctx := context.Background()
 
-	content, err := analytics.ExtractSearchContent(ctx, env.DB.Conn(), sessionID, "binary\x00output zebrafish \xff tail")
+	content, err := analytics.ExtractSearchContent(ctx, env.DB.Conn(), analytics.NewStore(env.DB.Conn()), sessionID, "binary\x00output zebrafish \xff tail")
 	if err != nil {
 		t.Fatalf("ExtractSearchContent: %v", err)
 	}

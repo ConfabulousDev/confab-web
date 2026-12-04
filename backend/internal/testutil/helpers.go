@@ -544,7 +544,7 @@ func CreateTestSearchIndex(t *testing.T, env *TestEnvironment, sessionID string,
 			session_id, version, content_text, search_vector,
 			indexed_up_to_line, metadata_hash, updated_at
 		) VALUES (
-			$1, 1, $2,
+			$1, $4, $2,
 			setweight(to_tsvector('english', $2), 'A'),
 			$3, '', NOW()
 		)
@@ -555,7 +555,7 @@ func CreateTestSearchIndex(t *testing.T, env *TestEnvironment, sessionID string,
 			updated_at = NOW()
 	`
 
-	_, err := env.DB.Exec(env.Ctx, query, sessionID, text, indexedUpToLine)
+	_, err := env.DB.Exec(env.Ctx, query, sessionID, text, indexedUpToLine, analytics.SearchIndexVersion)
 	if err != nil {
 		t.Fatalf("failed to create test search index: %v", err)
 	}

@@ -686,7 +686,7 @@ func (p *Precomputer) BuildSearchIndexOnly(ctx context.Context, session StaleSes
 		return nil
 	}
 
-	content, err := extractSearchContent(ctx, p.db, session.SessionID, sp.SearchText(ctx, rollout))
+	content, err := extractSearchContent(ctx, p.db, p.analyticsStore, session.SessionID, sp.SearchText(ctx, rollout))
 	if err != nil {
 		return err
 	}
