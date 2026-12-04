@@ -11,7 +11,7 @@ Middleware for extracting real client IPs from reverse proxy headers in a platfo
 
 ## Key Types
 
-- **`Info`** -- Contains `Primary` (single most-trusted IP for logging/display) and `RateLimitKey` (composite of all observed IPs, pipe-delimited and sorted, for anti-spoofing rate limiting).
+- **`Info`** -- Contains `Primary` (single most-trusted IP for logging/display) and `RateLimitKey` (composite of all observed IPs, pipe-delimited and sorted, used as the rate-limit key; spoof-resistant only with `TRUSTED_PROXY_HEADERS` set, see Trust model).
 
 ## Key API
 
@@ -41,12 +41,12 @@ ignored even when present.
 
 - **Primary IP priority order.** Fly-Client-IP > CF-Connecting-IP > True-Client-IP > X-Real-IP > X-Forwarded-For[0] > RemoteAddr. The first non-empty header wins.
 - **RateLimitKey is deterministic.** All observed IPs (from headers and RemoteAddr) are collected into a set, sorted, and joined with `|`. This ensures the same combination of IPs always produces the same key.
-- **RemoteAddr is always included.** The TCP-level `RemoteAddr` anchors the rate limit key so that even if all headers are spoofed, the key is still unique per TCP connection.
+- **RemoteAddr is always included.** The TCP-level `RemoteAddr` is always one component of the rate limit key. It is not a per-connection anchor: the key also includes every trusted header value, so under the default trust-all setting a client that sends a different `X-Real-IP` on each request gets a fresh key (and a fresh rate-limit bucket) every time. Only `TRUSTED_PROXY_HEADERS` closes that (see Trust model).
 - **RemoteAddr is overwritten.** After extraction, `r.RemoteAddr` is replaced with the primary IP so downstream code that reads `RemoteAddr` directly gets the right value.
 
 ## Design Decisions
 
-**Composite rate limit key instead of single IP.** A single header-based IP can be spoofed. By combining all observed IPs into a composite key, the rate limiter is resilient to header manipulation while still grouping requests from the same real client.
+**Composite rate limit key instead of single IP.** Combining all observed IPs into one key groups requests from the same real client behind the same proxy chain. It is not, by itself, resilient to header manipulation: with every header trusted (the default), a spoofed header value changes the key. Spoofing resistance comes from setting `TRUSTED_PROXY_HEADERS` to the header your edge proxy sets (see Trust model).
 
 **Platform-agnostic header support.** The middleware checks headers from Fly.io, Cloudflare, Akamai, and nginx so the application works behind any of these proxies without configuration changes.
 

@@ -28,10 +28,12 @@ Authentication and authorization for Confab. Supports multiple OAuth providers, 
 
 | Middleware | Auth Mode | Behavior on Failure |
 |------------|-----------|-------------------|
-| `RequireAPIKey(db, allowedDomains)` | API key (Bearer token) | 401 Unauthorized |
-| `RequireSession(db, config)` | Session cookie | 401 Unauthorized (or demo auto-impersonate when `config.DemoIdentityEmail` is set) |
-| `RequireSessionOrAPIKey(db, config)` | Session cookie first, then API key | 401 Unauthorized (or demo auto-impersonate when configured) |
-| `OptionalAuth(db, config)` | API key first, then session cookie | Continues without user ID (unless `allowedDomains` is set, then 401; demo auto-impersonate runs first when configured) |
+| `RequireAPIKey(db, allowedDomains)` | API key (Bearer token) | 401 Unauthorized (missing, malformed or unknown key); 403 Forbidden for a deactivated account or an email domain outside `allowedDomains` |
+| `RequireSession(db, config)` | Session cookie | 401 Unauthorized (or demo auto-impersonate when `config.DemoIdentityEmail` is set); 403 Forbidden for an email domain not permitted |
+| `RequireSessionOrAPIKey(db, config)` | Session cookie first, then API key | 401 Unauthorized (or demo auto-impersonate when configured); 403 Forbidden for an email domain not permitted |
+| `OptionalAuth(db, config)` | API key first, then session cookie | Continues without user ID (unless `allowedDomains` is set, then 401; demo auto-impersonate runs first when configured); 403 Forbidden for an authenticated user whose email domain is not permitted |
+
+These rejections are `text/plain` bodies (`http.Error`). Only the read-only 403 from `enforceReadOnly` is JSON.
 
 All middleware functions:
 1. Validate the credential (API key hash lookup or session cookie lookup)

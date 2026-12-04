@@ -37,7 +37,7 @@ func HandleCreateAPIKey(database *db.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 
-		// Get user ID from context (set by SessionMiddleware)
+		// Get user ID from context (set by auth.RequireSession)
 		userID, ok := requireUserID(w, r)
 		if !ok {
 			return

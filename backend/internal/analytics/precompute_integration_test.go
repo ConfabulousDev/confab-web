@@ -3272,7 +3272,7 @@ func codexSampleTranscript() []byte {
 }
 
 // TestPrecomputeRegularCards_CodexSession verifies the end-to-end Codex
-// precompute path: download → parse → adapter → upsert all 7 cards. Spec: §2c, §8c.
+// precompute path: download → parse → adapter → upsert every card. Spec: §2c, §8c.
 func TestPrecomputeRegularCards_CodexSession(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")

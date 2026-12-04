@@ -20,8 +20,9 @@ type Info struct {
 	// Priority: Fly-Client-IP > CF-Connecting-IP > True-Client-IP > X-Real-IP > XFF[0] > RemoteAddr
 	Primary string
 
-	// RateLimitKey is composite of all IPs for anti-spoofing
-	// Even if some headers are spoofed, RemoteAddr anchors the key
+	// RateLimitKey is the sorted, |-joined set of RemoteAddr plus every
+	// trusted header IP. A spoofed trusted header changes the key, so it only
+	// resists spoofing when TRUSTED_PROXY_HEADERS restricts the header set.
 	RateLimitKey string
 }
 

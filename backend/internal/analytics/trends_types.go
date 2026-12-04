@@ -13,7 +13,7 @@ type TrendsRequest struct {
 	TZOffset      int      // Client timezone offset in minutes (from JS getTimezoneOffset: positive=behind UTC, negative=ahead)
 	Repos         []string // Filter by extracted repo names (e.g., "org/repo", not full URL)
 	IncludeNoRepo bool     // Include sessions without a git repo
-	// Providers filters sessions by canonical session_type (claude-code, codex).
+	// Providers filters sessions by canonical session_type (models.CanonicalProviders).
 	// nil/empty aggregates across models.AllowedProviders; resolveProviderFilter
 	// expands canonical values with legacy aliases before the SQL ANY clause.
 	Providers []string
@@ -232,7 +232,7 @@ type TrendsCostByModelCard struct {
 }
 
 // CostByModelRow is one (provider, model-family) bucket. Provider is the
-// canonical session provider (claude-code/codex/opencode); Model is the
+// canonical session provider (one of models.CanonicalProviders); Model is the
 // normalized family key ("" → rendered "Unknown"; "<family> · fast" kept as its
 // own row). Cost is a decimal string; PctOfTotal is a percentage (0–100).
 type CostByModelRow struct {

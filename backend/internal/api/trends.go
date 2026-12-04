@@ -81,7 +81,7 @@ func parseDateRangeParams(w http.ResponseWriter, r *http.Request) *dateRangePara
 //   - tz_offset: Client timezone offset in minutes (from JS getTimezoneOffset(); positive=behind UTC)
 //   - repos: Comma-separated repo names to filter by
 //   - include_no_repo: Include sessions without a repo (default: true)
-//   - provider: Comma-separated canonical providers (claude-code, codex). Case-insensitive.
+//   - provider: Comma-separated canonical providers (models.CanonicalProviders). Case-insensitive.
 //     Omitted/empty = aggregate across all AllowedProviders.
 //   - owner: Comma-separated owner emails to narrow the visible set (CF-495).
 //     Case-insensitive. Privacy invariant: narrows within the visible set;
