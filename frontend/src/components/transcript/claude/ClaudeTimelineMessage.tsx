@@ -548,7 +548,7 @@ function ClaudeTimelineMessage({ message, toolNameMap, previousMessage, isSelect
             <div className={styles.reportRow}>
               <ReportUnknownButton
                 descriptor={{
-                  provider: 'claude',
+                  provider: 'claude-code',
                   surface: 'message',
                   type: String(message.type),
                   keyFingerprint: computeKeyFingerprint(message),

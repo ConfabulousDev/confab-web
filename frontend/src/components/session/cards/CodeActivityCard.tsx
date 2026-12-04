@@ -77,11 +77,12 @@ const MinusIcon = (
 );
 
 /**
- * Props for CodeActivityCard. `provider` is required so the card can hide
- * the Files-read row for Codex (no Read tool — the metric is always zero)
- * and surface a Codex-specific tooltip on the Searches row explaining the
- * web_search_call exclusion (CF-439). See `CodeActivityCardForRegistry`
- * for the registry call site which defaults `provider` to claude-code.
+ * Props for CodeActivityCard. `provider` is required so the card can show the
+ * provider's tooltips from `PROVIDER_METADATA[id].cardTooltips.codeActivity`
+ * (Codex: the Searches web-search exclusion, CF-439, and the pre-0.149.1
+ * Files-read caveat, m2ky). Every row renders for every provider. See
+ * `CodeActivityCardForRegistry` for the registry call site which defaults
+ * `provider` to claude-code.
  */
 interface CodeActivityCardProps extends CardProps<CodeActivityCardData> {
   provider: string;

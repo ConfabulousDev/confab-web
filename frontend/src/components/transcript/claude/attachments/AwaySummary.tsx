@@ -13,7 +13,7 @@ interface AwaySummaryProps {
  * resume context" blurb Claude Code emits when re-entering a session. Reuses
  * the same purple .summary card chrome as canonical summary records
  * (per CF-346 decision #9); the distinguishing 'Resume Summary' role label
- * lives in TimelineMessage's header (via getRoleLabel).
+ * lives in ClaudeTimelineMessage's header (via getClaudeRoleLabel).
  */
 export default function AwaySummary({ message }: AwaySummaryProps) {
   const content = message.content;

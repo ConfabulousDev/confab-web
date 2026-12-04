@@ -1,11 +1,9 @@
 // AI Provider registry — single source of truth for cosmetic per-provider
 // strings (label, brand prose, icon, brand color, copy-id menu strings).
 //
-// Migration notes (CF-416):
-//   - Cosmetic call sites (providerIcon, SessionHeader, CopyIdDropdown,
-//     TrendsTopSessionsCard, FilterChipsBar) all read from PROVIDER_METADATA.
-//   - SessionViewer dispatch (Phase 2 / CF-417) and pricing (Phase 3) are
-//     intentionally NOT yet keyed on this registry.
+// Transcript dispatch lives in providers/registry.ts and pricing in
+// utils/tokenStats.ts. Beyond the canonical id list (PROVIDER_VALUES /
+// ProviderId), this file holds cosmetic metadata only.
 //
 // Backend authority: backend/internal/models/provider.go owns the canonical
 // list and validation. PROVIDER_VALUES is the closed-enum cosmetic projection
@@ -48,7 +46,9 @@ interface ProviderMetadata {
   brandDisplayName: string;
   /** Pre-instantiated JSX element — matches the icons.tsx export style. */
   icon: ReactNode;
-  /** Hex literal mirroring the SVG fill; for future row-border consumers. */
+  /** Fixed hex chart-series fill (via `providerChartColor`: Trends activity /
+   *  tokens cards, admin Session Insights). Must be a literal, not a CSS var,
+   *  for recharts, and distinct per provider. */
   brandColor: string;
   /** CopyIdDropdown menu copy: the "Copy <agent> ID" entry. */
   resumeCommand: {

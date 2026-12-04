@@ -8,7 +8,7 @@ Per-provider transcript adapters (CF-417). `SessionViewer` and
 
 | File | Purpose |
 | --- | --- |
-| `types.ts` | `ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts>` interface, `FilterAPI`, `TranscriptPaneProps` (incl. optional `firstSeen`/`lastSyncAt` session bounds, read only by the Cursor pane for estimated row timestamps — ce79; and et0r's optional `activeThreadId` / `onOpenThread` / `notSynced`, read only by threads-capable panes), `TranscriptThreadRef` (et0r — one subagent thread: `id`, `fileName`, `label`, `parentThreadId` (`null` = Main, `undefined` = unknown/deep link), `launchTargetId` (the launch row "Go to parent" lands on); we3k optional display fields `status` (`TranscriptThreadStatus` = `running` \| `completed` \| `failed` \| `stopped` \| `unknown`; missing renders as unknown), `subtitle` (e.g. agent type), `model`, `durationMs`), `SessionMetaFallback` / `SessionMetaResult`. Two views of the same adapter: `ClaudeAdapter` / `CodexAdapter` (concrete-typed for implementers) and `OpaqueAdapter` (`unknown`-typed for consumers). |
+| `types.ts` | `ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts>` interface, `FilterAPI`, `TranscriptPaneProps` (incl. optional `firstSeen`/`lastSyncAt` session bounds, read only by the Cursor pane for estimated row timestamps — ce79; and et0r's optional `activeThreadId` / `onOpenThread` / `notSynced`, read only by threads-capable panes), `TranscriptThreadRef` (et0r — one subagent thread: `id`, `fileName`, `label`, `parentThreadId` (`null` = Main, `undefined` = unknown/deep link), `launchTargetId` (the launch row "Go to parent" lands on); we3k optional display fields `status` (`TranscriptThreadStatus` = `running` \| `completed` \| `failed` \| `stopped` \| `unknown`; missing renders as unknown), `subtitle` (e.g. agent type), `model`, `durationMs`), `SessionMetaFallback` / `SessionMetaResult`. Two views of the same adapter: the per-provider concrete aliases `ClaudeAdapter` / `CodexAdapter` / `OpenCodeAdapter` / `CursorAdapter` (for implementers) and `OpaqueAdapter` (`unknown`-typed for consumers). |
 | `claudeAdapter.tsx` | Wraps `claudeTranscriptService`, `useClaudeTranscriptFilters`, `ClaudeFilterDropdown`, `ClaudeTranscriptPane`. Claude has no separate "raw" stream — `TranscriptLine[]` doubles as both `TRaw` and `TItem`, with `normalize` as the identity function. Implements the optional `threads` capability (et0r): `discover` maps `buildClaudeAgentIndex` (`components/transcript/claude/claudeAgentIndex.ts`) to thread refs in launch order, labeled description → subagent_type → agentId with duplicate labels suffixed ` (2)`, ` (3)`, and fills the display fields from the same index (we3k: `status` via `normalizeAgentStatus`, `subtitle` = subagent type, `model`, `durationMs` = foreground `totalDurationMs`), so status follows task notifications as the stream polls; `fileNameFor` is `agentFileName` (`agent-<id>.jsonl`). Its `TranscriptPane` forwards `activeThreadId` / `onOpenThread` / `notSynced` to `ClaudeTranscriptPane`. |
 | `codexAdapter.tsx` | Wraps `codexTranscriptService`, `useCodexTranscriptFilters`, `CodexFilterDropdown`, `CodexTranscriptPane`. `computeMeta` walks rawLines for min/max `timestamp`. |
 | `opencodeAdapter.tsx` | Wraps `opencodeTranscriptService`, `useOpenCodeTranscriptFilters`, `OpenCodeFilterDropdown`, `OpenCodeTranscriptPane`. `computeMeta` walks render-items' epoch-ms `timeCreated`; `calculateMessageCost` prefers the reported `info.cost`, else the pricing fallback. |
@@ -72,14 +72,17 @@ session), so without it the total is just the known count. It then runs a second
 deep-link reset, and the pane through it. Adapters without `threads` render no
 strip and never receive `onOpenThread`.
 
-### Why two views (`ClaudeAdapter` / `CodexAdapter` vs `OpaqueAdapter`)
+### Why two views (concrete aliases vs `OpaqueAdapter`)
 
-Each adapter file types its literal against the concrete-typed alias so its
+Each adapter file types its literal against its concrete-typed alias
+(`ClaudeAdapter`, `CodexAdapter`, `OpenCodeAdapter`, `CursorAdapter`) so its
 closures stay self-checked at compile time. The registry widens once to
-`OpaqueAdapter` (all `unknown`s) so `SessionViewer` never narrows. Items flow
-opaquely from `fetchInitial` through `itemMatchesFilter` and out to
-`TranscriptPane`; the registry guarantees adapter and items came from the
-same provider, so the runtime cast is safe. The widening cast in
+`OpaqueAdapter` (all `unknown`s) so `SessionViewer` never narrows. Items come
+from `fetchInitial` (via `useTranscriptData`) and are only ever handed back to
+the same adapter's methods (`itemMatchesFilter`, `countCategories`,
+`computeMeta`, `useDeepLinkFilterReset`, `TranscriptPane`, ...), never
+inspected; the registry guarantees adapter and items came from the same
+provider, so the runtime cast is safe. The widening cast in
 `registry.ts` is the one approved boundary — see the file-level
 `eslint-disable` block.
 
@@ -118,9 +121,9 @@ SessionViewer agnostic. The hook is called as
 property-access calls whose last segment starts with `use`. Behavior for all
 four adapters is pinned in `deepLinkFilterReset.test.ts`.
 
-## Adding a third provider
+## Adding a provider
 
-1. Register the canonical id in `PROVIDER_VALUES` (Phase 1 / `utils/providers.ts`).
+1. Register the canonical id in `PROVIDER_VALUES` (`utils/providers.ts`).
 2. Add a `'<id>'` provider block with its model families to the single price
    table, `backend/internal/pricingsource/pricing.json` (CF-515), and bump
    `updated_at`. The frontend reads the table from the backend at runtime — no
@@ -131,9 +134,14 @@ four adapters is pinned in `deepLinkFilterReset.test.ts`.
    (`test/pricingFixture.ts`), `PROVIDER_METADATA` (`utils/providers.ts`),
    `REGISTRY` (`providers/registry.ts`), and the `DEFAULTS_BY_PROVIDER` maps in
    `test-fixtures/session.ts` and `test-fixtures/org.ts` — supply an empty `{}`
-   for the pricing maps.
-3. Write `frontend/src/providers/<id>Adapter.tsx`:
-   - Type it as `ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts>`.
+   for the pricing maps. Give the `DEFAULTS_BY_PROVIDER` entries sensible
+   defaults so `makeSessionFixture('<id>')` / `makeSessionDetailFixture('<id>')`
+   produce realistic test data.
+3. Add the concrete alias to `providers/types.ts`
+   (`export type <Name>Adapter = ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts>`,
+   next to `ClaudeAdapter` / `CodexAdapter` / `OpenCodeAdapter` / `CursorAdapter`).
+4. Write `frontend/src/providers/<id>Adapter.tsx`:
+   - Type the exported literal as the step 3 alias.
    - Wrap an existing transcript service, filter hook, dropdown component, and pane component.
     - Decide `useDeepLinkFilterReset` semantics.
    - Implement `calculateMessageCost(model, usage, message)` (typically just
@@ -142,11 +150,8 @@ four adapters is pinned in `deepLinkFilterReset.test.ts`.
    - Supply `tokensCostTooltip` (and `tokensFastTooltip` if the provider has a
      fast/priority tier). These render as the title attribute on the
      per-session Tokens summary card's "Estimated cost" / "Fast mode" rows.
-4. Register the adapter in `registry.ts`'s `REGISTRY` map (one entry, one widening cast).
-5. Run `registry.test.ts` to confirm the drift guard accepts the new id.
-6. Add a `DEFAULTS_BY_PROVIDER` entry in `frontend/src/test-fixtures/session.ts`
-   so `makeSessionFixture('<id>')` / `makeSessionDetailFixture('<id>')` produce
-   sensible default test data; also extend `utils/providers.ts` cosmetic metadata.
+5. Register the adapter in `registry.ts`'s `REGISTRY` map (one entry, one widening cast).
+6. Run `registry.test.ts` to confirm the drift guard accepts the new id.
 
 `SessionViewer.tsx` and `SessionHeader.tsx` should require **zero edits**.
 
@@ -160,8 +165,8 @@ four adapters is pinned in `deepLinkFilterReset.test.ts`.
 - `getAdapter()` is a synchronous, pure lookup. Calling it inside `useMemo`
   is unnecessary — the adapter reference is referentially stable per
   module-load.
-- `OpaqueAdapter` and `ClaudeAdapter` / `CodexAdapter` describe the same
-  runtime object; the widening cast in `registry.ts` is the only place
+- `OpaqueAdapter` and each concrete alias (`ClaudeAdapter`, `CodexAdapter`,
+  `OpenCodeAdapter`, `CursorAdapter`) describe the same runtime object; the widening cast in `registry.ts` is the only place
   TypeScript needs to bridge the two views.
 
 ## Out of scope (handled elsewhere)

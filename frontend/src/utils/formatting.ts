@@ -113,8 +113,7 @@ export function formatDateTime(date: Date): string {
  *   "claude-sonnet-4-5-20250514" -> "claude-sonnet-4.5"
  *   "opus" -> "claude-opus"
  *
- * NOTE: SessionCard has a different variant that returns user-friendly format
- * ("Sonnet 4" instead of "claude-sonnet-4") for the card UI.
+ * For the user-friendly form ("Sonnet 4"), use `formatModelDisplayName`.
  */
 export function formatModelName(model: string): string {
   const lowerModel = model.toLowerCase();

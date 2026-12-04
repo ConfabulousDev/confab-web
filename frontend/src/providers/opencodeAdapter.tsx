@@ -2,8 +2,8 @@
 //
 // Wraps opencodeTranscriptService / opencodeCategories / OpenCodeFilterDropdown
 // / OpenCodeTranscriptPane to satisfy the ProviderAdapter contract, mirroring
-// codexAdapter. The transcript pane is intentionally leaner than Claude/Codex
-// (no minimap bar / cost rail / search yet) but real.
+// codexAdapter. The pane has the shared timeline bar, cost rail and Cmd-F
+// search (see OpenCodeTranscriptPane).
 
 import { useEffect } from 'react';
 import {

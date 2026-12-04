@@ -5,6 +5,7 @@ import {
   buildUnknownReportUrl,
   type UnknownDescriptor,
 } from './reportUnknown';
+import { PROVIDER_VALUES } from './providers';
 
 describe('computeKeyFingerprint', () => {
   it('lists top-level key names', () => {
@@ -73,6 +74,13 @@ describe('buildUnknownReportIssue', () => {
     );
   });
 
+  it('titles the issue with the canonical provider id for every provider', () => {
+    for (const provider of PROVIDER_VALUES) {
+      const { title } = buildUnknownReportIssue({ ...baseDescriptor, provider });
+      expect(title).toBe(`[parser-gap] ${provider}: unrecognized line "future_payload_type"`);
+    }
+  });
+
   it('omits the reason line when reason is absent but keeps the type', () => {
     const { body } = buildUnknownReportIssue({ ...baseDescriptor, reason: undefined });
     expect(body).not.toContain('unrecognized response_item payload type');
@@ -88,7 +96,7 @@ describe('buildUnknownReportIssue', () => {
 describe('redaction contract', () => {
   it('never leaks payload values into the URL — only key names', () => {
     const descriptor: UnknownDescriptor = {
-      provider: 'claude',
+      provider: 'claude-code',
       surface: 'message',
       type: 'unknown_type',
       keyFingerprint: computeKeyFingerprint({
