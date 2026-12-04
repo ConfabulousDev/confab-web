@@ -497,7 +497,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 				END AS staleness_category
 			FROM session_lines sl
 			JOIN sessions s ON sl.session_id = s.id
-			-- All regular cards must be valid
+			-- All regular cards must be current
 			JOIN session_card_tokens_v2 tv ON sl.session_id = tv.session_id
 				AND tv.version = $1 AND tv.up_to_line = sl.total_lines
 			JOIN session_card_session sc ON sl.session_id = sc.session_id
@@ -512,6 +512,8 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 				AND as_card.version = $6 AND as_card.up_to_line = sl.total_lines
 			JOIN session_card_redactions rd ON sl.session_id = rd.session_id
 				AND rd.version = $7 AND rd.up_to_line = sl.total_lines
+			JOIN session_card_workflows wf ON sl.session_id = wf.session_id
+				AND wf.version = $17 AND wf.up_to_line = sl.total_lines
 			LEFT JOIN session_card_smart_recap sr ON sl.session_id = sr.session_id
 			LEFT JOIN smart_recap_quota sq ON s.user_id = sq.user_id
 				AND sq.quota_month = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM')
@@ -580,6 +582,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 		limit,                             // $14
 		p.config.SmartRecapQuota,          // $15
 		pq.Array(models.AllowedProviders), // $16
+		WorkflowsCardVersion,              // $17
 	)
 	if err != nil {
 		return nil, err
@@ -592,7 +595,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 }
 
 // FindStaleSearchIndexSessions returns sessions where the search index is stale
-// but all 7 regular cards are up-to-date. A session's search index is stale when:
+// but all regular cards are up-to-date. A session's search index is stale when:
 // 1. No index exists (never indexed)
 // 2. Version mismatch (search logic changed)
 // 3. Transcript grew (indexed_up_to_line < total_lines)
@@ -610,7 +613,7 @@ func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit in
 		SELECT sl.session_id, s.user_id, s.external_id, s.session_type, sl.total_lines
 		FROM session_lines sl
 		JOIN sessions s ON sl.session_id = s.id
-		-- All 7 regular cards must be current
+		-- All regular cards must be current
 		JOIN session_card_tokens_v2 tv ON sl.session_id = tv.session_id
 			AND tv.version = $1 AND tv.up_to_line = sl.total_lines
 		JOIN session_card_session sc ON sl.session_id = sc.session_id
@@ -625,6 +628,8 @@ func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit in
 			AND as_card.version = $6 AND as_card.up_to_line = sl.total_lines
 		JOIN session_card_redactions rd ON sl.session_id = rd.session_id
 			AND rd.version = $7 AND rd.up_to_line = sl.total_lines
+		JOIN session_card_workflows wf ON sl.session_id = wf.session_id
+			AND wf.version = $11 AND wf.up_to_line = sl.total_lines
 		LEFT JOIN session_search_index si ON sl.session_id = si.session_id
 		LEFT JOIN session_card_smart_recap sr ON sl.session_id = sr.session_id
 		-- Provider filter: pq.Array(models.AllowedProviders) is the
@@ -660,6 +665,7 @@ func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit in
 		SearchIndexVersion,                // $8
 		limit,                             // $9
 		pq.Array(models.AllowedProviders), // $10
+		WorkflowsCardVersion,              // $11
 	)
 	if err != nil {
 		return nil, err
