@@ -626,7 +626,7 @@ func insertTokensCard(t *testing.T, env *testutil.TestEnvironment, sessionID str
 	}
 }
 
-// insertAllCards inserts all 7 card types with matching versions and line counts.
+// insertAllCards inserts every regular card type with matching versions and line counts.
 // This is needed for testing that sessions with fully up-to-date cards are not marked stale.
 func insertAllCards(t *testing.T, env *testutil.TestEnvironment, sessionID string, upToLine int64) {
 	t.Helper()
@@ -807,6 +807,73 @@ func TestFindStaleSmartRecapSessions_RegularCardsStale_NotFound(t *testing.T) {
 
 	if len(sessions) != 0 {
 		t.Errorf("expected 0 sessions (regular cards stale), got %d", len(sessions))
+	}
+}
+
+// workflowsGateCases degrade only the workflows card of a session whose other
+// regular cards are current. The smart-recap and search-index gates must treat
+// workflows like every other regular card (z5p5): a stale or missing workflows
+// row keeps the session out; a current one lets it through.
+var workflowsGateCases = []struct {
+	name      string
+	degrade   string // SQL run against the session after insertAllCards; "" leaves workflows current
+	wantFound bool
+}{
+	{"workflows current", "", true},
+	{"workflows version stale", `UPDATE session_card_workflows SET version = version - 1 WHERE session_id = $1`, false},
+	{"workflows behind transcript", `UPDATE session_card_workflows SET up_to_line = up_to_line - 1 WHERE session_id = $1`, false},
+	{"workflows missing", `DELETE FROM session_card_workflows WHERE session_id = $1`, false},
+}
+
+// seedWorkflowsGateCase seeds a session with 100 transcript lines and all
+// regular cards current, then applies the case's workflows degradation.
+func seedWorkflowsGateCase(t *testing.T, env *testutil.TestEnvironment, degrade string) string {
+	t.Helper()
+	user := testutil.CreateTestUser(t, env, "wfgate@test.com", "WFGate User")
+	sessionID := testutil.CreateTestSession(t, env, user.ID, "wfgate-external-id")
+	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 100)
+	insertAllCards(t, env, sessionID, 100)
+	if degrade != "" {
+		if _, err := env.DB.Exec(env.Ctx, degrade, sessionID); err != nil {
+			t.Fatalf("failed to degrade workflows card: %v", err)
+		}
+	}
+	return sessionID
+}
+
+func TestFindStaleSmartRecapSessions_GatesOnWorkflowsCard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+
+	for _, tc := range workflowsGateCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env.CleanDB(t)
+			sessionID := seedWorkflowsGateCase(t, env, tc.degrade)
+
+			analyticsStore := analytics.NewStore(env.DB.Conn())
+			precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+				SmartRecapEnabled:      true,
+				SmartRecapAPIKey:       "test-key",
+				SmartRecapModel:        "test-model",
+				SmartRecapQuota:        100,
+				LockTimeoutSeconds:     60,
+				RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
+				SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
+			})
+
+			sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
+			if err != nil {
+				t.Fatalf("FindStaleSmartRecapSessions failed: %v", err)
+			}
+			found := len(sessions) == 1 && sessions[0].SessionID == sessionID
+			if found != tc.wantFound {
+				t.Errorf("smart-recap gate with %s: found=%v (%d sessions), want found=%v",
+					tc.name, found, len(sessions), tc.wantFound)
+			}
+		})
 	}
 }
 
@@ -1223,7 +1290,7 @@ func setSessionFirstSeen(t *testing.T, env *testutil.TestEnvironment, sessionID 
 	}
 }
 
-// insertAllCardsWithComputedAt inserts all 7 card types with specified computed_at time.
+// insertAllCardsWithComputedAt inserts every regular card type with the specified computed_at time.
 // Note: Converts to UTC for consistent behavior with PostgreSQL NOW().
 func insertAllCardsWithComputedAt(t *testing.T, env *testutil.TestEnvironment, sessionID string, upToLine int64, computedAt time.Time) {
 	t.Helper()
@@ -2503,6 +2570,34 @@ func TestFindStaleSearchIndexSessions_RegularCardsStale_NotFound(t *testing.T) {
 
 	if len(sessions) != 0 {
 		t.Errorf("expected 0 sessions (regular cards stale), got %d", len(sessions))
+	}
+}
+
+func TestFindStaleSearchIndexSessions_GatesOnWorkflowsCard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+
+	for _, tc := range workflowsGateCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env.CleanDB(t)
+			sessionID := seedWorkflowsGateCase(t, env, tc.degrade)
+
+			analyticsStore := analytics.NewStore(env.DB.Conn())
+			precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+
+			sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
+			if err != nil {
+				t.Fatalf("FindStaleSearchIndexSessions failed: %v", err)
+			}
+			found := len(sessions) == 1 && sessions[0].SessionID == sessionID
+			if found != tc.wantFound {
+				t.Errorf("search-index gate with %s: found=%v (%d sessions), want found=%v",
+					tc.name, found, len(sessions), tc.wantFound)
+			}
+		})
 	}
 }
 

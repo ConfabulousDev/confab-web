@@ -53,7 +53,7 @@ func bypassTestConfig(quota int) analytics.PrecomputeConfig {
 	}
 }
 
-// seedSessionReadyForSmartRecap creates a session with all 7 regular cards up-to-date
+// seedSessionReadyForSmartRecap creates a session with all regular cards up-to-date
 // and NO smart_recap card (simulating the post-DELETE state after admin invalidation).
 // All regular cards will have up_to_line = totalLines so the "regular cards fresh" guard
 // in FindStaleSmartRecapSessions is satisfied.
