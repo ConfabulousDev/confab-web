@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,22 +22,12 @@ func TestCanUserLogin(t *testing.T) {
 		t.Skip("Skipping database test in short mode")
 	}
 
-	// Save original env and restore after tests
-	originalMaxUsers := os.Getenv("MAX_USERS")
-	defer func() {
-		if originalMaxUsers == "" {
-			os.Unsetenv("MAX_USERS")
-		} else {
-			os.Setenv("MAX_USERS", originalMaxUsers)
-		}
-	}()
-
 	t.Run("rejects empty email", func(t *testing.T) {
 		env := testutil.SetupTestEnvironment(t)
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Unsetenv("MAX_USERS")
+		t.Setenv("MAX_USERS", "")
 
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "")
 		if err != nil {
@@ -54,7 +43,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "10")
+		t.Setenv("MAX_USERS", "10")
 
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
 		if err != nil {
@@ -86,7 +75,7 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		// Set cap to 1 (we already have 1 user)
-		os.Setenv("MAX_USERS", "1")
+		t.Setenv("MAX_USERS", "1")
 
 		// Existing user should still be allowed
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "existing@example.com")
@@ -119,7 +108,7 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		// Set cap to 1 (we already have 1 user)
-		os.Setenv("MAX_USERS", "1")
+		t.Setenv("MAX_USERS", "1")
 
 		// New user should be rejected
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
@@ -136,7 +125,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Unsetenv("MAX_USERS")
+		t.Setenv("MAX_USERS", "")
 
 		// With no users and default cap of 50, new user should be allowed
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
@@ -153,7 +142,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "not-a-number")
+		t.Setenv("MAX_USERS", "not-a-number")
 
 		// Invalid MAX_USERS should fall back to default (50)
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
@@ -170,7 +159,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "0")
+		t.Setenv("MAX_USERS", "0")
 
 		// Cap of 0 should block all new users
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
@@ -184,7 +173,7 @@ func TestCanUserLogin(t *testing.T) {
 
 	t.Run("returns error when database is nil", func(t *testing.T) {
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "10")
+		t.Setenv("MAX_USERS", "10")
 
 		_, err := auth.CanUserLogin(ctx, nil, "test@example.com")
 		if err == nil {
@@ -198,7 +187,7 @@ func TestCanUserLogin(t *testing.T) {
 		authStore := &dbauth.Store{DB: env.DB}
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "3")
+		t.Setenv("MAX_USERS", "3")
 
 		// Create exactly 3 users (at the cap)
 		for i := 1; i <= 3; i++ {
@@ -253,7 +242,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "-5")
+		t.Setenv("MAX_USERS", "-5")
 
 		// Negative values are technically parsed successfully by Atoi
 		// With -5 as cap, currentUsers (0) >= -5 is TRUE, so user is blocked
@@ -273,7 +262,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "10")
+		t.Setenv("MAX_USERS", "10")
 
 		// Whitespace-only email should be rejected by validation
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "   ")
@@ -290,7 +279,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "10")
+		t.Setenv("MAX_USERS", "10")
 
 		invalidEmails := []string{
 			"",
@@ -319,7 +308,7 @@ func TestCanUserLogin(t *testing.T) {
 		authStore := &dbauth.Store{DB: env.DB}
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "1")
+		t.Setenv("MAX_USERS", "1")
 
 		// Create user with GitHub
 		githubInfo := models.OAuthUserInfo{
@@ -370,7 +359,7 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		os.Setenv("MAX_USERS", "1000000")
+		t.Setenv("MAX_USERS", "1000000")
 
 		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
 		if err != nil {
@@ -638,16 +627,7 @@ func TestCanUserLogin_EmailNormalization(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Save and restore MAX_USERS
-	originalMaxUsers := os.Getenv("MAX_USERS")
-	defer func() {
-		if originalMaxUsers == "" {
-			os.Unsetenv("MAX_USERS")
-		} else {
-			os.Setenv("MAX_USERS", originalMaxUsers)
-		}
-	}()
-	os.Setenv("MAX_USERS", "1")
+	t.Setenv("MAX_USERS", "1")
 
 	// Create a user with lowercase email (as OAuth providers would after normalization)
 	info := models.OAuthUserInfo{
@@ -980,10 +960,8 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@other.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@other.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, []string{"company.com"})
 		if err == nil {
@@ -1001,10 +979,8 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@company.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@company.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, []string{"company.com"})
 		if err != nil {
@@ -1027,10 +1003,8 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@anything.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@anything.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err != nil {

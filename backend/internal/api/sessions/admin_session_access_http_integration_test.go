@@ -34,7 +34,7 @@ type adminFixture struct {
 func setupAdminFixture(t *testing.T, env *testutil.TestEnvironment) adminFixture {
 	t.Helper()
 	env.CleanDB(t)
-	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", envAdminEmail)
+	t.Setenv("SUPER_ADMIN_EMAILS", envAdminEmail)
 
 	f := adminFixture{externalID: "owner-session"}
 	f.owner = testutil.CreateTestUser(t, env, "owner@example.com", "Owner")

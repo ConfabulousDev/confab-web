@@ -52,13 +52,13 @@ type Options struct {
 func NewServer(t *testing.T, env *testutil.TestEnvironment, opts Options) *testutil.TestServer {
 	t.Helper()
 
-	testutil.SetEnvForTest(t, "CSRF_SECRET_KEY", DefaultCSRFSecret)
-	testutil.SetEnvForTest(t, "ALLOWED_ORIGINS", "http://localhost:3000")
-	testutil.SetEnvForTest(t, "FRONTEND_URL", "http://localhost:3000")
-	testutil.SetEnvForTest(t, "INSECURE_DEV_MODE", "true")
-	testutil.SetEnvForTest(t, "DEMO_IDENTITY_EMAIL", opts.DemoEmail)
+	t.Setenv("CSRF_SECRET_KEY", DefaultCSRFSecret)
+	t.Setenv("ALLOWED_ORIGINS", "http://localhost:3000")
+	t.Setenv("FRONTEND_URL", "http://localhost:3000")
+	t.Setenv("INSECURE_DEV_MODE", "true")
+	t.Setenv("DEMO_IDENTITY_EMAIL", opts.DemoEmail)
 	if opts.EnableShareCreation {
-		testutil.SetEnvForTest(t, "ENABLE_SHARE_CREATION", "true")
+		t.Setenv("ENABLE_SHARE_CREATION", "true")
 	}
 
 	cfg := auth.OAuthConfig{
