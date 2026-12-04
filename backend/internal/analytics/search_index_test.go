@@ -388,8 +388,8 @@ var searchTextExcludedFields = map[string]bool{
 // added to SmartRecapCardRecord without being indexed by SearchText or listed
 // in searchTextExcludedFields.
 func TestSmartRecapSearchTextCoversAllFields(t *testing.T) {
-	annotatedSliceType := reflect.TypeOf([]AnnotatedItem(nil))
-	recordType := reflect.TypeOf(SmartRecapCardRecord{})
+	annotatedSliceType := reflect.TypeFor[[]AnnotatedItem]()
+	recordType := reflect.TypeFor[SmartRecapCardRecord]()
 
 	for name := range searchTextExcludedFields {
 		if _, ok := recordType.FieldByName(name); !ok {
