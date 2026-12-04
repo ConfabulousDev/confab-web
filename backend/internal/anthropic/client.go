@@ -9,11 +9,17 @@ import (
 	"io"
 	"net/http"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	defaultBaseURL = "https://api.anthropic.com"
 	apiVersion     = "2023-06-01"
+
+	// maxResponseBytes caps how much of a response body is read.
+	maxResponseBytes = 8 << 20
+	// maxErrorBodyEcho caps how much of an unparsed error body is echoed into the error string.
+	maxErrorBodyEcho = 2 << 10
 )
 
 // Client is an HTTP client for the Anthropic API.
@@ -55,7 +61,7 @@ func (c *Client) CreateMessage(ctx context.Context, req *MessagesRequest) (*Mess
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/messages", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -70,15 +76,18 @@ func (c *Client) CreateMessage(ctx context.Context, req *MessagesRequest) (*Mess
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+	if len(respBody) > maxResponseBytes {
+		return nil, fmt.Errorf("response body exceeds %d bytes", maxResponseBytes)
 	}
 
 	if resp.StatusCode >= 400 {
 		var apiErr APIError
-		if err := json.Unmarshal(respBody, &apiErr); err != nil {
-			return nil, fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+		if err := json.Unmarshal(respBody, &apiErr); err != nil || apiErr.ErrorDetail.Message == "" {
+			return nil, fmt.Errorf("API error (status %d): %s", resp.StatusCode, truncate(respBody, maxErrorBodyEcho))
 		}
 		apiErr.StatusCode = resp.StatusCode
 		return nil, &apiErr
@@ -90,4 +99,16 @@ func (c *Client) CreateMessage(ctx context.Context, req *MessagesRequest) (*Mess
 	}
 
 	return &messagesResp, nil
+}
+
+// truncate returns b as a string, cut to at most n bytes (backing off to a rune
+// boundary) with a marker appended when anything was dropped.
+func truncate(b []byte, n int) string {
+	if len(b) <= n {
+		return string(b)
+	}
+	for n > 0 && !utf8.RuneStart(b[n]) {
+		n--
+	}
+	return string(b[:n]) + "... (truncated)"
 }

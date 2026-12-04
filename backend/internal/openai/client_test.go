@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func strictRequest() *ResponsesRequest {
@@ -259,4 +261,107 @@ func TestNewClient_Defaults(t *testing.T) {
 	if NewClient("k", WithBaseURL("http://x")).baseURL != "http://x" {
 		t.Error("WithBaseURL not applied")
 	}
+}
+
+func TestCreateResponse_ErrorBodyEchoIsTruncated(t *testing.T) {
+	t.Run("body over 2 KiB is truncated", func(t *testing.T) {
+		body := strings.Repeat("a", maxErrorBodyEcho) + strings.Repeat("Z", 1000)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(body))
+		}))
+		defer server.Close()
+
+		_, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+		if err == nil {
+			t.Fatal("expected error for 502")
+		}
+		want := "API error (status 502): " + strings.Repeat("a", maxErrorBodyEcho) + "... (truncated)"
+		if err.Error() != want {
+			t.Errorf("error must echo at most %d body bytes then a truncation marker; got %d chars", maxErrorBodyEcho, len(err.Error()))
+		}
+	})
+
+	t.Run("multi-byte rune at the cut is not split", func(t *testing.T) {
+		// "é" is 2 bytes and starts at byte 2047, so a raw 2048-byte cut would split it.
+		body := strings.Repeat("a", maxErrorBodyEcho-1) + "é" + "tail"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(body))
+		}))
+		defer server.Close()
+
+		_, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+		if err == nil {
+			t.Fatal("expected error for 502")
+		}
+		if !utf8.ValidString(err.Error()) {
+			t.Fatal("truncated error string must be valid UTF-8")
+		}
+		want := "API error (status 502): " + strings.Repeat("a", maxErrorBodyEcho-1) + "... (truncated)"
+		if err.Error() != want {
+			t.Errorf("truncation must back off to the rune boundary; got suffix %q", err.Error()[len(err.Error())-30:])
+		}
+	})
+
+	t.Run("body of exactly 2 KiB is echoed whole", func(t *testing.T) {
+		body := strings.Repeat("a", maxErrorBodyEcho)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(body))
+		}))
+		defer server.Close()
+
+		_, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+		if err == nil {
+			t.Fatal("expected error for 502")
+		}
+		if want := "API error (status 502): " + body; err.Error() != want {
+			t.Errorf("a body at the echo limit must not be marked truncated; got suffix %q", err.Error()[len(err.Error())-20:])
+		}
+	})
+}
+
+func TestCreateResponse_ResponseBodyIsBounded(t *testing.T) {
+	t.Run("body over the cap is rejected, not parsed truncated", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(w, io.LimitReader(repeatReader('a'), maxResponseBytes+1))
+		}))
+		defer server.Close()
+
+		_, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+		if err == nil {
+			t.Fatal("expected error for oversized body")
+		}
+		if want := "response body exceeds 8388608 bytes"; err.Error() != want {
+			t.Errorf("error = %q, want %q", err.Error(), want)
+		}
+	})
+
+	t.Run("body exactly at the cap is parsed", func(t *testing.T) {
+		payload := `{"id":"resp_cap","status":"completed"}`
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, payload)
+			_, _ = io.Copy(w, io.LimitReader(repeatReader(' '), int64(maxResponseBytes-len(payload))))
+		}))
+		defer server.Close()
+
+		resp, err := NewClient("k", WithBaseURL(server.URL)).CreateResponse(context.Background(), strictRequest())
+		if err != nil {
+			t.Fatalf("a body of exactly %d bytes must be accepted: %v", maxResponseBytes, err)
+		}
+		if resp.ID != "resp_cap" || resp.Status != "completed" {
+			t.Errorf("resp = %+v", resp)
+		}
+	})
+}
+
+// repeatReader yields an endless stream of its own byte value.
+type repeatReader byte
+
+func (r repeatReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(r)
+	}
+	return len(p), nil
 }

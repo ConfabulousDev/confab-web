@@ -6,8 +6,8 @@ Minimal HTTP client for the OpenAI Responses API (`POST /v1/responses`).
 
 | File | Role |
 |------|------|
-| `client.go` | `Client` struct, constructor with functional options, `CreateResponse` method |
-| `client_test.go` | Tests using `httptest.Server`: request shape (bearer auth, explicit `store: false`, no `temperature`), output-text/refusal helpers, `incomplete` status, `*APIError` vs plain errors, context cancellation, defaults |
+| `client.go` | `Client` struct, constructor with functional options, `CreateResponse` method, response-size cap and error-body truncation |
+| `client_test.go` | Tests using `httptest.Server`: request shape (bearer auth, explicit `store: false`, no `temperature`), output-text/refusal helpers, `incomplete` status, `*APIError` vs plain errors, error-body truncation, response-size cap, context cancellation, defaults |
 | `responses.go` | Request/response types, `APIError`, and the `OutputText` / `Refusal` helpers |
 
 ## Key Types
@@ -24,7 +24,7 @@ Minimal HTTP client for the OpenAI Responses API (`POST /v1/responses`).
 
 - **`NewClient(apiKey string, opts ...ClientOption) *Client`** -- Creates a client. Default timeout is 60 seconds, default base URL is `https://api.openai.com`.
 - **`WithBaseURL(url string) ClientOption`** -- Overrides the base URL (useful for testing).
-- **`(*Client).CreateResponse(ctx, *ResponsesRequest) (*ResponsesResponse, error)`** -- Sends the request with `Authorization: Bearer <key>`. Returns `*APIError` for HTTP 4xx/5xx responses whose body parses as an OpenAI error; returns a plain error (status + body) otherwise. A response with `status: "incomplete"` is **not** an error at this layer — callers decide.
+- **`(*Client).CreateResponse(ctx, *ResponsesRequest) (*ResponsesResponse, error)`** -- Sends the request with `Authorization: Bearer <key>`. Returns `*APIError` for HTTP 4xx/5xx responses whose body parses as an OpenAI error with a non-empty `error.message`; returns a plain error otherwise (`API error (status N): <body>`, body echoed up to 2 KiB then `... (truncated)`). A response body over 8 MiB returns `response body exceeds 8388608 bytes`. A response with `status: "incomplete"` is **not** an error at this layer — callers decide.
 - **`(*ResponsesResponse).OutputText() string`** -- Concatenates every `output_text` part of every `message` item.
 - **`(*ResponsesResponse).Refusal() string`** -- Concatenates every `refusal` part of every `message` item.
 
@@ -39,6 +39,7 @@ Minimal HTTP client for the OpenAI Responses API (`POST /v1/responses`).
 
 - **This package does no logging.** Every failure path returns a wrapped error; the caller decides what to record.
 - **Leaf package.** Zero internal dependencies.
+- **Response reads are bounded.** At most 8 MiB (`maxResponseBytes`) of a response body is read; a larger body is an error, never a truncated parse. Plain error strings echo at most 2 KiB (`maxErrorBodyEcho`) of the body.
 - **No vendor policy here.** Smart-recap-specific choices (reasoning effort `none`, `store: false`, strict schema, no `temperature`, treating `incomplete`/refusal/empty output as failures) live in the `openaiRecapLLM` adapter in `internal/analytics/smart_recap_llm.go`.
 
 ## Design Decisions
