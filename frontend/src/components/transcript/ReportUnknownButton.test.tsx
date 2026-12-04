@@ -17,7 +17,7 @@ function withConfig(current: string): (props: { children: ReactNode }) => ReactN
 }
 
 const descriptor: UnknownDescriptor = {
-  provider: 'claude',
+  provider: 'claude-code',
   surface: 'message',
   type: 'mystery_type',
   keyFingerprint: ['type', 'mystery'],

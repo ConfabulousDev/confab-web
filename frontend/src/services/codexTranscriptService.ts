@@ -935,8 +935,9 @@ export async function fetchNewCodexLines(
  * Scan a parsed Codex rollout's raw lines for the canonical session model.
  *
  * Returns the first non-empty `payload.model` found on either a `session_meta`
- * or `turn_context` line, mirroring the backend parser fallback chain at
- * `backend/internal/codex/parser.go:170-177`: older CLIs write `model` to
+ * or `turn_context` line, mirroring the backend parser fallback chain in
+ * `handleSessionMeta` / `handleTurnContext` (`backend/internal/codex/parser.go`):
+ * older CLIs write `model` to
  * `session_meta`; newer CLIs (per CF-379) write it per-turn to `turn_context`.
  *
  * Replaces CF-383's `fetchCodexSessionMeta` (which read only the first line

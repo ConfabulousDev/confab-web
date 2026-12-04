@@ -22,7 +22,8 @@ Root-level files are **shared, reusable components** used across multiple pages.
 | `CardGrid.module.css` | Grid layout for analytics cards |
 | `CardGrid.tsx` | CSS grid container for rendering card layouts |
 | `Chip.tsx` | Tag/chip component for filter selections |
-| `CopyIdDropdown.tsx` | Dropdown for copying Confab ID or the agent-native session ID (Claude Code / Codex) with confirmation feedback; label switches per `provider` |
+| `CopyIdDropdown.tsx` | Dropdown for copying Confab ID or the agent-native session ID with confirmation feedback; menu labels come from the provider's `PROVIDER_METADATA[id].resumeCommand` |
+| `CostAmount.tsx` | The shared renderer for every displayed dollar amount (fdp3): `formatCost` text in the `--color-cost` green, with an exact `$0.00` (unpriced / unavailable) in the warning color. Takes `usd: number`; call sites parse wire strings |
 | `CTALinks.tsx` | Pair of italic, color-coded text links (Docs → code-docs.confabulous.dev Introduction page, GitHub → confab-web repo). Each link gets its own semantic color (`--color-selected` / `--color-success`). Rendered above and below the `HeroCards` grid on the landing page. |
 | `ErrorBoundary.tsx` | React error boundary with fallback UI. The fallback card includes a "Report an issue" link to `GITHUB_ISSUES_URL` (CF-571). |
 | `ErrorDisplay.tsx` | Styled error message display |

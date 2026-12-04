@@ -74,7 +74,7 @@ Utility endpoints outside `/api/v1` cover health checks, the account deletion he
 
 ## Conventions
 
-- [Error responses](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#error-responses) — uniform error envelope.
+- [Error responses](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#error-responses) — the JSON error envelope, and the auth, rate-limit and content-type rejections that return plain text.
 - [Rate limits](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#rate-limits) — per-user and per-endpoint.
 - [Request body size limits](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#request-body-size-limits).
 - [Email domain restrictions](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#email-domain-restrictions) — `ALLOWED_EMAIL_DOMAINS` enforcement.

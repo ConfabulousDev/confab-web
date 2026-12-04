@@ -80,7 +80,7 @@ type StatusChangeResponse struct {
 
 // SystemShareJSON represents a system share in the admin list.
 //
-// Provider is the canonical session_type (e.g. "claude-code", "codex"),
+// Provider is the canonical session_type (one of models.CanonicalProviders),
 // normalized at the DB boundary. The admin UI renders a brand chip per row so
 // operators can triage shares without joining back to the sessions table (CF-370).
 type SystemShareJSON struct {

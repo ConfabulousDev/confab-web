@@ -2,11 +2,13 @@
 
 Rendering components for transcript content. Shared primitives (code blocks,
 bash output, the cost bar, and the timeline layout utilities) live at the top
-level and are consumed by both providers via `../`. Claude-only components live
+level and are shared by every provider's transcript pane. Claude-only components live
 under `claude/` (the content-block dispatcher, the Claude timeline bar, and the
 `attachments/` renderers for side-channel `attachment.*` rows +
 `system.away_summary` blurbs); Codex-only components live under `codex/` and
 consume a separate render-item model produced by `services/codexTranscriptService`.
+The OpenCode and Cursor panes live in `components/session/` and use the shared
+primitives directly.
 
 ## Files
 
@@ -71,7 +73,7 @@ layer.
 
 | File | Role |
 |------|------|
-| `CodexMessageTimeline.tsx` | Virtualized timeline (TanStack Virtual). Owns selection state (`selectedIndex`, falling back to `firstVisibleIndex` from the shared `useFirstVisibleIndex`), scroll buttons, the timeline bar, and time-separator injection. Dispatches each item to its renderer by `kind`, threading `isSelected` / `isNewSpeaker` / `isDeepLinkTarget` (CF-360) plus per-row `sessionId` and `onSkipToNext` / `onSkipToPrevious` callbacks (CF-360). Accepts a `targetLineId` prop for `?msg=<lineId>` deep linking. CF-362: also computes `segmentLayout` once via `useCodexSegmentLayout` and feeds it to BOTH the shared `TimelineBar` (`assistantLabel="Codex"`) and `CostBar` so the two rails line up row-for-row; when `isCostMode` is true, builds `costByIndex` from `assistant.usage` via `codexAdapter.calculateMessageCost` (CF-418), renders the slide-in `CostBar` to the left of the timeline bar, and forwards `messageCost` to `CodexAssistantMessage` |
+| `CodexMessageTimeline.tsx` | Virtualized timeline (TanStack Virtual). Owns selection state (`selectedIndex`, falling back to `firstVisibleIndex` from the shared `useFirstVisibleIndex`), scroll buttons, the timeline bar, and time-separator injection. Dispatches each item to its renderer by `kind`, threading `isSelected` / `isNewSpeaker` / `isDeepLinkTarget` (CF-360) plus per-row `sessionId` and `onSkipToNext` / `onSkipToPrevious` callbacks (CF-360). Accepts a `targetTimestamp` prop for deep linking (CF-475: `?msg=` carries an ISO 8601 timestamp, resolved to the latest row with `timestamp <= target`). CF-362: also computes `segmentLayout` once via `useCodexSegmentLayout` and feeds it to BOTH the shared `TimelineBar` (`assistantLabel="Codex"`) and `CostBar` so the two rails line up row-for-row; when `isCostMode` is true, builds `costByIndex` from `assistant.usage` via `codexAdapter.calculateMessageCost` (CF-418), renders the slide-in `CostBar` to the left of the timeline bar, and forwards `messageCost` to `CodexAssistantMessage` |
 | `codexTimelineSegments.ts` | `CodexSpeaker`, `CodexTimelineSegment` (extends the shared `SpeakerSegment`), `computeCodexSegments`, `useCodexSegmentLayout`. Per turn, emits a user segment sized by the wall-clock gap from the prior separator (synthetic 1s for turn 1 / zero-or-negative gaps) and an assistant body segment for the rest of the slice. Slices with no user item (compaction-only) collapse to one assistant segment. Layout math shared via `useBlendedSegmentLayout`; the bar is the shared `transcript/TimelineBar` |
 | `codexVirtualItems.ts` | Pure `buildVirtualItems(items)` that injects a divider (6h7m: day-boundary OR `>5min` idle gap, via the shared `shouldShowDivider`/`formatDividerLabel`) and tags each item with `isNewSpeaker`. The speaker rule is Codex-specific: `tool_call` / `agent_message` / `reasoning_hidden` / `turn_separator` / `compacted` / `unknown` items do NOT break user/assistant continuity, so `user → tool_call → user` is the same speaker. Also exports `skipNavKey` / `skipNavLabel` (CF-360) — the chain-key + aria-label mapping used for skip-to-next-of-same-kind navigation |
 | `extractCodexItemText.ts` | CF-359 per-kind text projection (`(item: CodexRenderItem) => string`) consumed by the generic `useTranscriptSearch` hook. Returns user/assistant/agent_message `text`, exec `cmd` + output, apply_patch diff + file paths, web_search queries, generic rawInput + rawOutput, the visible `compacted` label, and stringified `unknown` raw JSON. `turn_separator` and `reasoning_hidden` return `""` so they never match |
@@ -98,7 +100,8 @@ CF-349 shipped v1 as read-only display. CF-358 brought rendering parity
 CF-357 added the navigation chrome — turn-based timeline bar, scroll-to-top/
 bottom buttons, row hover → selection state, and `>5min` idle-gap time
 separators. CF-360 added stable per-row `lineId`, `?msg=<lineId>` deep
-linking (polling-aware), and per-row chrome — copy text, copy link, and
+linking (polling-aware; CF-475 later switched the deep-link key to the row's
+ISO 8601 timestamp), and per-row chrome — copy text, copy link, and
 skip-to-next/prev same-kind — for user / assistant / tool_call rows; the
 four divider variants get copy-link only. CF-388 added inline rendering of
 `input_image` / `output_image` content blocks: image_url values surface on

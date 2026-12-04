@@ -65,7 +65,7 @@ func HandleListSessions(database *db.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 
-		// Get user ID from context (set by SessionMiddleware)
+		// Get user ID from context (set by auth.RequireSession)
 		userID, ok := requireUserID(w, r)
 		if !ok {
 			return
@@ -248,14 +248,14 @@ type SessionLookupResponse struct {
 
 // HandleLookupSessionByExternalID looks up a session's internal ID by external_id.
 // This is an authenticated endpoint - users can only look up their own sessions.
-// Supports both session cookie auth and API key auth (via SessionOrAPIKeyMiddleware).
+// Supports both session cookie auth and API key auth (via auth.RequireSessionOrAPIKey).
 func HandleLookupSessionByExternalID(database *db.DB) http.HandlerFunc {
 	sessionStore := &dbsession.Store{DB: database}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 
-		// Get user ID from context (set by SessionOrAPIKeyMiddleware)
+		// Get user ID from context (set by auth.RequireSessionOrAPIKey)
 		userID, ok := requireUserID(w, r)
 		if !ok {
 			return

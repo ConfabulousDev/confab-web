@@ -35,14 +35,11 @@ export interface CardDefinition {
   /**
    * Check if the card should render based on its data.
    * If this returns false, the card wrapper is not rendered at all,
-   * avoiding empty grid cells that disrupt layout.
-   * Default: renders if data is truthy.
+   * avoiding empty grid cells that disrupt layout. A card error always
+   * renders the wrapper (to show the error state).
+   * Default (omitted): the wrapper always renders, and the card component
+   * handles null / empty data itself.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   shouldRender?: (data: any) => boolean;
 }
-
-/**
- * Type for the full registry of all cards.
- */
-// CardRegistry type available via CardDefinition[]

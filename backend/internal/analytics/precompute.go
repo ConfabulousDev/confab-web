@@ -375,8 +375,8 @@ func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSes
 
 	// Quota check: admin-triggered regeneration bypasses quota entirely.
 	if !isAdminRegen {
-		// Ensure quota record exists and check limit (creates row if missing so
-		// the later Increment call in the generator never fails on a missing row).
+		// Read (creating if missing) the quota row and check the limit. The
+		// generator's later Increment upserts on its own.
 		quota, err := recapquota.GetOrCreate(ctx, p.db, session.UserID)
 		if err != nil {
 			return err

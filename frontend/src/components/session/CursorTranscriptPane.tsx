@@ -274,9 +274,9 @@ export default function CursorTranscriptPane({
   );
 
   // Map each item id to its index in the UNFILTERED stream — the axis both the
-  // segment layout and the position indicator speak. Cursor has no separator
-  // rows, so ids are the only stable handle between the filtered and unfiltered
-  // arrays. Mirrors OpenCodeTranscriptPane.
+  // segment layout and the position indicator speak. Ids are the stable handle
+  // between the filtered and unfiltered arrays (separator rows exist only in
+  // the virtual list, never in either array). Mirrors OpenCodeTranscriptPane.
   const idToUnfilteredIndex = useMemo(() => {
     const map = new Map<string, number>();
     items.forEach((item, idx) => map.set(item.id, idx));

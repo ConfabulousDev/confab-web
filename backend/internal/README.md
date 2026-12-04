@@ -56,13 +56,14 @@ have no internal dependencies.
   auth         ─→ db, db/dbauth, db/user, models,
                   clientip, httputil, logger, validation
 
-  analytics    ─→ codex, storage, anthropic, openai, db, db/dbadminsettings, recapquota
+  analytics    ─→ codex, storage, anthropic, openai, db, db/dbadminsettings, recapquota,
+                  logger, models, pricingsource, validation
 
   ratelimit    ─→ clientip, logger
 
   validation   ─→ models  (canonical provider list for ValidateProvider)
 
-  storage      ─→ validation  (ValidateProvider for object-key provider segments)
+  storage      ─→ validation, logger  (ValidateProvider for object-key provider segments)
 
   db, pricingsource, updatecheck ─→ logger
 
@@ -84,7 +85,7 @@ have no internal dependencies.
           (dbadmincardinvalidations, for target validation)
 
   Leaf packages (zero internal deps):
-    clientip, logger, models, anthropic, openai,
+    clientip, httputil, logger, models, anthropic, openai,
     recapquota, codex
 
   Test-only:
@@ -157,8 +158,8 @@ Client (browser / CLI)
 | `GET /api/v1/sessions/{id}` | `api` → `auth` (optional) → `db/access` (access check) → `db/session` (detail) |
 | `POST /api/v1/sync/chunk` | `api` → `auth` (API key) → `db/session` (upsert) → `storage` (S3 upload) |
 | `GET /api/v1/sessions/{id}/analytics` | `api` → `auth` → `db/access` → `analytics` (compute/cache) → `storage` (JSONL download) |
-| `POST /auth/github/callback` | `auth` (OAuth) → `db/dbauth` (upsert OAuth account) → `db/user` (find/create user) |
-| `GET /admin/users` | `api` → `auth` (session) → `admin` (middleware + handlers) → `db/user` |
+| `GET /auth/github/callback` | `auth` (OAuth) → `db/dbauth` (upsert OAuth account) → `db/user` (find/create user) |
+| `GET /api/v1/admin/users` | `api` → `auth` (session) → `admin` (middleware + handlers) → `db/user` |
 
 ## Layering Rules
 

@@ -164,7 +164,7 @@ func sessionChunksPrefix(userID int64, provider string, externalID string) strin
 
 // chunkPrefix returns the per-(user, provider, session, file) prefix used for
 // chunk objects in S3. The provider segment makes the path canonical for the
-// agent that produced the session ("claude-code" or "codex"). The trailing
+// agent that produced the session (one of models.CanonicalProviders). The trailing
 // slash makes the result usable directly as a ListObjects prefix.
 //
 // Format: {userID}/{provider}/{externalID}/chunks/{fileName}/

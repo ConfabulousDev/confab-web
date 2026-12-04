@@ -11,7 +11,7 @@ Session CRUD, paginated listing with filtering, and incremental sync state manag
 | `owned.go` | `ListOwnedSessions` (e6e0): the lean owner-only listing behind `GET /api/v1/sessions/owned`. Plain `sessions WHERE user_id = $1` scan (uses `idx_sessions_user`), no visibility CTE, no listability gate, no filter options. Reuses `encodeCursor`, `parseCursor` and `paramBuilder`; returns `ErrInvalidCursor` for a cursor it did not issue. |
 | `sync.go` | Incremental sync operations: `FindOrCreateSyncSession`, `UpdateSyncFileState`, `GetSyncFileState`, `UpdateSyncFileChunkCount`, `buildSessionLookupQuery`. Manages the `sync_files` table and session metadata updates during sync. The provider-aware lookup matches both canonical and legacy `session_type` values for `claude-code`. |
 
-Provider value constants and the `Claude Code` → `claude-code` legacy mapping live in the root `db` package (`db.ProviderClaudeCode`, `db.NormalizeProvider`) so every Scan site — including the canonical-access reader in `db/access` — can call the same helper.
+Provider value constants and the `Claude Code` → `claude-code` legacy mapping live in the `models` package (`models.ProviderClaudeCode`, `models.NormalizeProvider`) so every Scan site — including the canonical-access reader in `db/access` — can call the same helper.
 
 ## Key API
 

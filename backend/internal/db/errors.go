@@ -5,12 +5,15 @@ import "errors"
 // Sentinel errors for type-safe error checking
 // Use errors.Is() instead of string comparison
 var (
-	// Session errors
+	// Session errors. ErrForbidden is returned by the db/session ownership
+	// checks when the session exists but belongs to another user.
 	ErrSessionNotFound = errors.New("session not found")
-	ErrUnauthorized    = errors.New("unauthorized")
+	ErrForbidden       = errors.New("forbidden")
 
-	// Share errors
-	ErrForbidden = errors.New("forbidden")
+	// Share errors. ErrUnauthorized is returned by db/access RevokeShare when
+	// the share is missing or the caller doesn't own its session (deliberately
+	// not distinguished).
+	ErrUnauthorized = errors.New("unauthorized")
 
 	// File errors
 	ErrFileNotFound = errors.New("file not found")
