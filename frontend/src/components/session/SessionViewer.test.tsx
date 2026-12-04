@@ -98,7 +98,7 @@ vi.mock('./GitHubLinksCard', () => ({
   default: () => null,
 }));
 
-// SessionHeader pulls in keyboard-shortcut context; render-only stub.
+// Render-only SessionHeader stub.
 // Capture props in `headerProps` so tests can assert what model SessionViewer
 // plumbed through.
 const headerProps: { current: Record<string, unknown> | undefined } = { current: undefined };

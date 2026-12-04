@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SessionDetail, AssistantMessage, UserMessage, TranscriptLine } from '@/types';
 import type { SessionAnalytics, GitHubLink } from '@/services/api';
 import type { RawCodexLine } from '@/schemas/codexTranscript';
-import { KeyboardShortcutProvider } from '@/contexts/KeyboardShortcutContext';
 import { makeSessionDetailFixture } from '@/test-fixtures/session';
 import {
   agentToolUse,
@@ -283,14 +282,12 @@ const meta = {
   },
   decorators: [
     // SessionViewer calls useTranscriptFilters → useURLFilters → useSearchParams,
-    // so Storybook needs a router context in addition to the keyboard provider.
+    // so Storybook needs a router context.
     (Story) => (
       <MemoryRouter>
-        <KeyboardShortcutProvider>
-          <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
-            <Story />
-          </div>
-        </KeyboardShortcutProvider>
+        <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+          <Story />
+        </div>
       </MemoryRouter>
     ),
   ],

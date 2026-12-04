@@ -15,7 +15,7 @@ with Storybook.
 | `components/transcript/` | Claude transcript rendering: content blocks, code blocks, the shared turn-based navigation rail (`TimelineBar`, consumed by Codex + OpenCode), cost bar, and `attachments/` renderers for `attachment.*` side-channel rows + `away_summary` | Changing how Claude transcript messages are displayed; changing the shared timeline bar |
 | `components/transcript/codex/` | Codex transcript rendering: virtualized timeline + per-item renderers (user, assistant, tool call, turn separator, reasoning placeholder, compaction divider, unknown fallback) with `isSelected` / `isNewSpeaker` hover/selection state; consumes the shared `TimelineBar` via `useCodexSegmentLayout` | Changing how Codex transcript items are displayed |
 | `config/` | App configuration constants (polling intervals) | Changing polling behavior, adding feature flags |
-| `contexts/` | React contexts: ThemeContext, AppConfigContext, KeyboardShortcutContext | Adding app-wide state, changing context providers |
+| `contexts/` | React contexts: ThemeContext, AppConfigContext | Adding app-wide state, changing context providers |
 | `hooks/` | Custom React hooks: data fetching, polling, auth, UI state | Adding data-fetching logic, changing state management |
 | `legal/` | The SaaS legal documents as Markdown (`terms`, `privacy`, `cookies`, `disclaimer`, `acceptable-use`), the `docs.ts` registry (slug, title, description, `lastUpdated`) and `content.ts` (Markdown map, lazy-loaded). See `legal/README.md` | Editing a policy; adding a cookie or storage key (update `cookies.md`); adding a policy |
 | `pages/` | Route-level page components (SessionsPage, TrendsPage, LoginPage, etc.) | Adding new pages/routes, changing page layout |
