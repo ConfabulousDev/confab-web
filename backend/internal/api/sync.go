@@ -942,20 +942,7 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Download chunks and parse their line ranges.
-	// Scale the timeout for large sessions: 10 parallel downloads at ~100ms each
-	// means ~100ms amortized per chunk. Use 500ms/chunk for headroom, capped at 5 min.
-	downloadTimeout := min(StorageTimeout+time.Duration(len(chunkKeys))*500*time.Millisecond, 5*time.Minute)
-	// Extend the HTTP write deadline so the server doesn't kill the connection
-	// before the download+merge+write completes for large sessions.
-	rc := http.NewResponseController(w)
-	if err := rc.SetWriteDeadline(time.Now().Add(downloadTimeout)); err != nil {
-		log.Warn("Failed to extend write deadline", "error", err)
-	}
-	downloadCtx, downloadCancel := context.WithTimeout(r.Context(), downloadTimeout)
-	defer downloadCancel()
-
-	chunks, err := s.storage.DownloadChunks(downloadCtx, chunkKeys)
+	chunks, err := s.downloadChunksScaled(w, r, chunkKeys)
 	if err != nil {
 		respondStorageError(w, err, "Failed to download file chunk")
 		return
@@ -991,6 +978,27 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 	if _, err := storage.WriteMergedLines(newFlushWriter(w), chunks, lineOffset); err != nil {
 		log.Warn("Failed to write sync file response", "error", err, "session_id", sessionID, "file_name", fileName)
 	}
+}
+
+// scaledDownloadTimeout is the storage budget for downloading nChunks chunks:
+// 10 parallel downloads at ~100ms each amortize to ~100ms per chunk, so allow
+// 500ms per chunk for headroom on top of StorageTimeout, capped at 5 minutes (#103).
+func scaledDownloadTimeout(nChunks int) time.Duration {
+	return min(StorageTimeout+time.Duration(nChunks)*500*time.Millisecond, 5*time.Minute)
+}
+
+// downloadChunksScaled downloads keys under scaledDownloadTimeout(len(keys)) and
+// extends the response write deadline to match, so HTTP_WRITE_TIMEOUT doesn't
+// cut a large session's download+merge+write short. Shared by sync/file and the
+// external files/download endpoint.
+func (s *Server) downloadChunksScaled(w http.ResponseWriter, r *http.Request, keys []string) ([]storage.ChunkInfo, error) {
+	timeout := scaledDownloadTimeout(len(keys))
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+		logger.Ctx(r.Context()).Warn("Failed to extend write deadline", "error", err)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	return s.storage.DownloadChunks(ctx, keys)
 }
 
 // clampFutureTimestamp returns ts unless it is more than 48h in the future, in
