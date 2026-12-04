@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getDefaultDateRange, getDatePresets, parseDateRangeFromURL } from './dateRange';
+import { getDefaultDateRange, getDatePresets, getDateRangeLabel } from './dateRange';
 
 // Pin "today" so tests are deterministic
 // Wednesday, 2025-07-16
@@ -105,35 +105,16 @@ describe('getDatePresets', () => {
   });
 });
 
-describe('parseDateRangeFromURL', () => {
+describe('getDateRangeLabel', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('returns null when params are missing', () => {
-    expect(parseDateRangeFromURL(new URLSearchParams())).toBeNull();
-    expect(parseDateRangeFromURL(new URLSearchParams('start=2025-01-01'))).toBeNull();
-    expect(parseDateRangeFromURL(new URLSearchParams('end=2025-01-07'))).toBeNull();
-  });
-
-  it('returns null for invalid date formats', () => {
-    expect(parseDateRangeFromURL(new URLSearchParams('start=2025-1-1&end=2025-1-7'))).toBeNull();
-    expect(parseDateRangeFromURL(new URLSearchParams('start=bad&end=2025-01-07'))).toBeNull();
-  });
-
-  it('parses valid date params and infers label', () => {
+  it('infers the preset label for a matching range', () => {
     vi.useFakeTimers({ now: FAKE_NOW });
-    const params = new URLSearchParams('start=2025-07-10&end=2025-07-16');
-    const range = parseDateRangeFromURL(params);
-    expect(range).toEqual({
-      startDate: '2025-07-10',
-      endDate: '2025-07-16',
-      label: 'Last 7 Days',
-    });
+    expect(getDateRangeLabel('2025-07-10', '2025-07-16')).toBe('Last 7 Days');
   });
 
-  it('falls back to date range string when no preset matches', () => {
+  it('falls back to the date range string when no preset matches', () => {
     vi.useFakeTimers({ now: FAKE_NOW });
-    const params = new URLSearchParams('start=2025-05-01&end=2025-05-15');
-    const range = parseDateRangeFromURL(params);
-    expect(range?.label).toBe('2025-05-01 - 2025-05-15');
+    expect(getDateRangeLabel('2025-05-01', '2025-05-15')).toBe('2025-05-01 - 2025-05-15');
   });
 });
