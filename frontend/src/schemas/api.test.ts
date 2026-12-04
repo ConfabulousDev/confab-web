@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SessionDetailSchema } from './api';
+import { SessionDetailSchema, SessionListResponseSchema } from './api';
 
 const baseDetail = {
   id: '123e4567-e89b-12d3-a456-426614174000',
@@ -23,5 +23,38 @@ describe('SessionDetailSchema access_type', () => {
 
   it('rejects an unknown access_type', () => {
     expect(SessionDetailSchema.safeParse({ ...baseDetail, access_type: 'superuser' }).success).toBe(false);
+  });
+});
+
+// wadh: GET /sessions uses its own access_type vocabulary (owner |
+// private_share | system_share). public_share was never emitted.
+describe('SessionListResponseSchema access_type', () => {
+  const listWith = (accessType: string) => ({
+    sessions: [
+      {
+        id: '123e4567-e89b-12d3-a456-426614174000',
+        external_id: 'ext-1',
+        first_seen: '2026-01-01T00:00:00Z',
+        file_count: 1,
+        provider: 'claude-code',
+        total_lines: 10,
+        is_owner: accessType === 'owner',
+        access_type: accessType,
+        owner_email: 'owner@example.com',
+      },
+    ],
+    has_more: false,
+    next_cursor: '',
+    page_size: 50,
+    filter_options: { repos: [], branches: [], owners: [], providers: [] },
+  });
+
+  it.each(['owner', 'private_share', 'system_share'])('accepts %s', (accessType) => {
+    const parsed = SessionListResponseSchema.parse(listWith(accessType));
+    expect(parsed.sessions[0]?.access_type).toBe(accessType);
+  });
+
+  it.each(['public_share', 'recipient'])('rejects %s', (accessType) => {
+    expect(SessionListResponseSchema.safeParse(listWith(accessType)).success).toBe(false);
   });
 });

@@ -1,12 +1,10 @@
 package admin_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
 func TestIsSuperAdmin(t *testing.T) {
@@ -74,10 +72,7 @@ func TestIsSuperAdmin(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Set environment variable
-			oldValue := os.Getenv("SUPER_ADMIN_EMAILS")
-			os.Setenv("SUPER_ADMIN_EMAILS", tt.envValue)
-			defer os.Setenv("SUPER_ADMIN_EMAILS", oldValue)
+			t.Setenv("SUPER_ADMIN_EMAILS", tt.envValue)
 
 			got := admin.IsSuperAdminForTest(tt.email)
 			if got != tt.wantResult {
@@ -90,7 +85,7 @@ func TestIsSuperAdmin(t *testing.T) {
 // TestIsEffectiveAdmin pins the admin union (env SUPER_ADMIN_EMAILS ∪
 // users.is_admin) shared by Middleware, /me and session access (xtrf).
 func TestIsEffectiveAdmin(t *testing.T) {
-	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "env@example.com")
+	t.Setenv("SUPER_ADMIN_EMAILS", "env@example.com")
 
 	tests := []struct {
 		name string

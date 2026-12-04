@@ -124,7 +124,7 @@ func (s *Store) ListUserSessionsPaginated(ctx context.Context, userID int64, par
 		}
 	}
 
-	filterOptions, err := s.queryFilterOptions(ctx, userID, s.showAllSessions(params))
+	filterOptions, err := s.queryFilterOptions(ctx, userID, s.showAllSessions(params), params.AllSessions)
 	if err != nil {
 		return nil, err
 	}
@@ -151,9 +151,12 @@ func (s *Store) ListUserSessionsPaginated(ctx context.Context, userID int64, par
 // UNION-ALL duplicates emitted by the helper (e.g. a recipient who also has a
 // system share to the same session). The listable set is materialized once so
 // the per-session listability probe runs once rather than per dropdown.
-func (s *Store) queryFilterOptions(ctx context.Context, userID int64, allSessions bool) (db.SessionFilterOptions, error) {
+// includeInactiveOwners mirrors the list (true only for admin scope=all), so
+// a deactivated owner's email, repos and branches are offered exactly when
+// their sessions are listed (wadh).
+func (s *Store) queryFilterOptions(ctx context.Context, userID int64, allSessions, includeInactiveOwners bool) (db.SessionFilterOptions, error) {
 	query := `
-		WITH ` + db.VisibleSessionsCTE(allSessions) + `,
+		WITH ` + db.VisibleSessionsCTE(allSessions, includeInactiveOwners) + `,
 		visible AS (
 			SELECT DISTINCT vs.id, vs.user_id, vs.owner_email FROM visible_sessions vs
 		),
@@ -394,12 +397,12 @@ func (s *Store) buildFilteredSessionsQuery(userID int64, params db.SessionListPa
 	commonFilters, ownerFilter, searchJoin := buildPushdownFilters(pb, params)
 	limitP := pb.add(params.PageSize + 1)
 
-	visibleCTEs := db.VisibleSessionsCTE(false) + `,` + dedupedVisibleCTE
+	visibleCTEs := db.VisibleSessionsCTE(false, params.AllSessions) + `,` + dedupedVisibleCTE
 	from := `
 			FROM deduped_visible d
 			JOIN sessions s ON d.id = s.id`
 	if s.showAllSessions(params) {
-		visibleCTEs = db.VisibleSessionsCTE(true)
+		visibleCTEs = db.VisibleSessionsCTE(true, params.AllSessions)
 		from = visibleSessionsLateral
 	}
 

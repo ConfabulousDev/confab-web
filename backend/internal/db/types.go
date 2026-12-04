@@ -37,7 +37,7 @@ type SessionListItem struct {
 	GitHubPRs        []string `json:"github_prs,omitempty"`         // Linked GitHub PR URLs (e.g., ["https://github.com/org/repo/pull/123"])
 	GitHubCommits    []string `json:"github_commits,omitempty"`     // Linked GitHub commit SHAs (latest first)
 	IsOwner          bool     `json:"is_owner"`                     // true if user owns this session
-	AccessType       string   `json:"access_type"`                  // "owner" | "private_share" | "public_share" | "system_share"
+	AccessType       string   `json:"access_type"`                  // "owner" | "private_share" | "system_share" (list vocabulary; see db.VisibleSessionsCTE)
 	SharedByEmail    *string  `json:"shared_by_email,omitempty"`    // email of user who shared (if not owner)
 	OwnerEmail       string   `json:"owner_email"`                  // email of session owner (always populated)
 	EstimatedCostUSD *string  `json:"estimated_cost_usd,omitempty"` // Estimated API cost from analytics
