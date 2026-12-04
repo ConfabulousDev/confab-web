@@ -2692,7 +2692,7 @@ func TestExtractSearchContent_SanitizesNULAndInvalidUTF8(t *testing.T) {
 		t.Fatalf("failed to update session metadata: %v", err)
 	}
 
-	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "a\x00b\xffc")
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), analytics.NewStore(env.DB.Conn()), sessionID, "a\x00b\xffc")
 	if err != nil {
 		t.Fatalf("ExtractSearchContent failed: %v", err)
 	}
@@ -2723,25 +2723,16 @@ func TestExtractSearchContent_MetadataAndRecap(t *testing.T) {
 		t.Fatalf("failed to update session metadata: %v", err)
 	}
 
-	// Insert a smart recap card with recap text and suggestions
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_smart_recap (
-			session_id, version, computed_at, up_to_line,
-			recap, went_well, went_bad, human_suggestions, environment_suggestions, default_context_suggestions,
-			model_used, input_tokens, output_tokens, generation_time_ms
-		) VALUES ($1, 1, NOW(), 100,
-			'Session focused on debugging a login redirect issue',
-			'["Found the root cause quickly"]',
-			'["Initial approach was wrong"]',
-			'["Consider adding test coverage"]',
-			'[]', '[]', 'test-model', 0, 0, 0)
-	`, sessionID)
-	if err != nil {
-		t.Fatalf("failed to insert smart recap: %v", err)
-	}
+	// Insert a smart recap card whose list items are JSONB objects, the shape
+	// UpsertSmartRecapCard writes (message_id omitted for Codex items).
+	insertSmartRecapRow(t, env, sessionID,
+		"Session focused on debugging a login redirect issue",
+		`[{"text": "Found the root cause quickly, with {braces}", "message_id": "12"}]`,
+		`[{"text": "Initial approach was wrong"}]`,
+		`[{"text": "Consider adding test coverage", "message_id": "7"}]`)
 
 	// Call ExtractSearchContent with no user-message text (no transcript)
-	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "")
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), analytics.NewStore(env.DB.Conn()), sessionID, "")
 	if err != nil {
 		t.Fatalf("ExtractSearchContent failed: %v", err)
 	}
@@ -2760,11 +2751,12 @@ func TestExtractSearchContent_MetadataAndRecap(t *testing.T) {
 	if content.RecapText == "" {
 		t.Error("expected RecapText to be non-empty")
 	}
-	for _, expected := range []string{"debugging a login redirect issue", "Found the root cause quickly", "Initial approach was wrong", "Consider adding test coverage"} {
+	for _, expected := range []string{"debugging a login redirect issue", "Found the root cause quickly, with {braces}", "Initial approach was wrong", "Consider adding test coverage"} {
 		if !strContains(content.RecapText, expected) {
 			t.Errorf("RecapText missing %q, got %q", expected, content.RecapText)
 		}
 	}
+	assertRecapTextHasNoJSONFragments(t, content.RecapText)
 
 	// Verify user messages text is empty (no transcript)
 	if content.UserMessagesText != "" {
@@ -2775,12 +2767,110 @@ func TestExtractSearchContent_MetadataAndRecap(t *testing.T) {
 	if content.MetadataHash == "" {
 		t.Error("expected MetadataHash to be non-empty")
 	}
-	content2, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "")
+	content2, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), analytics.NewStore(env.DB.Conn()), sessionID, "")
 	if err != nil {
 		t.Fatalf("second ExtractSearchContent failed: %v", err)
 	}
 	if content.MetadataHash != content2.MetadataHash {
 		t.Errorf("MetadataHash not deterministic: %q != %q", content.MetadataHash, content2.MetadataHash)
+	}
+}
+
+// insertSmartRecapRow seeds session_card_smart_recap with raw JSONB for the
+// went_well / went_bad / human_suggestions lists (the other two lists empty).
+func insertSmartRecapRow(t *testing.T, env *testutil.TestEnvironment, sessionID, recap, wentWell, wentBad, humanSuggestions string) {
+	t.Helper()
+	_, err := env.DB.Exec(env.Ctx, `
+		INSERT INTO session_card_smart_recap (
+			session_id, version, computed_at, up_to_line,
+			recap, went_well, went_bad, human_suggestions, environment_suggestions, default_context_suggestions,
+			model_used, input_tokens, output_tokens, generation_time_ms
+		) VALUES ($1, 1, NOW(), 100, $2, $3::jsonb, $4::jsonb, $5::jsonb, '[]', '[]', 'test-model', 0, 0, 0)
+	`, sessionID, recap, wentWell, wentBad, humanSuggestions)
+	if err != nil {
+		t.Fatalf("failed to insert smart recap: %v", err)
+	}
+}
+
+// assertRecapTextHasNoJSONFragments fails if Weight B text carries JSON syntax
+// or object keys from the stored recap items instead of just their text.
+func assertRecapTextHasNoJSONFragments(t *testing.T, recapText string) {
+	t.Helper()
+	for _, fragment := range []string{`{"`, `"text"`, "message_id", `"}`} {
+		if strContains(recapText, fragment) {
+			t.Errorf("RecapText must hold only item text, but contains JSON fragment %q: %q", fragment, recapText)
+		}
+	}
+}
+
+func TestExtractSearchContent_LegacyStringRecapItems(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "legacyrecap@test.com", "LegacyRecap User")
+	sessionID := testutil.CreateTestSession(t, env, user.ID, "legacyrecap-external-id")
+
+	// Legacy rows (pre-AnnotatedItem) store plain JSON string arrays.
+	insertSmartRecapRow(t, env, sessionID,
+		"Legacy recap summary",
+		`["Shipped the fix, \"carefully\""]`,
+		`["Flaky CI"]`,
+		`[]`)
+
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), analytics.NewStore(env.DB.Conn()), sessionID, "")
+	if err != nil {
+		t.Fatalf("ExtractSearchContent failed: %v", err)
+	}
+	want := "Legacy recap summary\nShipped the fix, \"carefully\"\nFlaky CI"
+	if content.RecapText != want {
+		t.Errorf("RecapText = %q, want %q", content.RecapText, want)
+	}
+}
+
+// TestSearchIndex_RecapObjectKeysNotSearchable: indexing a recap whose items
+// are JSON objects must not make the object keys ("text", "message_id")
+// searchable — prefix queries like "tex" or "mess" previously matched every
+// recapped session.
+func TestSearchIndex_RecapObjectKeysNotSearchable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "recapkeys@test.com", "RecapKeys User")
+	sessionID := testutil.CreateTestSession(t, env, user.ID, "recapkeys-external-id")
+	insertSmartRecapRow(t, env, sessionID,
+		"Refactored the parser",
+		`[{"text": "Clean diff", "message_id": "42"}]`,
+		`[]`, `[]`)
+
+	ctx := context.Background()
+	store := analytics.NewStore(env.DB.Conn())
+	content, err := analytics.ExtractSearchContent(ctx, env.DB.Conn(), store, sessionID, "")
+	if err != nil {
+		t.Fatalf("ExtractSearchContent failed: %v", err)
+	}
+	record := &analytics.SearchIndexRecord{SessionID: sessionID, Version: analytics.SearchIndexVersion, IndexedUpToLine: 1}
+	if err := store.UpsertSearchIndex(ctx, record, content); err != nil {
+		t.Fatalf("UpsertSearchIndex failed: %v", err)
+	}
+
+	for query, wantMatch := range map[string]bool{"diff": true, "text": false, "messag:*": false, "42": false} {
+		var matches bool
+		if err := env.DB.QueryRow(env.Ctx,
+			`SELECT search_vector @@ to_tsquery('english', $2) FROM session_search_index WHERE session_id = $1`,
+			sessionID, query).Scan(&matches); err != nil {
+			t.Fatalf("query search vector for %q: %v", query, err)
+		}
+		if matches != wantMatch {
+			t.Errorf("search_vector @@ %q = %v, want %v", query, matches, wantMatch)
+		}
 	}
 }
 
@@ -2802,7 +2892,7 @@ func TestExtractSearchContent_NoRecap(t *testing.T) {
 		t.Fatalf("failed to update session: %v", err)
 	}
 
-	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), sessionID, "")
+	content, err := analytics.ExtractSearchContent(context.Background(), env.DB.Conn(), analytics.NewStore(env.DB.Conn()), sessionID, "")
 	if err != nil {
 		t.Fatalf("ExtractSearchContent failed: %v", err)
 	}

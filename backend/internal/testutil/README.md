@@ -123,7 +123,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
    - `CreateTestWebSession()` / `CreateTestWebSessionWithToken()` - Insert a web session (stored hashed, like production), optionally generating the token
    - `CreateTestDeviceCode()` / `AuthorizeTestDeviceCode()` - Device-code flow rows (device code stored hashed)
    - `CreateTestGitHubLink()` - Insert a PR or commit link
-   - `CreateTestSearchIndex()` - Upsert a `session_search_index` row with a weight-A tsvector
+   - `CreateTestSearchIndex()` - Upsert a `session_search_index` row with a weight-A tsvector at the current `analytics.SearchIndexVersion`
    - `SeedTokensV2Card()` - Upsert a `session_card_tokens_v2` row (per-model tree) at the current version, for exercising per-model cost aggregation without the analyzer
    - `MakeSessionListable()` - Backfill a summary + synced lines onto an already-created session so it passes the `db.ListableSessionPredicate` gate (0407); use for bare `CreateTestSessionWithProvider` sessions that must surface in filter dropdowns
    - `UploadTestChunk()` / `UploadTestTranscript()` / `MinimalTranscript()` - Put transcript chunks in MinIO
