@@ -34,7 +34,7 @@ Or for a self-hosted instance:
 confab setup --backend-url https://confab.your-company.com
 ```
 
-The setup flow opens a browser tab to authorize the CLI against your account, then stores an API token in `~/.confab/` and wires up real-time sync plus the `/retro` skill for every supported provider CLI (`claude`, `codex`, `opencode`) detected on your `PATH`.
+The setup flow opens a browser tab to authorize the CLI against your account, then stores an API token in `~/.confab/` and wires up real-time sync plus the `/retro` skill for every supported provider detected on this machine (see [Setup](/cli/overview/#setup)).
 
 ## 4. Start a session
 

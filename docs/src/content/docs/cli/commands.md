@@ -19,12 +19,12 @@ The `confab` CLI is built on [Cobra](https://github.com/spf13/cobra). Run `confa
 
 ## Hooks
 
-Hooks are the bridge between your provider CLI (Claude Code, Codex) and the sync daemon. `confab setup` installs them automatically; these commands are for manual repair. OpenCode uses an installed plugin rather than hooks — see [How sync works](/cli/overview/#how-sync-works).
+Hooks are the bridge between your provider and the sync daemon. `confab setup` installs them automatically; these commands are for manual repair. OpenCode has no hooks, so these commands install and remove its plugin instead — see [How sync works](/cli/overview/#how-sync-works).
 
 | Command | What it does |
 |---------|--------------|
-| `confab hooks add --provider <name>` | Install Confabulous Code hooks into the provider CLI's config. |
-| `confab hooks remove --provider <name>` | Remove Confabulous Code hooks from the provider CLI's config. |
+| `confab hooks add [--provider <name>]` | Install Confabulous Code hooks into each detected provider's config, or only the named provider's. |
+| `confab hooks remove [--provider <name>]` | Remove Confabulous Code hooks from every provider's config, or only the named provider's. |
 
 The individual `confab hook session-start` / `session-end` / `pre-tool-use` / `post-tool-use` / `user-prompt-submit` subcommands are invoked **by the provider CLI**, not by you directly. They read JSON from stdin and write JSON to stdout — running them by hand isn't useful.
 
@@ -32,8 +32,9 @@ The individual `confab hook session-start` / `session-end` / `pre-tool-use` / `p
 
 | Command | What it does |
 |---------|--------------|
-| `confab skills add` | Install the bundled skills for detected providers (also done automatically by `confab setup`). |
-| `confab skills remove` | Remove the bundled skills. |
+| `confab skills add [--provider <name>]` | Install the bundled skills for detected providers, or only the named provider (also done automatically by `confab setup`). |
+| `confab skills remove [--provider <name>]` | Remove the bundled skills from every provider, or only the named provider. |
+| `confab skills show <skill> --provider <name>` | Print a bundled skill's full instructions. The installed skill runs this for you. |
 
 See [Skills](/cli/skills/) for what the skills actually do.
 
@@ -51,13 +52,11 @@ The sync daemon is the long-running process that streams transcript chunks to th
 
 | Command | What it does |
 |---------|--------------|
-| `confab list` | List local sessions discovered on disk (Claude Code and Codex). Supports duration and provider filters. |
-| `confab save <session-id> [--provider X]` | Manually upload a specific session by its provider-internal ID. Useful for backfilling sessions that ran before hooks were installed. For Codex, `save` performs the same tree walk-up as the hook, so passing any subagent UUID syncs the whole tree. |
+| `confab list` | List sessions on this machine for every detected provider, joined with those uploaded to your backend. Filter with `--provider` and `--since` (e.g. `2w`, `12h`); `--local` skips the backend. |
+| `confab save --provider <name> <session-id>...` | Manually upload sessions by their provider-internal ID, or the LOCAL ID prefix `confab list` shows. Useful for backfilling sessions that ran before hooks were installed. For Codex, `save` performs the same tree walk-up as the hook, so passing any subagent UUID syncs the whole tree. |
 | `confab session get-summary <id>` | Fetch a condensed transcript for an uploaded session from the backend. |
 | `confab session download <id>` | Download the raw JSONL transcript files for an uploaded session. |
 | `confab session list-files <id>` | List transcript-file metadata for an uploaded session. |
-
-OpenCode is **live-sync only** — it's captured automatically while you work, so `confab list` and `confab save` cover Claude Code and Codex only.
 
 ## Retro
 
@@ -77,5 +76,5 @@ OpenCode is **live-sync only** — it's captured automatically while you work, s
 
 - `--backend-url` — passed to commands that hit the backend (`setup`, `login`, `save`, `retro`, `session ...`). When omitted, the CLI uses the URL stored in `~/.confab/config.json` from the last `setup` / `login`.
 - `--api-key` — bypass the device-login flow for `setup` / `login`.
-- `--provider <claude-code|codex|opencode>` — disambiguate which provider a command targets. Defaults vary per command, and `confab list` and `save` cover Claude Code and Codex only — OpenCode is live-sync only. These commands route through the provider interface so adding a new provider doesn't require changes here.
+- `--provider <claude-code|codex|opencode|cursor>` — disambiguate which provider a command targets. Defaults vary per command: `setup`, `list`, `hooks add`, and `skills add` default to every detected provider; `hooks remove` and `skills remove` to every provider; `save` and `skills show` require it.
 - `--config-dir <dir>` — on `setup`, install into a non-default provider config dir and bind it to the given backend rather than the global default. Requires `--provider`. See [Multiple backends](/providers/claude-code/#multiple-backends).
