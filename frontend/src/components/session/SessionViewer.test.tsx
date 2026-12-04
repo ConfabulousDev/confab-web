@@ -54,8 +54,12 @@ vi.mock('./ClaudeTranscriptPane', () => ({
     return <div data-testid="claude-transcript-pane" />;
   },
 }));
+const codexPaneProps: { current: Record<string, unknown> | undefined } = { current: undefined };
 vi.mock('./CodexTranscriptPane', () => ({
-  default: () => <div data-testid="codex-transcript-pane" />,
+  default: (props: Record<string, unknown>) => {
+    codexPaneProps.current = props;
+    return <div data-testid="codex-transcript-pane" />;
+  },
 }));
 vi.mock('./GitHubLinksCard', () => ({
   default: () => null,
@@ -653,5 +657,60 @@ describe('SessionViewer / subagent thread tabs', () => {
     );
     await waitFor(() => expect(fetchParsedCodexTranscript).toHaveBeenCalled());
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  });
+});
+
+// wqxw: a Codex deep link (`?msg=<ISO timestamp>`) to a row hidden by the
+// default filters (reasoning) resets the filters so the row reaches the pane.
+describe('SessionViewer / Codex deep-link filter reset', () => {
+  function rawLine(jsonl: string): RawCodexLine {
+    const line = parseCodexJSONL(jsonl).rawLines[0];
+    if (!line) throw new Error(`rawLine helper: failed to parse ${jsonl}`);
+    return line;
+  }
+
+  const REASONING_TS = '2026-05-13T01:00:01.000Z';
+  const rawLines = [
+    rawLine(
+      '{"timestamp":"2026-05-13T01:00:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}',
+    ),
+    rawLine(
+      `{"timestamp":"${REASONING_TS}","type":"response_item","payload":{"type":"reasoning","summary":[],"content":null,"encrypted_content":"gAAAAAB-blob"}}`,
+    ),
+  ];
+
+  function paneItemKinds(key: 'items' | 'filteredItems'): unknown[] {
+    const list = codexPaneProps.current?.[key];
+    return Array.isArray(list) ? list.map((it: { kind?: unknown }) => it.kind) : [];
+  }
+
+  function renderCodexTranscript(targetId?: string) {
+    render(
+      <MemoryRouter initialEntries={['/sessions/codex-session-uuid?tab=transcript']}>
+        <SessionViewer
+          session={makeSession()}
+          activeTab="transcript"
+          onTabChange={() => {}}
+          initialCodexRawLines={rawLines}
+          initialAnalytics={codexAnalytics}
+          targetId={targetId}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    codexPaneProps.current = undefined;
+  });
+
+  it('hides the reasoning row by default (no deep link)', () => {
+    renderCodexTranscript();
+    expect(paneItemKinds('items')).toContain('reasoning_hidden');
+    expect(paneItemKinds('filteredItems')).not.toContain('reasoning_hidden');
+  });
+
+  it('reveals the reasoning row when the deep link carries its timestamp', async () => {
+    renderCodexTranscript(REASONING_TS);
+    await waitFor(() => expect(paneItemKinds('filteredItems')).toContain('reasoning_hidden'));
   });
 });

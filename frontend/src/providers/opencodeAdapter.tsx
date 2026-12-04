@@ -113,14 +113,15 @@ export const opencodeAdapter: OpenCodeAdapter = {
   },
 
   useDeepLinkFilterReset(items, targetId, filters) {
+    const { state, setState } = filters;
     useEffect(() => {
       if (!targetId || items.length === 0) return;
       const target = items.find((it) => it.id === targetId);
       if (!target) return;
-      if (opencodeItemMatchesFilter(target, filters.state)) return;
+      if (opencodeItemMatchesFilter(target, state)) return;
       // Target is filtered out — reveal everything so the deep link lands.
-      filters.setState({ ...DEFAULT_OPENCODE_FILTER_STATE }, { replace: true });
-    }, [targetId, items, filters]);
+      setState({ ...DEFAULT_OPENCODE_FILTER_STATE }, { replace: true });
+    }, [targetId, items, state, setState]);
   },
 
   FilterDropdown({ counts, filters }) {

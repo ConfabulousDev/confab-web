@@ -143,11 +143,9 @@ function writeFieldToURL(
     }
     case 'string[]': {
       const arr = value as string[];
-      if (arr.length > 0) {
-        params.set(config.paramName, arr.join(','));
-      } else {
-        params.delete(config.paramName);
-      }
+      // An empty list against a non-empty default must stay in the URL as an
+      // empty param (`?hide=`): an absent param reads back as the default.
+      params.set(config.paramName, arr.join(','));
       break;
     }
     case 'boolean':

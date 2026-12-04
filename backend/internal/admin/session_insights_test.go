@@ -3,7 +3,6 @@ package admin_test
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -22,7 +21,6 @@ func TestSessionInsightsAPI_AuthEnforcement(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 
 	for _, path := range []string{providerSharePath, sessionPointsPath} {
@@ -42,7 +40,7 @@ func TestSessionInsightsAPI_AuthEnforcement(t *testing.T) {
 		t.Run(path+" non-admin gets 403", func(t *testing.T) {
 			env.CleanDB(t)
 			user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-			testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+			t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
 			ts := setupTestServer(t, env)
 			resp, err := adminClient(t, env, ts, user.ID).Get(path)
 			if err != nil {
@@ -60,11 +58,10 @@ func TestSessionInsightsAPI_RejectsBadParams(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
 	ts := setupTestServer(t, env)
 	client := adminClient(t, env, ts, adminUser.ID)
 
@@ -145,13 +142,12 @@ func TestSessionInsightsAPI_WireShape(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	os.Setenv("LOG_FORMAT", "json")
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	other := testutil.CreateTestUser(t, env, "other@example.com", "Other")
-	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
 
 	seen := time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC)
 	// Another user's session: admin endpoints are instance-wide, not visibility-scoped.

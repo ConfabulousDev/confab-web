@@ -557,7 +557,7 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 | `POST` | `/api/v1/keys` | Session | Create an API key from `{"name": "..."}` (default `"API Key"`). The raw `key` appears only in this response. `409` on a duplicate name or the per-user key limit. |
 | `GET` | `/api/v1/keys` | Session | List the caller's API keys (`id`, `user_id`, `name`, `created_at`, `last_used_at`; never the key). |
 | `DELETE` | `/api/v1/keys/{id}` | Session | Delete one of the caller's API keys. `204`; `404` if not found; `500` on a database error. |
-| `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller (owned, recipient-shared, system-shared, or all sessions with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`), plus filter options. Query: `repo`, `branch`, `owner`, `pr`, `provider` (comma-separated), `q`, `cursor`, `scope`. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). A non-admin `scope=all` returns `403`, any other `scope` value `400`. `400` on an invalid `cursor` (one the server did not issue: undecodable, or a non-UUID session id); an empty `cursor` means the first page. With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true` it changes nothing. |
+| `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller (owned, recipient-shared, system-shared, or all sessions with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`), plus filter options. Query: `repo`, `branch`, `owner`, `pr`, `provider` (comma-separated), `q`, `cursor`, `scope`. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). Sessions whose owner has been deactivated are omitted from the list and from `filter_options`, except for the owner's own sessions and for an admin's `scope=all` (an admin without `scope=all` doesn't see them either, even with share-all on). Each row's `access_type` is `owner`, `private_share` or `system_share`; see [`access_type` vocabularies](#access_type-vocabularies). A non-admin `scope=all` returns `403`, any other `scope` value `400`. `400` on an invalid `cursor` (one the server did not issue: undecodable, or a non-UUID session id); an empty `cursor` means the first page. With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`, `scope=all` only adds deactivated owners' sessions. |
 | `PATCH` | `/api/v1/sessions/{id}/title` | Session, owner | Set `custom_title` (max 255 chars), or `null` to revert to the derived title. Returns the updated session detail. |
 | `DELETE` | `/api/v1/sessions/{id}` | Session, owner | Delete a session, its stored transcript chunks, and dependent rows (sync files, shares). |
 | `POST` | `/api/v1/sessions/{id}/share` | Session, owner | Create a share from `is_public`, `recipients` (required unless public), `expires_in_days`, `skip_notifications`. Emails recipients unless skipped. `403` when `ENABLE_SHARE_CREATION` is off; `429` on the daily share or email quota. |
@@ -573,6 +573,20 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 
 Admin routes under `/api/v1/admin/` use the same session + CSRF chain plus an admin check; see [Admin Endpoints](#admin-endpoints-super-admin-only).
 
+#### `access_type` vocabularies
+
+The session list and the session detail report `access_type` in two different vocabularies. Both are part of the wire format and are kept as is.
+
+| How the caller reached the session | `GET /api/v1/sessions` | `GET /api/v1/sessions/{id}` |
+|---|---|---|
+| Owns it | `owner` | `owner` |
+| Named recipient of a share | `private_share` | `recipient` |
+| System share, or any session under `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` | `system_share` | `system` |
+| Public share link | not listed | `public` |
+| Admin with no owner or share access | `system_share` (with `scope=all`) | `admin` |
+
+When several apply, the list picks `owner` > `private_share` > `system_share`. The detail checks the owner first, then share-all (which returns `system` even for a named recipient), then recipient > system > public shares, then admin.
+
 ### Trends (Aggregated Analytics)
 
 #### Get Trends
@@ -580,7 +594,7 @@ Admin routes under `/api/v1/admin/` use the same session + CSRF chain plus an ad
 GET /api/v1/trends?start_ts=<epoch>&end_ts=<epoch>&tz_offset=<minutes>&repos=<repos>&include_no_repo=<bool>&provider=<providers>&owner=<emails>&model=<models>&top_n=<n>
 ```
 
-Returns aggregated analytics across sessions **visible to the authenticated user**. Visibility follows the same model as `GET /api/v1/sessions` — owned ∪ private-share ∪ system-share, or all sessions when `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` is on.
+Returns aggregated analytics across sessions **visible to the authenticated user**. Visibility follows the same model as `GET /api/v1/sessions` — owned ∪ private-share ∪ system-share, or all sessions when `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` is on. As in the list, sessions whose owner has been deactivated are excluded (other than the caller's own) from every card, including `top_sessions`, and from `filter_options`.
 
 **Query Parameters:**
 | Parameter | Type | Required | Default | Description |

@@ -4,7 +4,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -155,21 +154,5 @@ func TestTestClient_WithAPIKeyAndWithSession(t *testing.T) {
 	doRequest(t, func() (*http.Response, error) { return base.Get("/p") })
 	if got.header.Get("Authorization") != "" || got.cookie != nil {
 		t.Errorf("base client was mutated by WithAPIKey/WithSession")
-	}
-}
-
-func TestSetEnvForTest_RestoresPreviousValue(t *testing.T) {
-	const key = "CONFAB_TESTUTIL_SETENV_PROBE"
-	t.Setenv(key, "before")
-
-	t.Run("inner", func(t *testing.T) {
-		SetEnvForTest(t, key, "during")
-		if v := os.Getenv(key); v != "during" {
-			t.Fatalf("inside test: %s = %q, want during", key, v)
-		}
-	})
-
-	if v := os.Getenv(key); v != "before" {
-		t.Errorf("after cleanup: %s = %q, want before", key, v)
 	}
 }

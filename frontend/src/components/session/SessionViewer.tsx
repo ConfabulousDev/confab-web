@@ -39,7 +39,7 @@ interface SessionViewerProps {
   onThreadChange?: (threadId: string | null, targetId?: string) => void;
   /** Deep-link target. Forwarded opaquely to the active provider's adapter,
    *  which interprets it per its own identity scheme (Claude: message UUID;
-   *  Codex: lineId per CF-360). */
+   *  Codex: ISO 8601 timestamp (CF-475); Cursor/OpenCode: render-item id). */
   targetId?: string;
   /** For Storybook: pass messages directly instead of fetching from API */
   initialMessages?: TranscriptLine[];
