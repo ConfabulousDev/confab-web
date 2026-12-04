@@ -3,7 +3,6 @@ import {
   parseClaudeMessage,
   extractClaudeTextContent,
   extractClaudeMessageText,
-  getRoleLabel,
   stringifyUnknownClaudeMessage,
 } from './claudeMessageParser';
 import type { UserMessage, AssistantMessage, PRLinkMessage, ContentBlock, UnknownMessage } from '@/types';
@@ -112,21 +111,6 @@ describe('claudeMessageParser', () => {
       const result = extractClaudeTextContent(content);
       expect(result).toContain('[Thinking]');
       expect(result).toContain('Analyzing...');
-    });
-  });
-
-  describe('getRoleLabel', () => {
-    it('should return capitalized role', () => {
-      expect(getRoleLabel('user', false)).toBe('User');
-      expect(getRoleLabel('assistant', false)).toBe('Assistant');
-    });
-
-    it('should return "Tool Result" for user tool results', () => {
-      expect(getRoleLabel('user', true)).toBe('Tool Result');
-    });
-
-    it('should return "Unknown" for unknown role', () => {
-      expect(getRoleLabel('unknown', false)).toBe('Unknown');
     });
   });
 

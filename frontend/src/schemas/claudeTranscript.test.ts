@@ -4,7 +4,6 @@ import {
   isCommandExpansionMessage,
   getCommandExpansionSkillName,
   stripCommandExpansionTags,
-  parseTranscriptLineWithError,
   validateParsedTranscriptLine,
   isUnknownBlock,
   isUnknownMessage,
@@ -19,6 +18,9 @@ import {
   isMcpInstructionsDeltaAttachment,
   warnIfKnownTypeCaughtByCatchall,
 } from './claudeTranscript';
+
+/** Parse a raw JSON transcript line and validate it, as the transcript loader does. */
+const parseLine = (raw: string) => validateParsedTranscriptLine(JSON.parse(raw), raw, 0);
 
 // Helper to create a minimal UserMessage with string content
 function makeUserMessage(content: UserMessage['message']['content']): UserMessage {
@@ -102,7 +104,7 @@ describe('PRLinkMessage validation', () => {
       sessionId: 'b42b9d37-96be-4046-91f0-83c04a4466ce',
       timestamp: '2026-02-22T08:00:41.865Z',
     });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
   });
 
@@ -117,7 +119,7 @@ describe('PRLinkMessage validation', () => {
       sessionId: 'session-123',
       timestamp: '2026-02-22T08:00:41.865Z',
     });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
   });
 
@@ -131,7 +133,7 @@ describe('PRLinkMessage validation', () => {
       timestamp: '2026-02-22T08:00:41.865Z',
       prTitle: 'Add widget support',
     });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
   });
 });
@@ -194,7 +196,7 @@ describe('Forward-compatibility: unknown content block types', () => {
       { type: 'text', text: 'Hello' },
       { type: 'citations', citations: [{ url: 'https://example.com' }] },
     ]));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.type).toBe('assistant');
@@ -237,7 +239,7 @@ describe('Forward-compatibility: unknown content block types', () => {
         }],
       },
     });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
   });
 
@@ -264,7 +266,7 @@ describe('Forward-compatibility: unknown message types', () => {
       toAgent: 'agent-2',
       timestamp: '2025-01-01T00:00:00Z',
     });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.type).toBe('agent-handoff');
@@ -307,11 +309,11 @@ describe('Forward-compatibility: unknown message types', () => {
   it('known types still validate correctly (regression)', () => {
     // User message
     const userRaw = JSON.stringify(makeUserMessage('hello'));
-    expect(parseTranscriptLineWithError(userRaw, 0).success).toBe(true);
+    expect(parseLine(userRaw).success).toBe(true);
 
     // Assistant message
     const assistantRaw = JSON.stringify(makeAssistantRaw([{ type: 'text', text: 'Hi!' }]));
-    expect(parseTranscriptLineWithError(assistantRaw, 0).success).toBe(true);
+    expect(parseLine(assistantRaw).success).toBe(true);
 
     // PR-link message
     const prLinkRaw = JSON.stringify({
@@ -322,7 +324,7 @@ describe('Forward-compatibility: unknown message types', () => {
       sessionId: 'session-1',
       timestamp: '2025-01-01T00:00:00Z',
     });
-    expect(parseTranscriptLineWithError(prLinkRaw, 0).success).toBe(true);
+    expect(parseLine(prLinkRaw).success).toBe(true);
   });
 });
 
@@ -400,7 +402,7 @@ describe('AttachmentMessageSchema', () => {
       exitCode: 0,
       durationMs: 31,
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.type).toBe('attachment');
@@ -423,7 +425,7 @@ describe('AttachmentMessageSchema', () => {
         command: '/usr/local/bin/confab hook pre-tool-use',
       },
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAttachmentMessage(result.data)) {
       expect(isHookBlockingErrorAttachment(result.data)).toBe(true);
@@ -437,7 +439,7 @@ describe('AttachmentMessageSchema', () => {
       filename: '/home/user/project/notes.md',
       snippet: '     1\t# Notes\n     2\t\n     3\tHello world.\n',
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAttachmentMessage(result.data)) {
       expect(isEditedTextFileAttachment(result.data)).toBe(true);
@@ -450,7 +452,7 @@ describe('AttachmentMessageSchema', () => {
       prompt: 'check the build status',
       commandMode: 'prompt',
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAttachmentMessage(result.data)) {
       expect(isQueuedCommandAttachment(result.data)).toBe(true);
@@ -463,7 +465,7 @@ describe('AttachmentMessageSchema', () => {
       prompt: '<task-notification><task-id>abc</task-id><status>completed</status></task-notification>',
       commandMode: 'task-notification',
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAttachmentMessage(result.data)) {
       expect(isQueuedCommandAttachment(result.data)).toBe(true);
@@ -477,7 +479,7 @@ describe('AttachmentMessageSchema', () => {
       removedNames: [],
       addedLines: ['<function>WebFetch</function>'],
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAttachmentMessage(result.data)) {
       expect(isDeferredToolsDeltaAttachment(result.data)).toBe(true);
@@ -492,7 +494,7 @@ describe('AttachmentMessageSchema', () => {
       removedNames: [],
       addedBlocks: ['## linear-server\nWhen passing strings...'],
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAttachmentMessage(result.data)) {
       expect(isMcpInstructionsDeltaAttachment(result.data)).toBe(true);
@@ -506,7 +508,7 @@ describe('AttachmentMessageSchema', () => {
       content: 'Reminder text',
       itemCount: 3,
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.type).toBe('attachment');
@@ -528,7 +530,7 @@ describe('AttachmentMessageSchema', () => {
       type: 'future_thing_we_have_not_seen',
       whatever: { nested: true },
     }));
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.type).toBe('attachment');
@@ -579,7 +581,7 @@ describe('permissionMode (CC 2.1.143 auto mode)', () => {
 
   it.each(KNOWN_MODES)('accepts permissionMode=%s on a user message', (mode) => {
     const raw = JSON.stringify({ ...makeUserMessage('go'), permissionMode: mode });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isUserMessage(result.data)) {
       expect(result.data.permissionMode).toBe(mode);
@@ -591,7 +593,7 @@ describe('permissionMode (CC 2.1.143 auto mode)', () => {
       ...makeAssistantRaw([{ type: 'text', text: 'ok' }]),
       permissionMode: 'auto',
     });
-    const result = parseTranscriptLineWithError(raw, 0);
+    const result = parseLine(raw);
     expect(result.success).toBe(true);
     if (result.success && isAssistantMessage(result.data)) {
       expect(result.data.permissionMode).toBe('auto');
@@ -600,11 +602,11 @@ describe('permissionMode (CC 2.1.143 auto mode)', () => {
 
   it('accepts a future/unknown mode value (string, not enum)', () => {
     const raw = JSON.stringify({ ...makeUserMessage('go'), permissionMode: 'someFutureMode' });
-    expect(parseTranscriptLineWithError(raw, 0).success).toBe(true);
+    expect(parseLine(raw).success).toBe(true);
   });
 
   it('stays optional — absent permissionMode still validates', () => {
-    const result = parseTranscriptLineWithError(JSON.stringify(makeUserMessage('go')), 0);
+    const result = parseLine(JSON.stringify(makeUserMessage('go')));
     expect(result.success).toBe(true);
     if (result.success && isUserMessage(result.data)) {
       expect(result.data.permissionMode).toBeUndefined();

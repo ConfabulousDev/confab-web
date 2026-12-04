@@ -619,33 +619,6 @@ export function validateParsedTranscriptLine(
   };
 }
 
-/**
- * Parse transcript line from raw JSON string with structured error for UI display
- */
-export function parseTranscriptLineWithError(
-  rawLine: string,
-  lineIndex: number
-): TranscriptLineResult {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawLine);
-  } catch (e) {
-    return {
-      success: false,
-      error: {
-        line: lineIndex + 1,
-        rawJson: rawLine.length > 200 ? rawLine.slice(0, 200) + '...' : rawLine,
-        errors: [{
-          path: '(root)',
-          message: `Invalid JSON: ${e instanceof Error ? e.message : 'parse error'}`,
-        }],
-      },
-    };
-  }
-
-  return validateParsedTranscriptLine(parsed, rawLine, lineIndex);
-}
-
 // ============================================================================
 // Forward-compatibility: known type lists for schema drift detection
 // ============================================================================
