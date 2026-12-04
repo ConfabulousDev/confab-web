@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -782,6 +783,94 @@ func TestFindOrCreateSyncSession_EmptyHostnameUsername(t *testing.T) {
 	if username == nil || *username != params1.Username {
 		t.Errorf("username = %v, want %s (should not be cleared)", username, params1.Username)
 	}
+}
+
+// TestFindOrCreateSyncSession_EmptyCWDPreserved mirrors the CLI's
+// refreshStateFromBackend: after an upload failure it re-inits with nil
+// metadata, so the server sees an empty cwd. That must not blank the stored cwd
+// (or transcript_path).
+func TestFindOrCreateSyncSession_EmptyCWDPreserved(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+
+	user := testutil.CreateTestUser(t, env, "emptycwd@test.com", "EmptyCWD User")
+	ctx := context.Background()
+
+	first := db.SyncSessionParams{
+		ExternalID:     "empty-cwd-external-id",
+		TranscriptPath: "/home/u/.claude/projects/p/t.jsonl",
+		CWD:            "/home/u/p",
+	}
+	sessionID, _, err := store.FindOrCreateSyncSession(ctx, user.ID, first)
+	if err != nil {
+		t.Fatalf("FindOrCreateSyncSession (1) failed: %v", err)
+	}
+
+	refresh := db.SyncSessionParams{ExternalID: first.ExternalID}
+	if _, _, err := store.FindOrCreateSyncSession(ctx, user.ID, refresh); err != nil {
+		t.Fatalf("FindOrCreateSyncSession (2) failed: %v", err)
+	}
+
+	var cwd, transcriptPath *string
+	if err := env.DB.QueryRow(ctx,
+		"SELECT cwd, transcript_path FROM sessions WHERE id = $1",
+		sessionID).Scan(&cwd, &transcriptPath); err != nil {
+		t.Fatalf("query session failed: %v", err)
+	}
+	if cwd == nil || *cwd != first.CWD {
+		t.Errorf("an empty cwd must not overwrite the stored cwd: got %s, want %q", fmtNullable(cwd), first.CWD)
+	}
+	if transcriptPath == nil || *transcriptPath != first.TranscriptPath {
+		t.Errorf("an empty transcript_path must not overwrite the stored one: got %s, want %q", fmtNullable(transcriptPath), first.TranscriptPath)
+	}
+}
+
+// TestFindOrCreateSyncSession_EmptyCWDStoredAsNull: a first init with no cwd
+// stores NULL ("unknown"), like hostname and username, not an empty string.
+func TestFindOrCreateSyncSession_EmptyCWDStoredAsNull(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+
+	user := testutil.CreateTestUser(t, env, "nullcwd@test.com", "NullCWD User")
+	ctx := context.Background()
+
+	sessionID, _, err := store.FindOrCreateSyncSession(ctx, user.ID, db.SyncSessionParams{
+		ExternalID:     "null-cwd-external-id",
+		TranscriptPath: "/t.jsonl",
+	})
+	if err != nil {
+		t.Fatalf("FindOrCreateSyncSession failed: %v", err)
+	}
+
+	var cwd, hostname, username *string
+	if err := env.DB.QueryRow(ctx,
+		"SELECT cwd, hostname, username FROM sessions WHERE id = $1",
+		sessionID).Scan(&cwd, &hostname, &username); err != nil {
+		t.Fatalf("query session failed: %v", err)
+	}
+	if cwd != nil {
+		t.Errorf("an empty cwd on insert must be stored as NULL, got %q", *cwd)
+	}
+	if hostname != nil || username != nil {
+		t.Errorf("empty hostname/username must be stored as NULL, got %s / %s", fmtNullable(hostname), fmtNullable(username))
+	}
+}
+
+func fmtNullable(s *string) string {
+	if s == nil {
+		return "NULL"
+	}
+	return fmt.Sprintf("%q", *s)
 }
 
 // =============================================================================

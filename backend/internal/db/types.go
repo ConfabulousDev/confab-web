@@ -94,7 +94,8 @@ type OwnedSessionListItem struct {
 	// 'Claude Code' rows are normalized via models.NormalizeProvider.
 	Provider string `json:"provider"`
 	// Title is custom_title > suggested_session_title > summary >
-	// first_user_message (the web UI's order); null when all are NULL.
+	// first_user_message (the web UI's order, via db.SessionTitleExpr), skipping
+	// empty strings; null when all are NULL or empty.
 	Title *string `json:"title"`
 	// LastActivityAt is COALESCE(last_message_at, first_seen) in UTC — the
 	// same key the web list orders by.

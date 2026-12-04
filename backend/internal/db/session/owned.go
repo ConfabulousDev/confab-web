@@ -27,7 +27,7 @@ func (s *Store) ListOwnedSessions(ctx context.Context, userID int64, params db.O
 	pb := newParamBuilder(userID)
 	query := `
 		SELECT s.id, s.external_id, s.session_type,
-			COALESCE(s.custom_title, s.suggested_session_title, s.summary, s.first_user_message),
+			` + db.SessionTitleExpr("s") + `,
 			` + ownedLastActivityExpr + `
 		FROM sessions s
 		WHERE s.user_id = $1`

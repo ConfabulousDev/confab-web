@@ -394,7 +394,7 @@ func TestListOwnedSessions_HTTP_Integration(t *testing.T) {
 		}
 	})
 
-	t.Run("title precedence is custom > suggested > summary > first user message, else null", func(t *testing.T) {
+	t.Run("title precedence is custom > suggested > summary > first user message, skipping empty strings, else null", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
 		key := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "CLI")
@@ -409,6 +409,9 @@ func TestListOwnedSessions_HTTP_Integration(t *testing.T) {
 			{"summary next", nil, nil, new("summary"), new("message"), new("summary")},
 			{"first message last", nil, nil, nil, new("message"), new("message")},
 			{"none is null", nil, nil, nil, nil, nil},
+			{"empty custom title is skipped", new(""), nil, new("summary"), new("message"), new("summary")},
+			{"empty suggested title is skipped", nil, new(""), nil, new("message"), new("message")},
+			{"all empty is null", new(""), new(""), new(""), new(""), nil},
 		}
 		byExternal := map[string]*string{}
 		for i, c := range cases {
