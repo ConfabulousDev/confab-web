@@ -477,7 +477,7 @@ describe('ClaudeTimelineMessage', () => {
         />
       );
 
-      // getRoleLabel returns 'User' for a user message
+      // getClaudeRoleLabel returns 'User' for a user message
       expect(screen.getByLabelText('Next User message')).toBeInTheDocument();
     });
   });

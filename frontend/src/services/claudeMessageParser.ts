@@ -147,13 +147,3 @@ export function extractClaudeTextContent(content: ContentBlock[]): string {
 
   return parts.join('\n\n');
 }
-
-/**
- * Get role label for display
- */
-export function getRoleLabel(role: string, isToolResult: boolean): string {
-  if (role === 'user' && isToolResult) {
-    return 'Tool Result';
-  }
-  return role.charAt(0).toUpperCase() + role.slice(1);
-}

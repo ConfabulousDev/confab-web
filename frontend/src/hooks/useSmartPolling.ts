@@ -3,15 +3,11 @@ import { POLLING_CONFIG, type PollingState } from '@/config/polling';
 import { useVisibility } from './useVisibility';
 import { useUserActivity } from './useUserActivity';
 
-interface UseSmartPollingOptions<T> {
-  /** Function to merge new data with previous data. Default: replace */
-  merge?: (prev: T | null, next: T) => T;
+interface UseSmartPollingOptions {
   /** Whether polling is enabled. Default: true */
   enabled?: boolean;
   /** Key that triggers a reset and refetch when it changes */
   resetKey?: string;
-  /** Optional function to override the poll interval based on current data */
-  intervalOverride?: (data: T | null) => number | null;
 }
 
 interface UseSmartPollingReturn<T> {
@@ -40,9 +36,9 @@ interface UseSmartPollingReturn<T> {
  */
 export function useSmartPolling<T>(
   fetchFn: () => Promise<T | null>,
-  options: UseSmartPollingOptions<T> = {}
+  options: UseSmartPollingOptions = {}
 ): UseSmartPollingReturn<T> {
-  const { merge, enabled = true, resetKey, intervalOverride } = options;
+  const { enabled = true, resetKey } = options;
 
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(enabled);
@@ -60,26 +56,16 @@ export function useSmartPolling<T>(
 
   // Refs to avoid stale closures in timeout and prevent unnecessary effect triggers
   const fetchFnRef = useRef(fetchFn);
-  const mergeRef = useRef(merge);
-  const intervalOverrideRef = useRef(intervalOverride);
   const timeoutRef = useRef<number | null>(null);
   const isMountedRef = useRef(true);
   const isVisibleRef = useRef(isVisible);
   const isIdleRef = useRef(isIdle);
   const enabledRef = useRef(enabled);
-  const dataRef = useRef(data);
 
   // Keep refs updated
   useEffect(() => {
     fetchFnRef.current = fetchFn;
-    mergeRef.current = merge;
-    intervalOverrideRef.current = intervalOverride;
-  }, [fetchFn, merge, intervalOverride]);
-
-  // Keep data ref updated
-  useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
+  }, [fetchFn]);
 
   // Keep state refs updated (separate effect to avoid unnecessary triggers)
   useEffect(() => {
@@ -111,12 +97,7 @@ export function useSmartPolling<T>(
       if (!isMountedRef.current) return;
 
       if (result !== null) {
-        setData((prev) => {
-          if (mergeRef.current) {
-            return mergeRef.current(prev, result);
-          }
-          return result;
-        });
+        setData(result);
       }
       // result === null means "no change", keep previous data
     } catch (err) {
@@ -143,13 +124,9 @@ export function useSmartPolling<T>(
     // Don't schedule if not visible or disabled
     if (!isVisibleRef.current || !enabledRef.current) return;
 
-    // Check for interval override (e.g., faster polling when generating)
-    const overrideInterval = intervalOverrideRef.current?.(dataRef.current);
-    const interval =
-      overrideInterval ??
-      (isIdleRef.current
-        ? POLLING_CONFIG.PASSIVE_INTERVAL_MS
-        : POLLING_CONFIG.ACTIVE_INTERVAL_MS);
+    const interval = isIdleRef.current
+      ? POLLING_CONFIG.PASSIVE_INTERVAL_MS
+      : POLLING_CONFIG.ACTIVE_INTERVAL_MS;
 
     timeoutRef.current = window.setTimeout(() => {
       doFetch().finally(() => {
@@ -226,7 +203,7 @@ export function useSmartPolling<T>(
 
   const refetch = useCallback(async () => {
     await doFetch();
-    // Reschedule with potentially new interval (e.g., faster polling when generating)
+    // Restart the poll timer from now
     if (isMountedRef.current) {
       scheduleNext();
     }

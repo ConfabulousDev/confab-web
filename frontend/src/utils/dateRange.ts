@@ -89,23 +89,3 @@ export function getDatePresets(): DateRange[] {
     { startDate: formatLocalDate(last90Days), endDate: formatLocalDate(today), label: 'Last 90 Days' },
   ];
 }
-
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Parse start/end date params from a URLSearchParams, returning a DateRange
- * if both are present and valid YYYY-MM-DD strings.
- */
-export function parseDateRangeFromURL(searchParams: URLSearchParams): DateRange | null {
-  const start = searchParams.get('start');
-  const end = searchParams.get('end');
-
-  if (!start || !end) return null;
-  if (!DATE_REGEX.test(start) || !DATE_REGEX.test(end)) return null;
-
-  return {
-    startDate: start,
-    endDate: end,
-    label: getDateRangeLabel(start, end),
-  };
-}

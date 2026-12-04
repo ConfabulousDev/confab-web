@@ -158,20 +158,14 @@ describe('useSmartPolling', () => {
     expect(fetchFn.mock.calls.length).toBe(callCountAfterInitial + 1);
   });
 
-  it('uses merge function when provided', async () => {
+  it('replaces data with each non-null fetch result', async () => {
     let callCount = 0;
     const fetchFn = vi.fn(() => {
       callCount++;
       return Promise.resolve([`item-${callCount}`]);
     });
 
-    const merge = (prev: string[] | null, next: string[]) => {
-      return prev ? [...prev, ...next] : next;
-    };
-
-    const { result } = renderHook(() =>
-      useSmartPolling(fetchFn, { merge })
-    );
+    const { result } = renderHook(() => useSmartPolling(fetchFn));
 
     // Wait for initial fetch
     await waitFor(() => {
@@ -183,8 +177,8 @@ describe('useSmartPolling', () => {
       await result.current.refetch();
     });
 
-    // Data should be merged
-    expect(result.current.data).toEqual(['item-1', 'item-2']);
+    // Data should be replaced, not accumulated
+    expect(result.current.data).toEqual(['item-2']);
   });
 
   it('fetches immediately when becoming visible', async () => {

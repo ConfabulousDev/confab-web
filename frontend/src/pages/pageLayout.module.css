@@ -81,8 +81,7 @@
   flex-shrink: 0;
 }
 
-.loading,
-.empty {
+.loading {
   text-align: center;
   padding: var(--spacing-3xl) var(--spacing-lg);
   color: var(--color-text-muted);

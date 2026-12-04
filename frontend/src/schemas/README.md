@@ -72,7 +72,7 @@ All types are inferred from Zod schemas via `z.infer<>`:
 - Attachment subtype discriminators (each narrows `msg.attachment` to the matching branch): `isHookSuccessAttachment()`, `isHookBlockingErrorAttachment()`, `isEditedTextFileAttachment()`, `isQueuedCommandAttachment()`, `isDeferredToolsDeltaAttachment()`, `isMcpInstructionsDeltaAttachment()`
 - Content helpers: `hasThinking()`, `usesTools()`, `isToolResultMessage()`, `isSkillExpansionMessage()`
 - Command expansion: `isCommandExpansionMessage()`, `getCommandExpansionSkillName()`, `stripCommandExpansionTags()`
-- Validation: `validateParsedTranscriptLine()`, `parseTranscriptLineWithError()`
+- Validation: `validateParsedTranscriptLine()`
 - Schema drift detection: `warnIfKnownTypeCaughtByCatchall()`
 
 ### codexTranscript.ts -- Codex Rollout Types

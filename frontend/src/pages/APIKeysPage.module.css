@@ -3,7 +3,7 @@
 .mainContent.sidebarCollapsed {}
 .container { composes: container from './pageLayout.module.css'; }
 .card { composes: card from './pageLayout.module.css'; }
-.loading, .empty { composes: loading from './pageLayout.module.css'; }
+.empty { composes: loading from './pageLayout.module.css'; }
 
 /* Success content styling */
 .successContent {
