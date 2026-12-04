@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"runtime/debug"
 	"strconv"
 	"sync/atomic"
@@ -20,11 +19,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/storage"
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/sync/singleflight"
-)
-
-// Smart recap configuration constants
-const (
-	defaultSmartRecapLockTimeoutSecs = 60
 )
 
 // Analytics cache-miss compute policy (5m68).
@@ -66,89 +60,10 @@ func SetAnalyticsRefreshCooldownForTest(d time.Duration) (restore func()) {
 	return func() { analyticsRefreshCooldown.Store(prev) }
 }
 
-// smartRecapConfig holds configuration for the smart recap feature.
-type smartRecapConfig struct {
-	Enabled             bool
-	Provider            string // LLM vendor: analytics.LLMProviderAnthropic or analytics.LLMProviderOpenAI
-	APIKey              string // API key for Provider
-	Model               string
-	QuotaLimit          int
-	LockTimeoutSeconds  int
-	MaxOutputTokens     int    // 0 means use DefaultMaxOutputTokens
-	MaxTranscriptTokens int    // 0 means use DefaultMaxTranscriptTokens
-	BaseURL             string // Custom base URL for the active vendor's API (for testing)
-}
-
-// loadSmartRecapConfig loads smart recap configuration from environment variables.
-// The active vendor's API key and the model are required for the feature to be
-// enabled; an invalid SMART_RECAP_LLM_PROVIDER is fatal.
-func loadSmartRecapConfig() smartRecapConfig {
-	llmConfig, err := analytics.ResolveSmartRecapLLMConfig(os.Getenv)
-	if err != nil {
-		logger.Fatal("invalid smart recap configuration", "error", err)
-	}
-	config := smartRecapConfig{
-		Enabled:            os.Getenv("SMART_RECAP_ENABLED") == "true",
-		Provider:           llmConfig.Provider,
-		APIKey:             llmConfig.APIKey,
-		Model:              llmConfig.Model,
-		LockTimeoutSeconds: defaultSmartRecapLockTimeoutSecs,
-	}
-
-	// Parse quota limit: positive integer = cap, 0 or omitted = unlimited
-	if quotaStr := os.Getenv("SMART_RECAP_QUOTA_LIMIT"); quotaStr != "" {
-		quota, err := strconv.Atoi(quotaStr)
-		if err != nil || quota < 0 {
-			logger.Fatal("invalid SMART_RECAP_QUOTA_LIMIT", "value", quotaStr)
-		}
-		config.QuotaLimit = quota
-	}
-
-	// Parse max output tokens
-	if tokStr := os.Getenv("SMART_RECAP_MAX_OUTPUT_TOKENS"); tokStr != "" {
-		if tok, err := strconv.Atoi(tokStr); err == nil && tok > 0 {
-			config.MaxOutputTokens = tok
-		}
-	}
-
-	// Parse max transcript tokens
-	if tokStr := os.Getenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS"); tokStr != "" {
-		if tok, err := strconv.Atoi(tokStr); err == nil && tok > 0 {
-			config.MaxTranscriptTokens = tok
-		}
-	}
-
-	// Test-only: override the active vendor's API base URL (for mock servers in integration tests)
-	config.BaseURL = os.Getenv("TEST_SMART_RECAP_BASE_URL")
-
-	// Disable if required config is missing (quota=0 means unlimited, not disabled)
-	if llmConfig.MissingVar != "" {
-		if config.Enabled {
-			logger.Warn("smart recap disabled: missing env var",
-				"var", llmConfig.MissingVar, "llm_provider", llmConfig.Provider)
-		}
-		config.Enabled = false
-	}
-
-	return config
-}
-
 // quotaEnabled returns true if a per-user quota cap is configured (QuotaLimit > 0).
 // When false, usage is still tracked but no cap is enforced.
-func (c smartRecapConfig) quotaEnabled() bool {
+func quotaEnabled(c analytics.SmartRecapConfig) bool {
 	return c.QuotaLimit > 0
-}
-
-// generatorConfig returns the analytics.SmartRecapGeneratorConfig derived from this config.
-func (c smartRecapConfig) generatorConfig() analytics.SmartRecapGeneratorConfig {
-	return analytics.SmartRecapGeneratorConfig{
-		Provider:            c.Provider,
-		APIKey:              c.APIKey,
-		Model:               c.Model,
-		MaxOutputTokens:     c.MaxOutputTokens,
-		MaxTranscriptTokens: c.MaxTranscriptTokens,
-		BaseURL:             c.BaseURL,
-	}
 }
 
 // totalTranscriptAndAgentLines sums LastSyncedLine across transcript + agent
@@ -229,11 +144,10 @@ func providerClearMessageIDs(provider string) bool {
 //
 // CF-403 unified the dispatch: all provider-specific behavior is reached
 // through analytics.ProviderFor + the SessionProvider interface.
-func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage) http.HandlerFunc {
+func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapConfig analytics.SmartRecapConfig) http.HandlerFunc {
 	analyticsStore := analytics.NewStore(database.Conn())
 	sessionStore := &dbsession.Store{DB: database}
-	recapConfig := loadSmartRecapConfig()
-	smartRecapGenerator := analytics.NewSmartRecapGenerator(analyticsStore, database, recapConfig.generatorConfig())
+	smartRecapGenerator := analytics.NewSmartRecapGenerator(analyticsStore, database, recapConfig.GeneratorConfig())
 	computer := &analyticsComputer{database: database, store: store, analyticsStore: analyticsStore, sessionStore: sessionStore}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -459,7 +373,7 @@ type smartRecapContext struct {
 	database        *db.DB
 	analyticsStore  *analytics.Store
 	store           *storage.S3Storage
-	config          smartRecapConfig
+	config          analytics.SmartRecapConfig
 	generator       *analytics.SmartRecapGenerator
 	sessionID       string
 	sessionUserID   int64
@@ -511,7 +425,7 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 	quota, err := recapquota.GetOrCreate(dbCtx, sc.database.Conn(), sc.sessionUserID)
 	if err != nil {
 		sc.log.Error("Failed to get smart recap quota", "error", err, "user_id", sc.sessionUserID)
-	} else if sc.config.quotaEnabled() && sc.isOwner {
+	} else if quotaEnabled(sc.config) && sc.isOwner {
 		sc.response.SmartRecapQuota = &analytics.SmartRecapQuotaInfo{
 			Used:     quota.ComputeCount,
 			Limit:    sc.config.QuotaLimit,
@@ -525,7 +439,7 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 	}
 
 	// No valid card exists — generate first-time if quota allows.
-	if sc.config.quotaEnabled() && quota != nil && quota.ComputeCount >= sc.config.QuotaLimit {
+	if quotaEnabled(sc.config) && quota != nil && quota.ComputeCount >= sc.config.QuotaLimit {
 		if smartCard != nil {
 			addSmartRecapToResponse(sc.response, smartCard)
 		} else {
@@ -620,11 +534,10 @@ func addSmartRecapToResponse(response *analytics.AnalyticsResponse, card *analyt
 // This endpoint is owner-only and bypasses the staleness check.
 // Generation is synchronous - the request blocks until the LLM completes.
 // Returns 409 Conflict if generation is already in progress (lock held).
-func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage) http.HandlerFunc {
+func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recapConfig analytics.SmartRecapConfig) http.HandlerFunc {
 	analyticsStore := analytics.NewStore(database.Conn())
 	sessionStore := &dbsession.Store{DB: database}
-	recapConfig := loadSmartRecapConfig()
-	smartRecapGenerator := analytics.NewSmartRecapGenerator(analyticsStore, database, recapConfig.generatorConfig())
+	smartRecapGenerator := analytics.NewSmartRecapGenerator(analyticsStore, database, recapConfig.GeneratorConfig())
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
@@ -681,7 +594,7 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage) http.
 			return
 		}
 
-		if recapConfig.quotaEnabled() && quota.ComputeCount >= recapConfig.QuotaLimit {
+		if quotaEnabled(recapConfig) && quota.ComputeCount >= recapConfig.QuotaLimit {
 			respondError(w, http.StatusForbidden, "Recap generation limit reached")
 			return
 		}
@@ -744,7 +657,7 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage) http.
 		response := &analytics.AnalyticsResponse{
 			Cards: make(map[string]any),
 		}
-		if recapConfig.quotaEnabled() {
+		if quotaEnabled(recapConfig) {
 			response.SmartRecapQuota = &analytics.SmartRecapQuotaInfo{
 				Used:     quota.ComputeCount + 1,
 				Limit:    recapConfig.QuotaLimit,

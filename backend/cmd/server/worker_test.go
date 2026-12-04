@@ -307,6 +307,9 @@ func TestLoadS3Config_FatalsWhenBucketNameMissing(t *testing.T) {
 }
 
 // ---------- loadPrecomputeConfig ----------
+// The env parsing itself is covered by analytics.LoadSmartRecapConfig's tests;
+// these check the worker's wiring: field mapping, fatal on loader errors, and
+// the worker-only staleness thresholds.
 
 func TestLoadPrecomputeConfig_DefaultsWhenSmartRecapDisabled(t *testing.T) {
 	clearServerEnv(t)
@@ -316,14 +319,50 @@ func TestLoadPrecomputeConfig_DefaultsWhenSmartRecapDisabled(t *testing.T) {
 	if cfg.SmartRecapEnabled {
 		t.Error("SmartRecapEnabled: want false by default")
 	}
-	if cfg.LockTimeoutSeconds != 60 {
-		t.Errorf("LockTimeoutSeconds: want 60, got %d", cfg.LockTimeoutSeconds)
+	if cfg.LockTimeoutSeconds != analytics.SmartRecapLockTimeoutSecs {
+		t.Errorf("LockTimeoutSeconds: want the shared %d, got %d", analytics.SmartRecapLockTimeoutSecs, cfg.LockTimeoutSeconds)
 	}
 	if cfg.RegularCardsThresholds != analytics.DefaultRegularCardsThresholds() {
 		t.Errorf("RegularCardsThresholds: want defaults, got %+v", cfg.RegularCardsThresholds)
 	}
 	if cfg.SmartRecapThresholds != analytics.DefaultSmartRecapThresholds() {
 		t.Errorf("SmartRecapThresholds: want defaults, got %+v", cfg.SmartRecapThresholds)
+	}
+}
+
+func TestLoadPrecomputeConfig_MapsSharedSmartRecapConfig(t *testing.T) {
+	clearServerEnv(t)
+	t.Setenv("SMART_RECAP_ENABLED", "true")
+	t.Setenv("SMART_RECAP_LLM_PROVIDER", "openai")
+	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key")
+	t.Setenv("OPENAI_API_KEY", "openai-key")
+	t.Setenv("SMART_RECAP_MODEL", "gpt-6-luna")
+	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "500")
+	t.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", "8192")
+	t.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", "120000")
+
+	cfg := loadPrecomputeConfig()
+
+	if !cfg.SmartRecapEnabled {
+		t.Error("SmartRecapEnabled: want true")
+	}
+	if cfg.SmartRecapLLMProvider != analytics.LLMProviderOpenAI {
+		t.Errorf("SmartRecapLLMProvider: want openai, got %q", cfg.SmartRecapLLMProvider)
+	}
+	if cfg.SmartRecapAPIKey != "openai-key" {
+		t.Errorf("SmartRecapAPIKey: want the OpenAI key, got %q", cfg.SmartRecapAPIKey)
+	}
+	if cfg.SmartRecapModel != "gpt-6-luna" {
+		t.Errorf("SmartRecapModel: %q", cfg.SmartRecapModel)
+	}
+	if cfg.SmartRecapQuota != 500 {
+		t.Errorf("SmartRecapQuota: want 500, got %d", cfg.SmartRecapQuota)
+	}
+	if cfg.MaxOutputTokens != 8192 || cfg.MaxTranscriptTokens != 120000 {
+		t.Errorf("token caps: got output=%d transcript=%d, want 8192/120000", cfg.MaxOutputTokens, cfg.MaxTranscriptTokens)
+	}
+	if cfg.LockTimeoutSeconds != analytics.SmartRecapLockTimeoutSecs {
+		t.Errorf("LockTimeoutSeconds: want %d, got %d", analytics.SmartRecapLockTimeoutSecs, cfg.LockTimeoutSeconds)
 	}
 }
 
@@ -340,139 +379,29 @@ func TestLoadPrecomputeConfig_DisablesWhenAPIKeyMissing(t *testing.T) {
 	}
 }
 
-func TestLoadPrecomputeConfig_DisablesWhenModelMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_ENABLED", "true")
-	t.Setenv("ANTHROPIC_API_KEY", "key")
-	// SMART_RECAP_MODEL missing
-
-	cfg := loadPrecomputeConfig()
-
-	if cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want false when SMART_RECAP_MODEL missing")
-	}
-}
-
-func TestLoadPrecomputeConfig_EnablesWhenAllRequiredSet(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_ENABLED", "true")
-	t.Setenv("ANTHROPIC_API_KEY", "key")
-	t.Setenv("SMART_RECAP_MODEL", "claude-sonnet-4-6")
-
-	cfg := loadPrecomputeConfig()
-
-	if !cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want true")
-	}
-	if cfg.SmartRecapAPIKey != "key" {
-		t.Errorf("SmartRecapAPIKey: %q", cfg.SmartRecapAPIKey)
-	}
-	if cfg.SmartRecapModel != "claude-sonnet-4-6" {
-		t.Errorf("SmartRecapModel: %q", cfg.SmartRecapModel)
-	}
-	if cfg.SmartRecapLLMProvider != analytics.LLMProviderAnthropic {
-		t.Errorf("SmartRecapLLMProvider: want anthropic by default, got %q", cfg.SmartRecapLLMProvider)
-	}
-}
-
-func TestLoadPrecomputeConfig_SelectsOpenAI(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_ENABLED", "true")
-	t.Setenv("SMART_RECAP_LLM_PROVIDER", "openai")
-	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key")
-	t.Setenv("OPENAI_API_KEY", "openai-key")
-	t.Setenv("SMART_RECAP_MODEL", "gpt-6-luna")
-
-	cfg := loadPrecomputeConfig()
-
-	if !cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want true")
-	}
-	if cfg.SmartRecapLLMProvider != analytics.LLMProviderOpenAI {
-		t.Errorf("SmartRecapLLMProvider: want openai, got %q", cfg.SmartRecapLLMProvider)
-	}
-	if cfg.SmartRecapAPIKey != "openai-key" {
-		t.Errorf("SmartRecapAPIKey: want the OpenAI key, got %q", cfg.SmartRecapAPIKey)
-	}
-}
-
-func TestLoadPrecomputeConfig_DisablesWhenOpenAIKeyMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_ENABLED", "true")
-	t.Setenv("SMART_RECAP_LLM_PROVIDER", "openai")
-	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key") // wrong vendor's key does not count
-	t.Setenv("SMART_RECAP_MODEL", "gpt-6-luna")
-
-	cfg := loadPrecomputeConfig()
-
-	if cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want false when OPENAI_API_KEY missing for provider openai")
-	}
-}
-
-func TestLoadPrecomputeConfig_InvalidLLMProviderIsFatalEvenWhenDisabled(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_LLM_PROVIDER", "gemini")
-	// SMART_RECAP_ENABLED unset: a typo must still never ship silently.
-
-	fc := withFatalRecover(t, func() { loadPrecomputeConfig() })
-
-	if fc == nil {
-		t.Fatal("expected logFatal for invalid SMART_RECAP_LLM_PROVIDER")
-	}
-}
-
-func TestLoadPrecomputeConfig_ParsesQuotaLimitPositive(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "500")
-
-	cfg := loadPrecomputeConfig()
-
-	if cfg.SmartRecapQuota != 500 {
-		t.Errorf("SmartRecapQuota: want 500, got %d", cfg.SmartRecapQuota)
-	}
-}
-
-func TestLoadPrecomputeConfig_ParsesQuotaLimitZeroAsUnlimited(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "0")
-
-	cfg := loadPrecomputeConfig()
-
-	if cfg.SmartRecapQuota != 0 {
-		t.Errorf("SmartRecapQuota: want 0 (unlimited), got %d", cfg.SmartRecapQuota)
-	}
-}
-
-func TestLoadPrecomputeConfig_ParsesMaxOutputTokensAndTranscriptTokens(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", "8192")
-	t.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", "120000")
-
-	cfg := loadPrecomputeConfig()
-
-	if cfg.MaxOutputTokens != 8192 {
-		t.Errorf("MaxOutputTokens: want 8192, got %d", cfg.MaxOutputTokens)
-	}
-	if cfg.MaxTranscriptTokens != 120000 {
-		t.Errorf("MaxTranscriptTokens: want 120000, got %d", cfg.MaxTranscriptTokens)
-	}
-}
-
-// Unparseable or non-positive token caps are ignored, leaving 0 (the analyzer
-// then applies DefaultMaxOutputTokens / DefaultMaxTranscriptTokens).
-func TestLoadPrecomputeConfig_IgnoresInvalidTokenCaps(t *testing.T) {
-	for _, val := range []string{"abc", "0", "-5"} {
-		t.Run("val="+val, func(t *testing.T) {
+// A loader error is fatal with the shared message; the error names the bad var.
+func TestLoadPrecomputeConfig_FatalsOnInvalidSmartRecapConfig(t *testing.T) {
+	for _, tt := range []struct {
+		name, key, val string
+	}{
+		// SMART_RECAP_ENABLED unset: a provider typo must still never ship silently.
+		{"invalid provider even when disabled", "SMART_RECAP_LLM_PROVIDER", "gemini"},
+		{"negative quota", "SMART_RECAP_QUOTA_LIMIT", "-1"},
+		{"non-integer quota", "SMART_RECAP_QUOTA_LIMIT", "abc"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			clearServerEnv(t)
-			t.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", val)
-			t.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", val)
+			t.Setenv(tt.key, tt.val)
 
-			cfg := loadPrecomputeConfig()
-
-			if cfg.MaxOutputTokens != 0 || cfg.MaxTranscriptTokens != 0 {
-				t.Errorf("token caps for %q: got output=%d transcript=%d, want 0/0",
-					val, cfg.MaxOutputTokens, cfg.MaxTranscriptTokens)
+			got := withFatalRecover(t, func() { loadPrecomputeConfig() })
+			if got == nil {
+				t.Fatalf("expected logFatal for %s=%q", tt.key, tt.val)
+			}
+			if got.msg != "invalid smart recap configuration" {
+				t.Errorf("fatal msg: got %q", got.msg)
+			}
+			if !strings.Contains(fmt.Sprint(got.args...), tt.key) {
+				t.Errorf("fatal args %v do not name %s", got.args, tt.key)
 			}
 		})
 	}
@@ -490,32 +419,6 @@ func TestLoadPrecomputeConfig_LoadsRegularAndSmartRecapThresholdsWithCorrectPref
 	}
 	if cfg.SmartRecapThresholds.BaseMinLines != 999 {
 		t.Errorf("SmartRecapThresholds.BaseMinLines: want 999, got %d", cfg.SmartRecapThresholds.BaseMinLines)
-	}
-}
-
-func TestLoadPrecomputeConfig_FatalsOnNegativeQuotaLimit(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "-1")
-
-	got := withFatalRecover(t, func() { loadPrecomputeConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
-	if got.msg != "invalid SMART_RECAP_QUOTA_LIMIT" {
-		t.Errorf("fatal msg: got %q", got.msg)
-	}
-}
-
-func TestLoadPrecomputeConfig_FatalsOnNonIntegerQuotaLimit(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "abc")
-
-	got := withFatalRecover(t, func() { loadPrecomputeConfig() })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
-	if got.msg != "invalid SMART_RECAP_QUOTA_LIMIT" {
-		t.Errorf("fatal msg: got %q", got.msg)
 	}
 }
 

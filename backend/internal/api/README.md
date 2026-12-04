@@ -34,7 +34,7 @@ HTTP API layer for Confab. Defines all routes, middleware, and request handlers 
 
 - **`Server`** -- holds all dependencies (DB, S3 storage, OAuth config, email service, rate limiters, feature flags). Created by `NewServer`, routes configured by `SetupRoutes`.
 - **`canonicalAccessResult`** -- result of `checkCanonicalAccess`: viewer identity, access type (owner/recipient/system/public/admin/none), and session detail.
-- **`smartRecapConfig`** -- configuration for LLM-powered smart recap generation (API key, model, quota, lock timeout).
+- **`Server.smartRecap`** -- the `analytics.SmartRecapConfig` loaded once in `NewServer` (fatal on an invalid provider or quota). Passed to `HandleGetSessionAnalytics` and `HandleRegenerateSmartRecap`; its `Enabled` (flag + key + model) is what `/api/v1/auth/config` reports as `features.smart_recap_enabled`.
 - **Request/Response types** -- `SyncInitRequest`, `SyncChunkRequest`, `SyncEventRequest`, `CreateShareRequest`, `CreateAPIKeyRequest`, etc. Each handler file defines its own request/response structs.
 
 ## How to Extend

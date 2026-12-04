@@ -1847,7 +1847,7 @@ Returns the list of enabled authentication providers. No authentication required
 | `features.saas_footer_enabled` | bool | Whether the SaaS footer is shown (`true` when `ENABLE_SAAS_FOOTER=true`) |
 | `features.org_analytics_enabled` | bool | Whether org-wide analytics is enabled (`true` when `ENABLE_ORG_ANALYTICS=true`). See [Organization Analytics](#organization-analytics) for privacy implications |
 | `features.password_auth_enabled` | bool | Whether password-based authentication is enabled |
-| `features.smart_recap_enabled` | bool | Whether smart recap generation is active (`true` when `SMART_RECAP_ENABLED=true`) |
+| `features.smart_recap_enabled` | bool | Whether smart recap generation is active: `true` only when `SMART_RECAP_ENABLED=true` **and** the selected provider's API key and `SMART_RECAP_MODEL` are set |
 | `features.support_email` | string | Support contact email address (from `SUPPORT_EMAIL` env var, defaults to `"support@example.com"`) |
 | `version.current` | string | Running backend build tag (e.g., `"v0.4.1"`). Empty in local dev (`go run` without ldflags). |
 | `version.latest` | string | Latest stable release tag on GitHub. Omitted when the check is disabled or the GitHub fetch failed. |

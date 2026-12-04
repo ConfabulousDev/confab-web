@@ -112,7 +112,9 @@ func NewPrecomputer(database *db.DB, store *storage.S3Storage, analyticsStore *S
 		config:         config,
 	}
 
-	// Create the shared smart recap generator if enabled.
+	// Create the shared smart recap generator if enabled. The 60s generation
+	// timeout is deliberately longer than the API's 30s default: the API
+	// generates inside a synchronous HTTP request, the worker in the background.
 	if config.SmartRecapEnabled {
 		p.smartRecapGenerator = NewSmartRecapGenerator(
 			analyticsStore,
