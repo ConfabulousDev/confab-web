@@ -33,7 +33,7 @@ func TestFindStaleSessions_NoSessions(t *testing.T) {
 	env.CleanDB(t)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -61,7 +61,7 @@ func TestFindStaleSessions_SessionWithNoCards(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestFindStaleSessions_SessionWithUpToDateCards(t *testing.T) {
 	insertAllCards(t, env, sessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -134,7 +134,7 @@ func TestFindStaleSessions_SessionWithOutdatedVersion(t *testing.T) {
 	insertTokensCard(t, env, sessionID, analytics.TokensV2CardVersion-1, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -166,7 +166,7 @@ func TestFindStaleSessions_SessionWithNewLines(t *testing.T) {
 	insertTokensCard(t, env, sessionID, analytics.TokensV2CardVersion, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -199,7 +199,7 @@ func TestFindStaleSessions_IncludesAgentFiles(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "agent-abc123.jsonl", "agent", 50)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -233,7 +233,7 @@ func TestFindStaleSessions_IgnoresNonAnalyticsProviders(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -264,7 +264,7 @@ func TestFindStaleSessions_IncludesCodex(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, codexSessionID, "transcript.jsonl", "transcript", 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -303,7 +303,7 @@ func TestPrecomputeRegularCards_UnsupportedProvider_LoudError(t *testing.T) {
 	env.CleanDB(t)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	stale := analytics.StaleSession{
 		SessionID:  "irrelevant",
@@ -334,7 +334,7 @@ func TestBuildSearchIndexOnly_UnsupportedProvider_LoudError(t *testing.T) {
 	env.CleanDB(t)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	stale := analytics.StaleSession{
 		SessionID:  "irrelevant",
@@ -365,7 +365,7 @@ func TestPrecomputeSmartRecapOnly_UnsupportedProvider_LoudError(t *testing.T) {
 	env.CleanDB(t)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	stale := analytics.StaleSession{
 		SessionID:  "irrelevant",
@@ -399,7 +399,7 @@ func TestFindStaleSessions_RespectsLimit(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	// Request only 2
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 2)
@@ -425,7 +425,7 @@ func TestFindStaleSessions_IgnoresEmptySessions(t *testing.T) {
 	_ = testutil.CreateTestSession(t, env, user.ID, "empty-external-id")
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSessions(context.Background(), 100)
 	if err != nil {
@@ -463,7 +463,7 @@ func TestPrecomputeRegularCards_ComputesAndUpsertsCards(t *testing.T) {
 
 	// Create precomputer and run
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	staleSession := analytics.StaleSession{
 		SessionID:  sessionID,
@@ -527,7 +527,7 @@ func TestPrecomputeRegularCards_EmptyTranscript(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 0)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	staleSession := analytics.StaleSession{
 		SessionID:  sessionID,
@@ -577,7 +577,7 @@ func TestPrecomputeRegularCards_UpdatesExistingCards(t *testing.T) {
 	testutil.UploadTestTranscript(t, env, user.ID, models.ProviderClaudeCode, "update-external-id", "transcript.jsonl", transcript)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	staleSession := analytics.StaleSession{
 		SessionID:  sessionID,
@@ -754,7 +754,7 @@ func TestFindStaleSmartRecapSessions_DisabledReturnsNil(t *testing.T) {
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
 	// Smart recap disabled (no API key, etc.)
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      false,
 		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
 		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
@@ -789,7 +789,7 @@ func TestFindStaleSmartRecapSessions_RegularCardsStale_NotFound(t *testing.T) {
 	insertTokensCard(t, env, sessionID, analytics.TokensV2CardVersion-1, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -854,7 +854,7 @@ func TestFindStaleSmartRecapSessions_GatesOnWorkflowsCard(t *testing.T) {
 			sessionID := seedWorkflowsGateCase(t, env, tc.degrade)
 
 			analyticsStore := analytics.NewStore(env.DB.Conn())
-			precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+			precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 				SmartRecapEnabled:      true,
 				SmartRecapAPIKey:       "test-key",
 				SmartRecapModel:        "test-model",
@@ -899,7 +899,7 @@ func TestFindStaleSmartRecapSessions_AllFresh_NotFound(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -939,7 +939,7 @@ func TestFindStaleSmartRecapSessions_SmartRecapMissing_Found(t *testing.T) {
 	insertAllCards(t, env, sessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -986,7 +986,7 @@ func TestFindStaleSmartRecapSessions_IncludesCodex(t *testing.T) {
 	insertAllCards(t, env, codexSessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1043,7 +1043,7 @@ func TestFindStaleSmartRecapSessions_SmartRecapOutdatedVersion_Found(t *testing.
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion-1, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1087,7 +1087,7 @@ func TestFindStaleSmartRecapSessions_NewLines_Found(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 800, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1135,7 +1135,7 @@ func TestTwoBucketDiscovery_BothStale_FoundByQuery1Only(t *testing.T) {
 	// No smart recap card either
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1184,7 +1184,7 @@ func TestTwoBucketDiscovery_OnlySmartRecapStale_FoundByQuery2Only(t *testing.T) 
 	// No smart recap card (missing = stale)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1234,7 +1234,7 @@ func TestTwoBucketDiscovery_AllFresh_FoundByNeither(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1508,7 +1508,7 @@ func TestFindStaleSessions_NewSession_BelowMinLines_Young_Skipped(t *testing.T) 
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 5)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1542,7 +1542,7 @@ func TestFindStaleSessions_NewSession_MeetsMinLines_Found(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 15)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1576,7 +1576,7 @@ func TestFindStaleSessions_NewSession_BelowMinLines_Old_Found(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 5)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1609,7 +1609,7 @@ func TestFindStaleSessions_Cached_NoLineGap_Skipped(t *testing.T) {
 	insertAllCards(t, env, sessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1647,7 +1647,7 @@ func TestFindStaleSessions_Cached_SmallLineGap_Recent_Skipped(t *testing.T) {
 	th := testThresholds()
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: th,
 	})
 
@@ -1683,7 +1683,7 @@ func TestFindStaleSessions_Cached_LineThresholdMet_Found(t *testing.T) {
 	insertAllCardsWithComputedAt(t, env, sessionID, 100, time.Now().Add(-1*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1724,7 +1724,7 @@ func TestFindStaleSessions_Cached_TimeThresholdMet_Found(t *testing.T) {
 	insertAllCardsWithComputedAt(t, env, sessionID, 100, time.Now().Add(-30*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1760,7 +1760,7 @@ func TestFindStaleSessions_LargeSession_SmallGap_Skipped(t *testing.T) {
 	insertAllCardsWithComputedAt(t, env, sessionID, 1000, time.Now().Add(-5*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1796,7 +1796,7 @@ func TestFindStaleSessions_LargeSession_20PercentGap_Found(t *testing.T) {
 	insertAllCardsWithComputedAt(t, env, sessionID, 1000, time.Now().Add(-1*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1845,7 +1845,7 @@ func TestFindStaleSessions_VersionMismatch_AlwaysFound(t *testing.T) {
 	_, _ = env.DB.Exec(env.Ctx, `INSERT INTO session_card_workflows (session_id, version, computed_at, up_to_line, runs) VALUES ($1, $2, $3, $4, '[]')`, sessionID, analytics.WorkflowsCardVersion, now, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1895,7 +1895,7 @@ func TestFindStaleSessions_OrdersByPriority(t *testing.T) {
 	insertAllCardsWithComputedAt(t, env, session4, 100, time.Now().Add(-1*time.Minute)) // 30 line gap
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		RegularCardsThresholds: testThresholds(),
 	})
 
@@ -1947,7 +1947,7 @@ func TestFindStaleSmartRecapSessions_NewRecap_BelowMinLines_Young_Skipped(t *tes
 	insertAllCards(t, env, sessionID, 5)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -1987,7 +1987,7 @@ func TestFindStaleSmartRecapSessions_NewRecap_MeetsMinLines_Found(t *testing.T) 
 	insertAllCards(t, env, sessionID, 15)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2029,7 +2029,7 @@ func TestFindStaleSmartRecapSessions_NewRecap_BelowMinLines_Old_Found(t *testing
 	insertAllCards(t, env, sessionID, 5)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2069,7 +2069,7 @@ func TestFindStaleSmartRecapSessions_Cached_SmallLineGap_Recent_Skipped(t *testi
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().Add(-1*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2116,7 +2116,7 @@ func TestFindStaleSmartRecapSessions_Cached_TimeThresholdMet_Found(t *testing.T)
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().Add(-30*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2155,7 +2155,7 @@ func TestFindStaleSmartRecapSessions_Cached_NoLineGap_Skipped(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2194,7 +2194,7 @@ func TestFindStaleSmartRecapSessions_Cached_LineThresholdMet_Found(t *testing.T)
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().Add(-1*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2236,7 +2236,7 @@ func TestFindStaleSmartRecapSessions_LargeSession_SmallGap_Skipped(t *testing.T)
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 1000, time.Now().Add(-5*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2300,7 +2300,7 @@ func TestIndependentThresholds_RegularCardsHigherBaseMin_Found(t *testing.T) {
 		MinSessionAge:   10 * time.Minute,
 	}
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2358,7 +2358,7 @@ func TestIndependentThresholds_SmartRecapTimeThreshold_RegularFresh(t *testing.T
 	analyticsStore := analytics.NewStore(env.DB.Conn())
 	thresholds := testThresholds()
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -2477,7 +2477,7 @@ func TestFindStaleSearchIndexSessions_NoIndex_Found(t *testing.T) {
 	insertAllCards(t, env, sessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2518,7 +2518,7 @@ func TestFindStaleSearchIndexSessions_IncludesCodex(t *testing.T) {
 	insertAllCards(t, env, codexSessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2561,7 +2561,7 @@ func TestFindStaleSearchIndexSessions_RegularCardsStale_NotFound(t *testing.T) {
 	insertTokensCard(t, env, sessionID, analytics.TokensV2CardVersion, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2586,7 +2586,7 @@ func TestFindStaleSearchIndexSessions_GatesOnWorkflowsCard(t *testing.T) {
 			sessionID := seedWorkflowsGateCase(t, env, tc.degrade)
 
 			analyticsStore := analytics.NewStore(env.DB.Conn())
-			precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+			precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 			sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 			if err != nil {
@@ -2618,7 +2618,7 @@ func TestFindStaleSearchIndexSessions_TranscriptGrew_Found(t *testing.T) {
 	testutil.CreateTestSearchIndex(t, env, sessionID, "old content", 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2650,7 +2650,7 @@ func TestFindStaleSearchIndexSessions_RecapChanged_Found(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2686,7 +2686,7 @@ func TestFindStaleSearchIndexSessions_MetadataChanged_Found(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2722,7 +2722,7 @@ func TestFindStaleSearchIndexSessions_AllCurrent_NotFound(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -2757,7 +2757,7 @@ func TestFindStaleSearchIndexSessions_VersionMismatch_Found(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 100)
 	if err != nil {
@@ -3044,7 +3044,7 @@ func TestBuildSearchIndexOnly_EndToEnd(t *testing.T) {
 
 	// Run BuildSearchIndexOnly
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	staleSession := analytics.StaleSession{
 		SessionID:  sessionID,
@@ -3131,7 +3131,7 @@ func TestFindStaleSmartRecapSessions_QuotaExceeded_Excluded(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -3178,7 +3178,7 @@ func TestFindStaleSmartRecapSessions_QuotaUnderLimit_Included(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -3228,7 +3228,7 @@ func TestFindStaleSmartRecapSessions_QuotaDisabled_Included(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -3289,7 +3289,7 @@ func TestPrecomputeRegularCards_CodexSession(t *testing.T) {
 	testutil.UploadTestTranscript(t, env, user.ID, models.ProviderCodex, externalID, "rollout.jsonl", transcript)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	stale := analytics.StaleSession{
 		SessionID:  sessionID,
@@ -3369,7 +3369,7 @@ func TestBuildSearchIndex_CodexSession(t *testing.T) {
 	testutil.UploadTestTranscript(t, env, user.ID, models.ProviderCodex, externalID, "rollout.jsonl", transcript)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	stale := analytics.StaleSession{
 		SessionID:  sessionID,

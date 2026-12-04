@@ -46,16 +46,9 @@ import (
 //   - ValidationErrorCount: sums across rollouts so the frontend counter
 //     reflects the union of main + subagent parse anomalies.
 func ComputeFromCodexRollout(ctx context.Context, rollouts []*codex.ParsedRollout) *ComputeResult {
+	result := newComputeResult()
 	if len(rollouts) == 0 || rollouts[0] == nil {
-		return &ComputeResult{}
-	}
-
-	result := &ComputeResult{
-		ToolStats:         make(map[string]*ToolStats),
-		LanguageBreakdown: make(map[string]int),
-		AgentStats:        make(map[string]*AgentStats),
-		SkillStats:        make(map[string]*SkillStats),
-		RedactionCounts:   make(map[string]int),
+		return result
 	}
 
 	// Tokens and Session aggregate across all rollouts internally.

@@ -93,3 +93,17 @@ type ComputeResult struct {
 	// Streaming stats
 	SkippedAgentFiles int // Number of agent files skipped (cap exceeded, download errors)
 }
+
+// newComputeResult returns an empty ComputeResult with every map initialized.
+// Every provider orchestrator starts from it, including its early returns, so
+// the map-valued card columns are stored as {} rather than JSON null (the
+// frontend's record schemas for them are not nullable).
+func newComputeResult() *ComputeResult {
+	return &ComputeResult{
+		ToolStats:         make(map[string]*ToolStats),
+		LanguageBreakdown: make(map[string]int),
+		AgentStats:        make(map[string]*AgentStats),
+		SkillStats:        make(map[string]*SkillStats),
+		RedactionCounts:   make(map[string]int),
+	}
+}

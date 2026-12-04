@@ -102,7 +102,7 @@ func deref(s *string) string {
 }
 
 func titlePrecomputer(env *testutil.TestEnvironment, store *storage.S3Storage) *analytics.Precomputer {
-	return analytics.NewPrecomputer(env.DB.Conn(), store, analytics.NewStore(env.DB.Conn()), analytics.PrecomputeConfig{})
+	return analytics.NewPrecomputer(env.DB, store, analytics.NewStore(env.DB.Conn()), analytics.PrecomputeConfig{})
 }
 
 func TestFindTitleRecomputeSessions_ReturnsOnlyMarkedSessionsWithNormalizedProvider(t *testing.T) {

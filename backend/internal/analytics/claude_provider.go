@@ -53,7 +53,9 @@ func (p *claudeProvider) ComputeCards(ctx context.Context, rollout Rollout) *Com
 	r := rollout.(*claudeRollout)
 	computed, err := ComputeStreaming(ctx, r.main, r.agentProvider(), r.buildWorkflowInputs(ctx))
 	if err != nil {
-		return &ComputeResult{CardErrors: map[string]string{"compute": err.Error()}}
+		result := newComputeResult()
+		result.CardErrors = map[string]string{"compute": err.Error()}
+		return result
 	}
 	return computed
 }

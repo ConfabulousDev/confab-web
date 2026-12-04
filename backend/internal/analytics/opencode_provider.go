@@ -43,7 +43,7 @@ func (p *opencodeProvider) Parse(ctx context.Context, input ParseInput) (Rollout
 func (p *opencodeProvider) ComputeCards(ctx context.Context, rollout Rollout) *ComputeResult {
 	r, ok := rollout.(*opencodeRollout)
 	if !ok || r == nil {
-		return &ComputeResult{}
+		return newComputeResult()
 	}
 	rollouts := r.materialize(ctx)
 	result := ComputeFromOpenCodeRollout(ctx, rollouts)

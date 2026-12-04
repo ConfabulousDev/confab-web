@@ -2,6 +2,8 @@ package analytics
 
 import (
 	"testing"
+
+	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
 func TestExtractAgentID(t *testing.T) {
@@ -125,5 +127,23 @@ func TestPrecomputeConfig_Validation(t *testing.T) {
 				t.Errorf("config validation = %v, want %v", isValid, tt.valid)
 			}
 		})
+	}
+}
+
+func TestNewPrecomputerBuildsSmartRecapGeneratorWhenRecapEnabled(t *testing.T) {
+	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{
+		SmartRecapEnabled: true,
+		SmartRecapAPIKey:  "test-key",
+		SmartRecapModel:   "test-model",
+	})
+	if p.smartRecapGenerator == nil {
+		t.Fatal("a precomputer built with smart recap enabled must have a smart recap generator")
+	}
+}
+
+func TestNewPrecomputerSkipsSmartRecapGeneratorWhenRecapDisabled(t *testing.T) {
+	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{SmartRecapEnabled: false})
+	if p.smartRecapGenerator != nil {
+		t.Error("a precomputer built with smart recap disabled must not have a smart recap generator")
 	}
 }

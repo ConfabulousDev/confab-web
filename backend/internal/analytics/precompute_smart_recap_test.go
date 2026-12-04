@@ -11,10 +11,10 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
-// PrecomputeSmartRecapOnly paths that must return before any LLM call. The
-// precomputer is built WITHOUT the wrapped *db.DB, so it has no smart recap
-// generator: a test that wrongly reached generation would panic on the nil
-// generator instead of silently calling a vendor API.
+// PrecomputeSmartRecapOnly paths that must return before any LLM call.
+// bypassTestConfig names an unknown LLM provider, so a test that wrongly
+// reached generation would get an "unknown smart recap LLM provider" error
+// instead of silently calling a vendor API.
 
 // setupSmartRecapPrecompute seeds a Claude session with an uploaded 3-line
 // transcript and all regular cards current, and returns the stale-session
@@ -46,7 +46,7 @@ func TestPrecomputeSmartRecapOnly_DisabledIsNoOp(t *testing.T) {
 	store := analytics.NewStore(env.DB.Conn())
 	cfg := bypassTestConfig(5)
 	cfg.SmartRecapEnabled = false
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, cfg)
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, cfg)
 
 	if err := precomputer.PrecomputeSmartRecapOnly(context.Background(), stale); err != nil {
 		t.Fatalf("PrecomputeSmartRecapOnly: %v", err)
@@ -72,7 +72,7 @@ func TestPrecomputeSmartRecapOnly_EmptyTranscriptIsNoOp(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 0)
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	err := precomputer.PrecomputeSmartRecapOnly(context.Background(), analytics.StaleSession{
 		SessionID:  sessionID,
@@ -96,7 +96,7 @@ func TestPrecomputeSmartRecapOnly_UpToDateCardSkipped(t *testing.T) {
 	insertSmartRecapCard(t, env, stale.SessionID, analytics.SmartRecapCardVersion, stale.TotalLines, computedAt)
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	if err := precomputer.PrecomputeSmartRecapOnly(context.Background(), stale); err != nil {
 		t.Fatalf("PrecomputeSmartRecapOnly: %v", err)
@@ -126,7 +126,7 @@ func TestPrecomputeSmartRecapOnly_AdminRegenBeforeComputeSkipped(t *testing.T) {
 	stale.RegenRequestedAt = &requestedAt
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	if err := precomputer.PrecomputeSmartRecapOnly(context.Background(), stale); err != nil {
 		t.Fatalf("PrecomputeSmartRecapOnly: %v", err)
@@ -143,7 +143,7 @@ func TestPrecomputeSmartRecapOnly_QuotaExceeded(t *testing.T) {
 	seedFullQuotaForUser(t, env, stale.UserID, 5)
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	err := precomputer.PrecomputeSmartRecapOnly(context.Background(), stale)
 	if !errors.Is(err, analytics.ErrQuotaExceeded) {

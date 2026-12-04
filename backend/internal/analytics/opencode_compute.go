@@ -26,16 +26,9 @@ import (
 //   - Tools / CodeActivity / Agents&Skills / Redactions: per-rollout
 //     dispatch — each analyzer already += into out.*, so this composes.
 func ComputeFromOpenCodeRollout(ctx context.Context, rollouts [][]*OpenCodeMessage) *ComputeResult {
+	result := newComputeResult()
 	if len(rollouts) == 0 || len(rollouts[0]) == 0 {
-		return &ComputeResult{}
-	}
-
-	result := &ComputeResult{
-		ToolStats:         make(map[string]*ToolStats),
-		LanguageBreakdown: make(map[string]int),
-		AgentStats:        make(map[string]*AgentStats),
-		SkillStats:        make(map[string]*SkillStats),
-		RedactionCounts:   make(map[string]int),
+		return result
 	}
 
 	// Tokens and Session aggregate across all rollouts internally.

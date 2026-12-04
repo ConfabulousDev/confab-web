@@ -47,7 +47,7 @@ func runCursorPrecompute(t *testing.T, env *testutil.TestEnvironment, sessionID,
 	testutil.CreateTestSyncFile(t, env, sessionID, "main.jsonl", "transcript", lines)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	stale := analytics.StaleSession{
 		SessionID:  sessionID,
@@ -174,7 +174,7 @@ func TestCursorPrecompute_SubagentMergesIntoTools(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "subagent.jsonl", "agent", countJSONLines(subRaw))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 	stale := analytics.StaleSession{
 		SessionID:  sessionID,
 		UserID:     user.ID,
@@ -241,7 +241,7 @@ func TestCursorPrecompute_SubagentTextIsSearchable(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, sessionID, "subagent.jsonl", "agent", countJSONLines(subRaw))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analyticsStore, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 	stale := analytics.StaleSession{
 		SessionID:  sessionID,
 		UserID:     user.ID,

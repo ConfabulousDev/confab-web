@@ -101,27 +101,22 @@ type Precomputer struct {
 	smartRecapGenerator *SmartRecapGenerator
 }
 
-// NewPrecomputer creates a new Precomputer.
-// The database parameter is optional; if provided, it enables custom prompt
-// lookups in the smart recap generator. Pass nil in tests that don't need this.
-func NewPrecomputer(rawDB *sql.DB, store *storage.S3Storage, analyticsStore *Store, config PrecomputeConfig, database ...*db.DB) *Precomputer {
+// NewPrecomputer creates a new Precomputer. database backs both the
+// precomputer's raw queries (via database.Conn()) and, when smart recap is
+// enabled, the recap generator's admin_settings prompt lookups.
+func NewPrecomputer(database *db.DB, store *storage.S3Storage, analyticsStore *Store, config PrecomputeConfig) *Precomputer {
 	p := &Precomputer{
-		db:             rawDB,
+		db:             database.Conn(),
 		store:          store,
 		analyticsStore: analyticsStore,
 		config:         config,
 	}
 
 	// Create the shared smart recap generator if enabled.
-	// Requires the wrapped *db.DB for admin_settings lookups in the generator.
-	var wrappedDB *db.DB
-	if len(database) > 0 {
-		wrappedDB = database[0]
-	}
-	if config.SmartRecapEnabled && wrappedDB != nil {
+	if config.SmartRecapEnabled {
 		p.smartRecapGenerator = NewSmartRecapGenerator(
 			analyticsStore,
-			wrappedDB,
+			database,
 			SmartRecapGeneratorConfig{
 				Provider:            config.SmartRecapLLMProvider,
 				APIKey:              config.SmartRecapAPIKey,
