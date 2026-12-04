@@ -17,10 +17,10 @@ import (
 // allowAllLimiter is a test double that returns a fixed Allow result.
 type allowAllLimiter struct{ allowed bool }
 
-func (l *allowAllLimiter) Allow(_ context.Context, _ string) bool         { return l.allowed }
-func (l *allowAllLimiter) AllowN(_ context.Context, _ string, _ int) bool { return l.allowed }
+func (l *allowAllLimiter) Allow(_ context.Context, _ string) bool { return l.allowed }
+func (l *allowAllLimiter) Stop()                                  {}
 
-// captureKeyLimiter records the most recent key passed to Allow/AllowN.
+// captureKeyLimiter records the most recent key passed to Allow.
 type captureKeyLimiter struct {
 	lastKey string
 	allow   bool
@@ -30,10 +30,7 @@ func (l *captureKeyLimiter) Allow(_ context.Context, key string) bool {
 	l.lastKey = key
 	return l.allow
 }
-func (l *captureKeyLimiter) AllowN(_ context.Context, key string, _ int) bool {
-	l.lastKey = key
-	return l.allow
-}
+func (l *captureKeyLimiter) Stop() {}
 
 func TestAllow_AllowsWithinBurst(t *testing.T) {
 	rl := NewInMemoryRateLimiter(1, 5, 1000) // 1 req/sec, burst 5
@@ -398,7 +395,11 @@ func TestHandlerFunc_AppliesLimit(t *testing.T) {
 
 func TestUserKeyFunc(t *testing.T) {
 	type userIDKey struct{}
-	kf := UserKeyFunc(userIDKey{})
+	getUserID := func(ctx context.Context) (int64, bool) {
+		id, ok := ctx.Value(userIDKey{}).(int64)
+		return id, ok
+	}
+	kf := UserKeyFunc(getUserID)
 
 	cases := []struct {
 		name string
@@ -411,12 +412,12 @@ func TestUserKeyFunc(t *testing.T) {
 			want: "user:99",
 		},
 		{
-			name: "user ID missing",
+			name: "user ID missing falls back to IP (empty key)",
 			ctx:  context.Background(),
 			want: "",
 		},
 		{
-			name: "wrong type",
+			name: "wrong type falls back to IP (empty key)",
 			ctx:  context.WithValue(context.Background(), userIDKey{}, "not-int64"),
 			want: "",
 		},
@@ -429,5 +430,26 @@ func TestUserKeyFunc(t *testing.T) {
 				t.Errorf("kf() = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestStop_IsIdempotent(t *testing.T) {
+	rl := NewInMemoryRateLimiter(1, 1, 10)
+	rl.Stop()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("second Stop must be a no-op, got panic: %v", r)
+		}
+	}()
+	rl.Stop()
+}
+
+func TestStop_EndsCleanupGoroutine(t *testing.T) {
+	rl := NewInMemoryRateLimiter(1, 1, 10)
+	rl.Stop()
+	select {
+	case <-rl.cleanupDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop must end the cleanup goroutine")
 	}
 }

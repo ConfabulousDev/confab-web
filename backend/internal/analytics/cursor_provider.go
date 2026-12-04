@@ -34,7 +34,7 @@ type cursorRollout struct {
 	downloader       AgentDownloader
 	cachedAgents     [][]*CursorMessage
 	validationErrors []LineValidationError
-	bounds           CursorSessionBounds
+	bounds           cursorSessionMeta
 }
 
 func init() {
@@ -77,7 +77,7 @@ func (p *cursorProvider) Parse(ctx context.Context, input ParseInput) (Rollout, 
 func (p *cursorProvider) ComputeCards(ctx context.Context, rollout Rollout) *ComputeResult {
 	r, ok := rollout.(*cursorRollout)
 	if !ok || r == nil {
-		return ComputeFromCursorRollout(ctx, nil, CursorSessionBounds{})
+		return ComputeFromCursorRollout(ctx, nil, cursorSessionMeta{})
 	}
 	rollouts := r.materialize(ctx)
 	result := ComputeFromCursorRollout(ctx, rollouts, r.bounds)
@@ -202,7 +202,7 @@ func loadCursorMainAndListAgents(ctx context.Context, input ParseInput) ([]*Curs
 // reads the two persisted columns — first_seen (start) and last_message_at /
 // last_sync_at (end). All are nullable; a missing anchor yields a nil pointer
 // and compute degrades to a nil duration.
-func loadCursorSessionBounds(ctx context.Context, input ParseInput) (CursorSessionBounds, error) {
+func loadCursorSessionBounds(ctx context.Context, input ParseInput) (cursorSessionMeta, error) {
 	var firstSeen time.Time
 	var lastMessageAt, lastSyncAt *time.Time
 	row := input.DB.QueryRowContext(ctx, `
@@ -212,11 +212,11 @@ func loadCursorSessionBounds(ctx context.Context, input ParseInput) (CursorSessi
 	`, input.SessionID)
 	if err := row.Scan(&firstSeen, &lastMessageAt, &lastSyncAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return CursorSessionBounds{}, nil
+			return cursorSessionMeta{}, nil
 		}
-		return CursorSessionBounds{}, err
+		return cursorSessionMeta{}, err
 	}
-	return CursorSessionBounds{
+	return cursorSessionMeta{
 		FirstSeen:     &firstSeen,
 		LastMessageAt: lastMessageAt,
 		LastSyncAt:    lastSyncAt,

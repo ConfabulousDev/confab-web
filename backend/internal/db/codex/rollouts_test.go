@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -300,18 +299,6 @@ func TestUpsertRollout_CrossUserNamespacing(t *testing.T) {
 	}
 }
 
-func TestGetRollout_NotFound(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	store, userID, _, ctx := setupCodexEnv(t)
-
-	_, err := store.GetRollout(ctx, userID, rootUUID)
-	if !errors.Is(err, db.ErrRolloutNotFound) {
-		t.Errorf("err = %v, want ErrRolloutNotFound", err)
-	}
-}
-
 func TestGetRollout_OtherUserHidden(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -330,126 +317,12 @@ func TestGetRollout_OtherUserHidden(t *testing.T) {
 	}
 
 	_, err := store.GetRollout(ctx, userB.ID, rootUUID)
-	if !errors.Is(err, db.ErrRolloutNotFound) {
-		t.Errorf("user B reading A's row got err=%v, want ErrRolloutNotFound", err)
+	if !errors.Is(err, errRolloutNotFound) {
+		t.Errorf("user B reading A's row got err=%v, want errRolloutNotFound", err)
 	}
 }
 
-func TestListSubtree_LinearChain(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	store, userID, sessionID, ctx := setupCodexEnv(t)
-
-	// root -> child -> grandchild
-	mustUpsert(t, store, userID, makeParams(rootUUID, sessionID, "r.jsonl", nil))
-	time.Sleep(5 * time.Millisecond)
-	mustUpsert(t, store, userID, makeParams(childUUID, sessionID, "c.jsonl", new(rootUUID)))
-	time.Sleep(5 * time.Millisecond)
-	mustUpsert(t, store, userID, makeParams(grandchildUUID, sessionID, "g.jsonl", new(childUUID)))
-
-	got, err := store.ListSubtree(ctx, userID, rootUUID)
-	if err != nil {
-		t.Fatalf("ListSubtree: %v", err)
-	}
-	if len(got) != 3 {
-		t.Fatalf("len(got) = %d, want 3", len(got))
-	}
-	want := []string{rootUUID, childUUID, grandchildUUID}
-	for i, r := range got {
-		if r.ThreadUUID != want[i] {
-			t.Errorf("got[%d].ThreadUUID = %q, want %q (ordered by created_at ASC)",
-				i, r.ThreadUUID, want[i])
-		}
-	}
-}
-
-func TestListSubtree_Branching(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	store, userID, sessionID, ctx := setupCodexEnv(t)
-
-	// root with two children
-	mustUpsert(t, store, userID, makeParams(rootUUID, sessionID, "r.jsonl", nil))
-	mustUpsert(t, store, userID, makeParams(childUUID, sessionID, "c1.jsonl", new(rootUUID)))
-	mustUpsert(t, store, userID, makeParams(siblingUUID, sessionID, "c2.jsonl", new(rootUUID)))
-
-	got, err := store.ListSubtree(ctx, userID, rootUUID)
-	if err != nil {
-		t.Fatalf("ListSubtree: %v", err)
-	}
-	if len(got) != 3 {
-		t.Fatalf("len(got) = %d, want 3", len(got))
-	}
-	seen := map[string]bool{}
-	for _, r := range got {
-		seen[r.ThreadUUID] = true
-	}
-	for _, u := range []string{rootUUID, childUUID, siblingUUID} {
-		if !seen[u] {
-			t.Errorf("missing %q from subtree", u)
-		}
-	}
-}
-
-func TestListSubtree_RootOnly(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	store, userID, sessionID, ctx := setupCodexEnv(t)
-
-	mustUpsert(t, store, userID, makeParams(rootUUID, sessionID, "r.jsonl", nil))
-
-	got, err := store.ListSubtree(ctx, userID, rootUUID)
-	if err != nil {
-		t.Fatalf("ListSubtree: %v", err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("len(got) = %d, want 1", len(got))
-	}
-	if got[0].ThreadUUID != rootUUID {
-		t.Errorf("ThreadUUID = %q, want %q", got[0].ThreadUUID, rootUUID)
-	}
-}
-
-func TestListSubtree_QueryMissingRootReturnsEmpty(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	store, userID, sessionID, ctx := setupCodexEnv(t)
-
-	// Only a child exists; its parent_thread_uuid is an orphan reference.
-	mustUpsert(t, store, userID, makeParams(childUUID, sessionID, "c.jsonl", new(rootUUID)))
-
-	got, err := store.ListSubtree(ctx, userID, rootUUID)
-	if err != nil {
-		t.Fatalf("ListSubtree(orphan parent): %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("len(got) = %d, want 0 (orphan parent must not appear)", len(got))
-	}
-}
-
-func TestListSubtree_OrphanChildReachableViaOwnUUID(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	store, userID, sessionID, ctx := setupCodexEnv(t)
-
-	// Child references a never-uploaded parent.
-	mustUpsert(t, store, userID, makeParams(childUUID, sessionID, "c.jsonl", new(rootUUID)))
-
-	got, err := store.ListSubtree(ctx, userID, childUUID)
-	if err != nil {
-		t.Fatalf("ListSubtree: %v", err)
-	}
-	if len(got) != 1 || got[0].ThreadUUID != childUUID {
-		t.Errorf("orphan child queried by own UUID: got %d rows, want 1 (the child)", len(got))
-	}
-}
-
-func TestListSubtree_CascadeOnSessionDelete(t *testing.T) {
+func TestRollouts_CascadeOnSessionDelete(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -473,7 +346,7 @@ func TestListSubtree_CascadeOnSessionDelete(t *testing.T) {
 	}
 }
 
-func TestListSubtree_CascadeOnUserDelete(t *testing.T) {
+func TestRollouts_CascadeOnUserDelete(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}

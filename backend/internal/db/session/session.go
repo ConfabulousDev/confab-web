@@ -595,20 +595,6 @@ func (s *Store) UpdateSessionCustomTitle(ctx context.Context, sessionID string, 
 	return nil
 }
 
-// UpdateSessionSuggestedTitle updates the suggested_session_title field for a session.
-func (s *Store) UpdateSessionSuggestedTitle(ctx context.Context, sessionID string, suggestedTitle string) error {
-	if suggestedTitle == "" {
-		return nil
-	}
-
-	query := `UPDATE sessions SET suggested_session_title = $1 WHERE id = $2`
-	_, err := s.conn().ExecContext(ctx, query, suggestedTitle, sessionID)
-	if err != nil {
-		return fmt.Errorf("failed to update suggested session title: %w", err)
-	}
-	return nil
-}
-
 // GetSessionOwnerExternalIDAndProvider returns the user_id, external_id, and
 // canonical provider for a session. Legacy 'Claude Code' rows are normalized
 // to models.ProviderClaudeCode via models.NormalizeProvider so callers can

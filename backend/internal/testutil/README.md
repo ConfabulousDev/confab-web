@@ -85,7 +85,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 | `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port; sets `INSECURE_DEV_MODE` via `t.Setenv`) |
 | `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
 | `client_test.go` | Unit tests (no Docker) for `TestClient` request building |
-| `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts) and `httptest`-recorder helpers |
+| `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts), raw-SQL read-back helpers (`GetUserByEmail`, `IsUserAdmin`, `UserSessionIDs`), and `httptest`-recorder helpers |
 | `storage.go` | `VerifyFileInS3`, `MinioCredentials`, `TestBucket` |
 
 ## Architecture
@@ -125,6 +125,10 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
    - `CreateTestGitHubLink()` - Insert a PR or commit link
    - `CreateTestSearchIndex()` - Upsert a `session_search_index` row with a weight-A tsvector at the current `analytics.SearchIndexVersion`
    - `SeedTokensV2Card()` - Upsert a `session_card_tokens_v2` row (per-model tree) at the current version, for exercising per-model cost aggregation without the analyzer
+   - `SetSessionSuggestedTitle()` - Write `sessions.suggested_session_title` directly (what smart recap generation fills in)
+   - `GetUserByEmail()` - Read a user row by exact email; returns nil when absent
+   - `IsUserAdmin()` - Read `users.is_admin` (fails the test if the user is missing)
+   - `UserSessionIDs()` - List the session IDs a user owns (cascade-delete assertions)
    - `MakeSessionListable()` - Backfill a summary + synced lines onto an already-created session so it passes the `db.ListableSessionPredicate` gate (0407); use for bare `CreateTestSessionWithProvider` sessions that must surface in filter dropdowns
    - `UploadTestChunk()` / `UploadTestTranscript()` / `MinimalTranscript()` - Put transcript chunks in MinIO
    - `VerifyFileInS3()` / `MinioCredentials()` / `TestBucket` - Read back an object, or get the MinIO endpoint, credentials and bucket name
@@ -197,9 +201,11 @@ func TestMyEndpoint_HTTP_Integration(t *testing.T) {
 `apitest.NewServer` sets the env vars the router needs (`CSRF_SECRET_KEY`,
 `ALLOWED_ORIGINS`, `FRONTEND_URL`, `INSECURE_DEV_MODE`), builds a test
 `auth.OAuthConfig`, and calls `testutil.StartTestServer` with
-`api.NewServer(...).SetupRoutes()`. Tests that need a different setup (e.g.
-`internal/admin`'s `setupTestServer`) build their own handler and call
-`testutil.StartTestServer` directly.
+`api.NewServer(...).SetupRoutes()`, registering `Server.Close` in `t.Cleanup` so
+the rate limiters' cleanup goroutines stop. Tests that need a different setup
+(e.g. `internal/admin`'s `setupTestServer`) build their own handler, call
+`testutil.StartTestServer` directly, and register `t.Cleanup(apiServer.Close)`
+themselves (`testutil` cannot import `api`).
 
 ### Authentication Methods
 

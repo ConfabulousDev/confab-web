@@ -16,7 +16,7 @@ Internal packages for the Confab backend server. All packages live under
 | `codex` | Parser for OpenAI Codex CLI rollout JSONL — `ParseRollout` returns a normalized `ParsedRollout` (turns, tool calls, token usage, compactions) consumed by analytics | Changing how Codex rollouts are interpreted, adding new event types |
 | `db` | Database connection, shared types (`SessionListItem`, `SessionDetail`), error sentinels, helpers | Changing connection pooling, adding shared DB types |
 | `db/access` | Session access checks and share CRUD | Changing share permissions, access control rules |
-| `db/codex` | Codex rollout sidecar store (`codex_rollouts` table): `UpsertRollout`, `GetRollout`, `ListSubtree` recursive CTE. Records the parent-child thread tree without modifying `sessions` | Changing Codex parent-child thread storage, adding sidecar fields |
+| `db/codex` | Codex rollout sidecar store (`codex_rollouts` table): `UpsertRollout` (write-only; no read API yet). Records the parent-child thread tree without modifying `sessions` | Changing Codex parent-child thread storage, adding sidecar fields |
 | `db/cursor` | Cursor session metadata sidecar store (`cursor_session_meta` table): `UpsertModel` persists the model name the CLI sends as `metadata.model` (first non-empty wins) | Changing Cursor per-session metadata storage, adding sidecar fields |
 | `db/dbadmincardinvalidations` | Admin card invalidation audit table + smart-recap quota-bypass signal (CF-343); `session_title` target marking + provider filter (nbrd) | Changing card invalidation semantics, audit shape, title candidate predicate |
 | `db/dbadminsettings` | Admin settings key-value store (`admin_settings` table) | Adding new admin-configurable settings |

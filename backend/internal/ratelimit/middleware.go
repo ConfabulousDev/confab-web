@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -47,27 +48,20 @@ func MiddlewareWithKey(limiter RateLimiter, keyFunc func(*http.Request) string) 
 	}
 }
 
-// HandlerFunc wraps a single handler function with rate limiting
-// Useful for applying different limits to specific endpoints
+// HandlerFunc wraps a single handler function with IP-keyed rate limiting.
+// Shorthand for Middleware(limiter)(handler) at per-route call sites.
 func HandlerFunc(limiter RateLimiter, handler http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		key := clientip.FromRequest(r).RateLimitKey
-		if !limiter.Allow(r.Context(), key) {
-			denyRequest(w, r, key)
-			return
-		}
-		handler(w, r)
-	}
+	return Middleware(limiter)(handler).ServeHTTP
 }
 
-// UserKeyFunc extracts user ID from context for rate limiting by user
-// Use with MiddlewareWithKey for authenticated endpoints
-func UserKeyFunc(userIDKey any) func(*http.Request) string {
+// UserKeyFunc keys rate limiting by the authenticated user ID that getUserID
+// reads from the request context (pass auth.GetUserID). Returns "" when no user
+// is present, so MiddlewareWithKey falls back to the client IP.
+func UserKeyFunc(getUserID func(context.Context) (int64, bool)) func(*http.Request) string {
 	return func(r *http.Request) string {
-		if userID, ok := r.Context().Value(userIDKey).(int64); ok {
+		if userID, ok := getUserID(r.Context()); ok {
 			return fmt.Sprintf("user:%d", userID)
 		}
-		// Fallback to IP if no user ID in context
 		return ""
 	}
 }

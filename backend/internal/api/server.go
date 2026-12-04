@@ -140,6 +140,17 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 	}
 }
 
+// Close stops the rate limiters' background cleanup goroutines. Call it after
+// the HTTP server has shut down. Safe to call more than once.
+func (s *Server) Close() {
+	for _, l := range []ratelimit.RateLimiter{
+		s.globalLimiter, s.authLimiter, s.uploadLimiter,
+		s.validationLimiter, s.clientErrorLimiter, s.externalReadLimiter,
+	} {
+		l.Stop()
+	}
+}
+
 // parseAllowedOrigins parses the ALLOWED_ORIGINS env var into one list of
 // normalized serialized origins ("scheme://host[:port]"), the exact form a
 // browser sends in the Origin header. The same list feeds the CORS middleware,
@@ -376,7 +387,7 @@ func (s *Server) SetupRoutes() http.Handler {
 			// Sync endpoints with user-based rate limiting and zstd decompression
 			r.Group(func(r chi.Router) {
 				// Rate limit by user ID (not IP) to allow backfill of many sessions
-				r.Use(ratelimit.MiddlewareWithKey(s.uploadLimiter, ratelimit.UserKeyFunc(auth.GetUserIDContextKey())))
+				r.Use(ratelimit.MiddlewareWithKey(s.uploadLimiter, ratelimit.UserKeyFunc(auth.GetUserID)))
 				// Decompress zstd-compressed request bodies
 				r.Use(decompressMiddleware())
 
@@ -520,7 +531,7 @@ func (s *Server) SetupRoutes() http.Handler {
 		// Uses canonical access model (CF-132) for session access control
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAPIKey(s.db, s.oauthConfig.AllowedEmailDomains))
-			r.Use(ratelimit.MiddlewareWithKey(s.externalReadLimiter, ratelimit.UserKeyFunc(auth.GetUserIDContextKey())))
+			r.Use(ratelimit.MiddlewareWithKey(s.externalReadLimiter, ratelimit.UserKeyFunc(auth.GetUserID)))
 
 			// e6e0: the caller's own sessions for `confab list` (static
 			// segment, so chi matches it ahead of /sessions/{id}).

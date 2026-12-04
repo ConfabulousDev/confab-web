@@ -80,29 +80,6 @@ func IncrementForMonth(ctx context.Context, conn *sql.DB, userID int64, month st
 	return nil
 }
 
-// GetCount returns the compute count for the current month (0 if row missing or stale).
-func GetCount(ctx context.Context, conn *sql.DB, userID int64) (int, error) {
-	return getCountForMonth(ctx, conn, userID, CurrentMonth())
-}
-
-// getCountForMonth is GetCount with an explicit month parameter.
-func getCountForMonth(ctx context.Context, conn *sql.DB, userID int64, month string) (int, error) {
-	query := `
-		SELECT compute_count FROM smart_recap_quota
-		WHERE user_id = $1 AND quota_month = $2
-	`
-
-	var count int
-	err := conn.QueryRowContext(ctx, query, userID, month).Scan(&count)
-	if err == sql.ErrNoRows {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("failed to get quota count: %w", err)
-	}
-	return count, nil
-}
-
 // UserStats contains per-user smart recap statistics for admin display.
 type UserStats struct {
 	UserID                int64

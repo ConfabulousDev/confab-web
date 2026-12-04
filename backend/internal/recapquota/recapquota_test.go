@@ -215,10 +215,11 @@ func TestIncrement_StaleMonth(t *testing.T) {
 		t.Fatalf("Increment failed: %v", err)
 	}
 
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
+	quota, err := recapquota.GetOrCreate(ctx, conn, user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 1 {
 		t.Errorf("ComputeCount = %d, want 1 (stale month reset + 1)", count)
 	}
@@ -242,95 +243,13 @@ func TestIncrement_NoRecord(t *testing.T) {
 		t.Fatalf("Increment failed: %v", err)
 	}
 
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
-	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
-	}
-	if count != 1 {
-		t.Errorf("count = %d, want 1", count)
-	}
-}
-
-func TestGetCount_CurrentMonth(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-
-	user := testutil.CreateTestUser(t, env, "getcount@test.com", "GetCount User")
-	ctx := context.Background()
-	conn := env.DB.Conn()
-
-	// Create and increment 3 times
-	_, err := recapquota.GetOrCreate(ctx, conn, user.ID)
+	quota, err := recapquota.GetOrCreate(ctx, conn, user.ID)
 	if err != nil {
 		t.Fatalf("GetOrCreate failed: %v", err)
 	}
-	for i := range 3 {
-		if err := recapquota.Increment(ctx, conn, user.ID); err != nil {
-			t.Fatalf("Increment failed at %d: %v", i, err)
-		}
-	}
-
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
-	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
-	}
-	if count != 3 {
-		t.Errorf("count = %d, want 3", count)
-	}
-}
-
-func TestGetCount_StaleMonth(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-
-	user := testutil.CreateTestUser(t, env, "getstale@test.com", "GetStale User")
-	ctx := context.Background()
-	conn := env.DB.Conn()
-
-	// Insert old-month row
-	_, err := conn.ExecContext(ctx, `
-		INSERT INTO smart_recap_quota (user_id, compute_count, quota_month)
-		VALUES ($1, 42, '2020-01')
-	`, user.ID)
-	if err != nil {
-		t.Fatalf("failed to insert: %v", err)
-	}
-
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
-	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("count = %d, want 0 (stale month)", count)
-	}
-}
-
-func TestGetCount_NoRecord(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-
-	user := testutil.CreateTestUser(t, env, "getnorecord@test.com", "GetNoRecord User")
-	ctx := context.Background()
-	conn := env.DB.Conn()
-
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
-	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("count = %d, want 0 (no record)", count)
+	count := quota.ComputeCount
+	if count != 1 {
+		t.Errorf("count = %d, want 1", count)
 	}
 }
 

@@ -561,7 +561,7 @@ func trySessionAuth(r *http.Request, database *db.DB) *sessionAuthResult {
 // internally so mutating requests from the demo identity get the
 // documented 403. Both are inert when DemoIdentityEmail is empty.
 func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	readOnlyGate := enforceReadOnly(database)
+	readOnlyGate := enforceReadOnly()
 	return func(next http.Handler) http.Handler {
 		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -604,7 +604,7 @@ func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) htt
 // succeeds, falls back to auto-impersonate as the read-only demo user.
 // Chains enforceReadOnly internally.
 func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	readOnlyGate := enforceReadOnly(database)
+	readOnlyGate := enforceReadOnly()
 	return func(next http.Handler) http.Handler {
 		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -654,7 +654,7 @@ func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Hand
 // makes the read-only demo flow work for "canonical access" endpoints
 // like GET /sessions/{id}.
 func OptionalAuth(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	readOnlyGate := enforceReadOnly(database)
+	readOnlyGate := enforceReadOnly()
 	return func(next http.Handler) http.Handler {
 		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

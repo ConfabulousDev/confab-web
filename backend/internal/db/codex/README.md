@@ -11,30 +11,27 @@ package only records the thread tree shape and per-thread metadata.
 | File | Role |
 |------|------|
 | `store.go` | `Store` struct |
-| `rollouts.go` | `Rollout` type, `UpsertRolloutParams`, `UpsertRollout`, `GetRollout`, `ListSubtree` (recursive CTE) |
+| `rollouts.go` | `UpsertRolloutParams`, `UpsertRollout` |
 | `rollouts_test.go` | Integration tests (Docker-backed) |
+| `rollouts_helpers_test.go` | Test-only read-back: `Rollout` row type, `(*Store).GetRollout`, `errRolloutNotFound` |
 
 ## Key API
 
 - **`UpsertRollout(ctx, userID, params)`** — Inserts or updates a `codex_rollouts` row keyed on `(user_id, thread_uuid)`. Idempotent under re-call: first-write-wins on `parent_thread_uuid`; free-form fields (`rollout_path`, `cwd`, `model`, `source`, `thread_source`, `agent_*`) preserve their stored value when the incoming value is empty, and overwrite when the incoming value is non-empty. `updated_at` advances on every successful call.
-- **`GetRollout(ctx, userID, threadUUID)`** — Returns one row by `(user_id, thread_uuid)`. Returns `db.ErrRolloutNotFound` when no such row exists.
-- **`ListSubtree(ctx, userID, rootThreadUUID)`** — Returns the row matching `rootThreadUUID` plus every descendant reachable through `parent_thread_uuid` edges, ordered by `created_at ASC`. Uses `UNION` (not `UNION ALL`) so any cycle in the input terminates naturally via per-iteration row deduplication. Returns an empty (nil) slice when the root UUID does not exist (orphan-parent queries).
-
-Only `UpsertRollout` has a production caller (the sync handler). `GetRollout` and `ListSubtree` are currently exercised only by this package's tests; they are kept as the read API for a future thread-tree view (see `internal/analytics/PROVIDER_EXTENSION.md`).
+The package is write-only: nothing in production reads `codex_rollouts` yet. Tests read rows back through the test-only `GetRollout` helper in `rollouts_helpers_test.go`. A future thread-tree view adds its read API here (see How to Extend).
 
 ## Invariants
 
 - **Composite PK `(user_id, thread_uuid)`** — UUIDs are user-local. Two users may legitimately hold the same `thread_uuid`; they get independent rows.
-- **No FK on `parent_thread_uuid`** — Upload order is not guaranteed. A child rollout may be ingested before its parent. Read paths must tolerate missing parents (the recursive CTE just yields nothing for orphan-parent queries).
+- **No FK on `parent_thread_uuid`** — Upload order is not guaranteed. A child rollout may be ingested before its parent. Any future read path must tolerate missing parents.
 - **First-write-wins on `parent_thread_uuid`** — Once a row has a non-null parent, later upserts cannot overwrite it (`COALESCE(codex_rollouts.parent_thread_uuid, EXCLUDED.parent_thread_uuid)`). A `nil → set` transition is allowed; a `set → different value` is silently preserved as the original.
 - **Cascade deletes** — `ON DELETE CASCADE` from both `users(id)` and `sessions(id)` (via `hosted_session_id`) removes rollout rows when the owner or hosted session is deleted.
-- **NULL string columns scan as `""`** — `GetRollout` and `ListSubtree` both apply `COALESCE(<col>, '')` in their SELECT so callers never see Go-zero-vs-NULL ambiguity. Only `parent_thread_uuid` (`*string`) retains nullability.
+- **Free-form string columns are nullable** — readers should select `COALESCE(<col>, '')` (as the test read-back does) so callers never see Go-zero-vs-NULL ambiguity. Only `parent_thread_uuid` (`*string`) keeps its nullability.
 
 ## How to Extend
 
-1. **New scalar field**: add a `VARCHAR(...)` column in a new migration, append to `UpsertRolloutParams`, the upsert SQL (both the INSERT column list and the `ON CONFLICT DO UPDATE SET` block), and `rolloutColumns` + the `scanRollout` helper. Add a length check in `validation/input.go` and a unit test for the overflow case.
-2. **`ListChildren` (direct children only)**: add a non-recursive variant once a frontend endpoint actually needs it. The current `ListSubtree` is sufficient for tree rendering.
-3. **Reverse lookup (root from leaf)**: a recursive CTE walking `parent_thread_uuid` upward can be added. Use the same `UNION`-not-`UNION ALL` pattern.
+1. **New scalar field**: add a `VARCHAR(...)` column in a new migration, append to `UpsertRolloutParams` and the upsert SQL (both the INSERT column list and the `ON CONFLICT DO UPDATE SET` block), and to the test-only `Rollout` read-back in `rollouts_helpers_test.go`. Add a length check in `validation/input.go` and a unit test for the overflow case.
+2. **Thread-tree read API**: when a frontend view needs it, add a `ListSubtree` recursive CTE over `parent_thread_uuid` (scoped to `user_id`). Use `UNION`, not `UNION ALL`, so a cycle in the input terminates via per-iteration deduplication, and tolerate orphan parents (the CTE yields nothing). A previous unused version was removed in 43bt; git history has it.
 
 ## Wire Path (CF-385)
 
@@ -50,4 +47,4 @@ Integration tests live in `rollouts_test.go` and require Docker (Postgres contai
 
 ## Dependencies
 
-- `github.com/ConfabulousDev/confab-web/internal/db` — Root DB package (`DB` handle, `ErrRolloutNotFound` sentinel)
+- `github.com/ConfabulousDev/confab-web/internal/db` — Root DB package (`DB` handle)

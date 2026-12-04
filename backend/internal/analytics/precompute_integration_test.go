@@ -2391,9 +2391,9 @@ func TestIndependentThresholds_SmartRecapTimeThreshold_RegularFresh(t *testing.T
 // Precompute Quota Month Integration Tests
 // =============================================================================
 
-// TestPrecomputeQuota_StaleMonthReturnsZero verifies that GetCount returns 0
-// when the stored quota_month is from a previous month, ensuring the precompute
-// worker correctly allows quota-exceeded users to generate again in a new month.
+// TestPrecomputeQuota_StaleMonthReturnsZero verifies that GetOrCreate (the
+// precompute worker's quota read) returns 0 when the stored quota_month is from
+// a previous month, so quota-exceeded users can generate again in a new month.
 func TestPrecomputeQuota_StaleMonthReturnsZero(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -2415,17 +2415,18 @@ func TestPrecomputeQuota_StaleMonthReturnsZero(t *testing.T) {
 		t.Fatalf("failed to insert quota: %v", err)
 	}
 
-	// GetCount for current month should return 0 (stale month)
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
+	// The current-month read should return 0 (stale month)
+	quota, err := recapquota.GetOrCreate(ctx, conn, user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 0 {
 		t.Errorf("expected count=0 for stale month, got %d", count)
 	}
 }
 
-// TestPrecomputeQuota_CurrentMonthPreserved verifies that GetCount returns the
+// TestPrecomputeQuota_CurrentMonthPreserved verifies that GetOrCreate returns the
 // correct count when the stored quota_month matches the current month.
 func TestPrecomputeQuota_CurrentMonthPreserved(t *testing.T) {
 	if testing.Short() {
@@ -2448,10 +2449,11 @@ func TestPrecomputeQuota_CurrentMonthPreserved(t *testing.T) {
 		t.Fatalf("failed to insert quota: %v", err)
 	}
 
-	count, err := recapquota.GetCount(ctx, conn, user.ID)
+	quota, err := recapquota.GetOrCreate(ctx, conn, user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 50 {
 		t.Errorf("expected count=50 for current month, got %d", count)
 	}

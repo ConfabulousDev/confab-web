@@ -26,6 +26,7 @@ func TestCompressionMiddleware(t *testing.T) {
 	mockOAuth := &auth.OAuthConfig{}
 
 	server := NewServer(mockDB, mockStorage, mockOAuth, nil, BuildInfo{})
+	t.Cleanup(server.Close)
 	handler := server.SetupRoutes()
 
 	t.Run("compresses JSON responses when client accepts gzip", func(t *testing.T) {
@@ -156,6 +157,7 @@ func TestCompressionSavings(t *testing.T) {
 	mockOAuth := &auth.OAuthConfig{}
 
 	server := NewServer(mockDB, mockStorage, mockOAuth, nil, BuildInfo{})
+	t.Cleanup(server.Close)
 	handler := server.SetupRoutes()
 
 	// Get uncompressed response
@@ -210,6 +212,7 @@ func TestBrotliCompression(t *testing.T) {
 	mockOAuth := &auth.OAuthConfig{}
 
 	server := NewServer(mockDB, mockStorage, mockOAuth, nil, BuildInfo{})
+	t.Cleanup(server.Close)
 	handler := server.SetupRoutes()
 
 	t.Run("compresses with Brotli when client accepts br", func(t *testing.T) {

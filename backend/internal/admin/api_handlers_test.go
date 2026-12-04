@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,8 +19,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
-	"github.com/ConfabulousDev/confab-web/internal/db"
-	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
 	dbuser "github.com/ConfabulousDev/confab-web/internal/db/user"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/models"
@@ -43,6 +40,7 @@ func setupTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.Test
 	}
 
 	apiServer := api.NewServer(env.DB, env.Storage, &oauthConfig, nil, api.BuildInfo{})
+	t.Cleanup(apiServer.Close)
 	handler := apiServer.SetupRoutes()
 
 	return testutil.StartTestServer(t, env, handler)
@@ -609,8 +607,8 @@ func TestAdminCreateUserAPI(t *testing.T) {
 			t.Errorf("expected error %q, got %q", want, body["error"])
 		}
 
-		if _, err := (&dbauth.Store{DB: env.DB}).GetUserByEmail(t.Context(), "newuser@example.com"); !errors.Is(err, db.ErrUserNotFound) {
-			t.Errorf("expected no user row for rejected password, got err=%v", err)
+		if u := testutil.GetUserByEmail(t, env, "newuser@example.com"); u != nil {
+			t.Errorf("expected no user row for rejected password, found user %d", u.ID)
 		}
 	})
 
@@ -732,10 +730,7 @@ func TestAdminDeleteUserAPI(t *testing.T) {
 		}
 
 		// Verify target sessions gone from DB (CASCADE)
-		ids, err := userStore.GetUserSessionIDs(env.Ctx, target.ID)
-		if err != nil {
-			t.Fatalf("GetUserSessionIDs failed: %v", err)
-		}
+		ids := testutil.UserSessionIDs(t, env, target.ID)
 		if len(ids) != 0 {
 			t.Errorf("expected 0 sessions for deleted user, got %d", len(ids))
 		}
@@ -762,10 +757,7 @@ func TestAdminDeleteUserAPI(t *testing.T) {
 
 		// Verify bystander session still in DB
 		_ = targetSession1 // used above for S3 key construction
-		bystanderIDs, err := userStore.GetUserSessionIDs(env.Ctx, bystander.ID)
-		if err != nil {
-			t.Fatalf("bystander GetUserSessionIDs failed: %v", err)
-		}
+		bystanderIDs := testutil.UserSessionIDs(t, env, bystander.ID)
 		if len(bystanderIDs) != 1 {
 			t.Errorf("expected 1 session for bystander, got %d", len(bystanderIDs))
 		}

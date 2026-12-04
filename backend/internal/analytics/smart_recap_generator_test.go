@@ -188,7 +188,7 @@ func (f *generatorTestFixture) requireSuccessfulGeneration(t *testing.T, result 
 // TestSmartRecapGenerator_NoQuotaRowSucceeds verifies that generation succeeds
 // even when no quota row exists for the user. Increment() now UPSERTs, so the
 // quota row is created automatically with count=1. This was the original bug:
-// the worker path used GetCount() (doesn't create quota row), and Increment()
+// the worker path used a read-only count (no quota row created), and Increment()
 // failed for users without a row.
 func TestSmartRecapGenerator_NoQuotaRowSucceeds(t *testing.T) {
 	if testing.Short() {
@@ -204,10 +204,11 @@ func TestSmartRecapGenerator_NoQuotaRowSucceeds(t *testing.T) {
 	f.requireSuccessfulGeneration(t, result)
 
 	// Verify quota was auto-created with count=1
-	count, err := recapquota.GetCount(context.Background(), f.conn, f.user.ID)
+	quota, err := recapquota.GetOrCreate(context.Background(), f.conn, f.user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 1 {
 		t.Errorf("quota count = %d, want 1", count)
 	}
@@ -231,10 +232,11 @@ func TestSmartRecapGenerator_QuotaIncrementSuccessAllowsGeneration(t *testing.T)
 	f.requireSuccessfulGeneration(t, result)
 
 	// Verify quota was incremented
-	count, err := recapquota.GetCount(context.Background(), f.conn, f.user.ID)
+	quota, err := recapquota.GetOrCreate(context.Background(), f.conn, f.user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 1 {
 		t.Errorf("quota count = %d, want 1", count)
 	}
@@ -306,10 +308,11 @@ func TestSmartRecapGenerator_OpenAIIncompleteFailsWithoutCardOrQuota(t *testing.
 	if result.Card != nil {
 		t.Error("no card should be returned on failure")
 	}
-	count, err := recapquota.GetCount(context.Background(), f.conn, f.user.ID)
+	quota, err := recapquota.GetOrCreate(context.Background(), f.conn, f.user.ID)
 	if err != nil {
-		t.Fatalf("GetCount failed: %v", err)
+		t.Fatalf("GetOrCreate failed: %v", err)
 	}
+	count := quota.ComputeCount
 	if count != 0 {
 		t.Errorf("quota count = %d, want 0 (failed generations are free)", count)
 	}

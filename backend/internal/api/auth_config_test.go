@@ -527,6 +527,7 @@ func TestAuthConfigSmartRecapEnabledReportsEffectiveState(t *testing.T) {
 				t.Setenv(k, tt.env[k])
 			}
 			s := NewServer(nil, nil, &auth.OAuthConfig{}, nil, BuildInfo{})
+			t.Cleanup(s.Close)
 			req := httptest.NewRequest("GET", "/api/v1/auth/config", nil)
 			rr := httptest.NewRecorder()
 

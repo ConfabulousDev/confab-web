@@ -227,14 +227,6 @@ func validate(d Document) error {
 	return nil
 }
 
-// expireCache is a test-only seam that backdates the cached fetch time so the
-// next Effective() refetches.
-func expireCache(s *Source) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.fetchedAt = time.Time{}
-}
-
 // envSourceURL resolves PRICING_SOURCE_URL: present (even empty) wins as-is so
 // an operator can disable fetching with PRICING_SOURCE_URL=""; absent falls
 // back to the canonical default.

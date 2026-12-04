@@ -76,13 +76,12 @@ type ExecuteRequest struct {
 
 // ExecuteResult reports the outcome of a chunked execute. On success, CorrelationID
 // is populated and Result contains the aggregated counts from all committed batches.
-// On partial failure, Err is set and CompletedBatches / Result reflect the progress
-// that committed before the failure.
+// On partial failure, Execute returns the error alongside the result, and
+// CompletedBatches / Result reflect the progress that committed before the failure.
 type ExecuteResult struct {
 	CorrelationID    uuid.UUID
 	Result           CountResult
 	CompletedBatches int
-	Err              error
 }
 
 // AuditRow is a single row returned by ListRecent / ListByCorrelationID.
@@ -297,7 +296,6 @@ func (s *Store) Execute(ctx context.Context, req ExecuteRequest) (*ExecuteResult
 
 		perTarget, err := s.executeBatch(ctx, req, t, batch, res.CorrelationID)
 		if err != nil {
-			res.Err = err
 			return res, err
 		}
 		res.Result.AffectedSessions += len(batch)

@@ -9,11 +9,11 @@ In-memory token-bucket rate limiter with HTTP middleware for per-IP and per-user
 | `ratelimit.go` | `RateLimiter` interface and `InMemoryRateLimiter` implementation with background cleanup and a bucket-count cap |
 | `middleware.go` | HTTP middleware and handler wrappers that enforce rate limits |
 | `middleware_test.go` | Tests for `clientip` integration and rate-limit key derivation |
-| `ratelimit_test.go` | Tests for the token-bucket implementation (`Allow`, `AllowN`, burst, per-key isolation, concurrent `getLimiter`, `cleanupOldLimiters`, bucket-cap eviction, `Stop`) plus middleware behavior (`Middleware`, `MiddlewareWithKey`, `HandlerFunc`, `UserKeyFunc`) |
+| `ratelimit_test.go` | Tests for the token-bucket implementation (`Allow`, `AllowN`, burst, per-key isolation, concurrent `getLimiter`, `cleanupOldLimiters`, bucket-cap eviction, `Stop` termination and idempotence) plus middleware behavior (`Middleware`, `MiddlewareWithKey`, `HandlerFunc`, `UserKeyFunc`) |
 
 ## Key Types
 
-- **`RateLimiter`** -- Interface with `Allow(ctx, key) bool` and `AllowN(ctx, key, n) bool`. Allows swapping between in-memory and distributed (e.g., Redis) implementations.
+- **`RateLimiter`** -- Interface with `Allow(ctx, key) bool` and `Stop()` (releases background resources; must be safe to call more than once). Allows swapping between in-memory and distributed (e.g., Redis) implementations.
 - **`InMemoryRateLimiter`** -- Token-bucket implementation using `golang.org/x/time/rate`. One bucket per key (IP, user ID, etc.), with background goroutine cleanup of stale buckets.
 
 ## Key API
@@ -22,22 +22,22 @@ In-memory token-bucket rate limiter with HTTP middleware for per-IP and per-user
 
 - **`NewInMemoryRateLimiter(rps float64, burst int, maxBuckets int) *InMemoryRateLimiter`** -- Creates a limiter. `rps` is requests per second; `burst` is the maximum burst size; `maxBuckets` caps the number of live per-key buckets (a value `<= 0` disables the cap). Starts a background cleanup goroutine.
 - **`(*InMemoryRateLimiter).Allow(ctx, key) bool`** -- Checks if one request is allowed for the given key.
-- **`(*InMemoryRateLimiter).AllowN(ctx, key, n) bool`** -- Checks if `n` requests are allowed.
-- **`(*InMemoryRateLimiter).Stop()`** -- Stops the background cleanup goroutine.
+- **`(*InMemoryRateLimiter).AllowN(ctx, key, n) bool`** -- Checks if `n` requests are allowed (`Allow` delegates to it with `n=1`). Not part of the `RateLimiter` interface.
+- **`(*InMemoryRateLimiter).Stop()`** -- Stops the background cleanup goroutine. Idempotent (`sync.Once`).
 
 ### Middleware
 
 - **`Middleware(limiter RateLimiter) func(http.Handler) http.Handler`** -- Rate limits by composite client IP key from `clientip.FromRequest`.
 - **`MiddlewareWithKey(limiter, keyFunc) func(http.Handler) http.Handler`** -- Rate limits using a custom key extractor. Falls back to IP key if the function returns empty.
-- **`HandlerFunc(limiter, handler) http.HandlerFunc`** -- Wraps a single handler with rate limiting. Useful for per-endpoint limits.
-- **`UserKeyFunc(userIDKey) func(*http.Request) string`** -- Key extractor that reads a user ID from context for per-user rate limiting.
+- **`HandlerFunc(limiter, handler) http.HandlerFunc`** -- Wraps a single handler with IP-keyed rate limiting; shorthand for `Middleware(limiter)(handler)`. Useful for per-endpoint limits.
+- **`UserKeyFunc(getUserID func(context.Context) (int64, bool)) func(*http.Request) string`** -- Key extractor for per-user rate limiting; returns `user:<id>`, or `""` (IP fallback) when `getUserID` finds no user. `api` passes `auth.GetUserID`; this package does not import `auth`.
 
 ## How to Extend
 
 ### Adding a distributed (Redis) rate limiter
 
 1. Create a new type that implements the `RateLimiter` interface.
-2. Implement `Allow` and `AllowN` using Redis commands (e.g., `INCR` with `EXPIRE`, or a Lua script for sliding windows).
+2. Implement `Allow` using Redis commands (e.g., `INCR` with `EXPIRE`, or a Lua script for sliding windows), and `Stop` to release the client.
 3. No changes to middleware are needed; it works with any `RateLimiter` implementation.
 
 ### Adding per-endpoint rate limits
@@ -51,7 +51,7 @@ In-memory token-bucket rate limiter with HTTP middleware for per-IP and per-user
 - **Background cleanup prevents memory leaks.** Stale buckets (unused for 10 minutes) are cleaned up every 5 minutes by a background goroutine.
 - **Bucket cap bounds memory between cleanups.** Cleanup only runs every 5 minutes, so `maxBuckets` caps live buckets in the meantime; on overflow the oldest (least-recently-used) buckets are evicted to admit new keys. `bucketCount` (an `atomic.Int64`) tracks the live count; it is a **soft** bound that may transiently overshoot the cap under concurrent inserts or drift slightly from the true map size — acceptable, since the cap only needs to prevent unbounded growth.
 - **Cleanup and eviction race `AllowN` (accepted).** Removing a bucket is not atomic with `AllowN`, so a request racing the removal of an idle bucket can spend tokens from the removed bucket while the next request gets a fresh one, or re-create the key's bucket just before its `lastAccess` entry is deleted, leaving a bucket that cleanup and eviction skip until the key is used again; the window is narrow, the untracked bucket still counts toward `bucketCount`, and the impact is negligible, so no lock is taken (xzhe).
-- **`Stop()` must be called on shutdown.** Failing to call `Stop` will leak the cleanup goroutine.
+- **`Stop()` is called on shutdown.** `api.Server.Close` stops all six server limiters; `cmd/server` calls it after `http.Server.Shutdown`, and the test servers call it from `t.Cleanup`. A limiter that is never stopped leaks its cleanup goroutine.
 - **Concurrent safety.** `sync.Map` is used for the limiter and last-access stores; no external locking is needed.
 
 ## Design Decisions
@@ -70,7 +70,7 @@ In-memory token-bucket rate limiter with HTTP middleware for per-IP and per-user
 go test ./internal/ratelimit/...
 ```
 
-Tests cover the token-bucket implementation (burst handling, per-key isolation, the `LoadOrStore` race in `getLimiter`, `cleanupOldLimiters` eviction, bucket-cap eviction of the oldest key and the bounded-map guarantee under sequential and concurrent load, and `Stop` termination), middleware behavior (allowed and blocked requests), the `MiddlewareWithKey` custom-key path and IP fallback, the `HandlerFunc` wrapper, and `UserKeyFunc` extraction.
+Tests cover the token-bucket implementation (burst handling, per-key isolation, the `LoadOrStore` race in `getLimiter`, `cleanupOldLimiters` eviction, bucket-cap eviction of the oldest key and the bounded-map guarantee under sequential and concurrent load, and `Stop` termination and idempotence), middleware behavior (allowed and blocked requests), the `MiddlewareWithKey` custom-key path and IP fallback, the `HandlerFunc` wrapper, and `UserKeyFunc` extraction.
 
 ## Dependencies
 

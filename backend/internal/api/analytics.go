@@ -380,8 +380,6 @@ type smartRecapContext struct {
 	sessionProvider string
 	externalID      string
 	lineCount       int64
-	transcript      string         // pre-built XML transcript (empty if not yet built)
-	idMap           map[int]string // sequential ID -> UUID map for transcript
 	cardStats       map[string]any // computed card data for LLM context
 	response        *analytics.AnalyticsResponse
 	log             *slog.Logger
@@ -397,7 +395,7 @@ type smartRecapContext struct {
 // - If a cached smart recap exists: return it (regardless of staleness)
 // - If no smart recap exists: generate synchronously (first-time only)
 // Staleness-based regeneration is handled by background worker and manual regenerate endpoint.
-// If transcript is empty, the transcript will be downloaded and built via streaming when generation is needed.
+// The transcript is downloaded and built via streaming only when generation is needed.
 // isOwner controls whether quota info is included in the response (private to owner).
 // cardStats contains the computed analytics cards to include in the LLM prompt for context.
 // If smart recap generation fails, an error is added to response.CardErrors for graceful degradation.
@@ -456,14 +454,10 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 		return
 	}
 
-	transcript := sc.transcript
-	idMap := sc.idMap
+	transcript, idMap := providerTranscriptForRecap(ctx, sc.database, sc.store, sc.sessionID, sc.sessionUserID, sc.sessionProvider, sc.externalID, sc.log)
 	if transcript == "" {
-		transcript, idMap = providerTranscriptForRecap(ctx, sc.database, sc.store, sc.sessionID, sc.sessionUserID, sc.sessionProvider, sc.externalID, sc.log)
-		if transcript == "" {
-			addCardError("Failed to download transcript for smart recap")
-			return
-		}
+		addCardError("Failed to download transcript for smart recap")
+		return
 	}
 
 	input := analytics.GenerateInput{

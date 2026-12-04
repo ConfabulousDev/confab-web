@@ -975,7 +975,6 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 	t.Run("bootstrap succeeds when domain matches", func(t *testing.T) {
 		env := testutil.SetupTestEnvironment(t)
 		defer env.Cleanup(t)
-		authStore := &dbauth.Store{DB: env.DB}
 
 		ctx := context.Background()
 
@@ -988,9 +987,9 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 		}
 
 		// Verify user was created
-		user, err := authStore.GetUserByEmail(ctx, "admin@company.com")
-		if err != nil {
-			t.Fatalf("GetUserByEmail failed: %v", err)
+		user := testutil.GetUserByEmail(t, env, "admin@company.com")
+		if user == nil {
+			t.Fatalf("user %q not found", "admin@company.com")
 		}
 		if user.Email != "admin@company.com" {
 			t.Errorf("expected email admin@company.com, got %s", user.Email)

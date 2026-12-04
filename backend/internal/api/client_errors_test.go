@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +18,7 @@ func TestHandleReportClientErrors(t *testing.T) {
 		req := httptest.NewRequest("POST", "/api/v1/client-errors", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if authenticated {
-			ctx := context.WithValue(req.Context(), auth.GetUserIDContextKey(), int64(42))
+			ctx := auth.SetUserIDForTest(req.Context(), int64(42))
 			req = req.WithContext(ctx)
 		}
 		rr := httptest.NewRecorder()

@@ -163,6 +163,7 @@ func main() {
 	if err := httpServer.Shutdown(ctx); err != nil {
 		logFatal("server forced to shutdown", "error", err)
 	}
+	server.Close()
 
 	logger.Info("server stopped")
 }

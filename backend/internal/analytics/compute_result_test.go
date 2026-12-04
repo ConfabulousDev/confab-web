@@ -57,7 +57,7 @@ func TestOpenCodeComputeWithEmptyMainRolloutReturnsEmptyMapsNotNull(t *testing.T
 }
 
 func TestCursorComputeWithNoRolloutsReturnsEmptyMapsNotNull(t *testing.T) {
-	assertStoredMapsAreEmptyObjects(t, ComputeFromCursorRollout(context.Background(), nil, CursorSessionBounds{}))
+	assertStoredMapsAreEmptyObjects(t, ComputeFromCursorRollout(context.Background(), nil, cursorSessionMeta{}))
 }
 
 func TestOpenCodeComputeCardsWithForeignRolloutReturnsEmptyMapsNotNull(t *testing.T) {

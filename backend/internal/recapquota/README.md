@@ -21,12 +21,11 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 
 - **`GetOrCreate(ctx, conn, userID) (*Quota, error)`** -- Retrieves or creates a quota row. If the stored month is stale, atomically resets the count to 0. Uses an `INSERT ... ON CONFLICT DO UPDATE` upsert.
 - **`Increment(ctx, conn, userID) error`** -- Bumps the compute count by 1, creating the row if needed and resetting if the month is stale. Sets `last_compute_at` to `NOW()`.
-- **`GetCount(ctx, conn, userID) (int, error)`** -- Returns the current month's compute count (0 if no row or stale month).
 - **`CurrentMonth() string`** -- Returns the current UTC month as `"YYYY-MM"`.
 
 ### Test variants
 
-- **`GetOrCreateForMonth`**, **`IncrementForMonth`** -- Same as above but accept an explicit month string, enabling deterministic tests. (`GetCount` delegates to the unexported `getCountForMonth`.)
+- **`GetOrCreateForMonth`**, **`IncrementForMonth`** -- Same as above but accept an explicit month string, enabling deterministic tests.
 
 ### Admin statistics
 
@@ -37,7 +36,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 
 ### Adding a quota limit check
 
-1. Call `GetOrCreate` or `GetCount` to get the current count.
+1. Call `GetOrCreate` to get the current count (`Quota.ComputeCount`; a stale month reads as 0).
 2. Compare against the configured limit.
 3. Call `Increment` only after a successful computation.
 

@@ -187,7 +187,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 // / OptionalAuth so it always runs AFTER user resolution (otherwise the
 // context wouldn't have the read-only flag yet). Don't mount it
 // standalone at a route group root — it must come after auth.
-func enforceReadOnly(database *db.DB) func(http.Handler) http.Handler {
+func enforceReadOnly() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !readOnlyFromContext(r.Context()) {

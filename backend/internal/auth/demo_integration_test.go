@@ -33,10 +33,9 @@ func TestBootstrapDemoIdentity_FreshDatabase(t *testing.T) {
 
 	// Demo user exists with the documented shape.
 	userStore := &dbuser.Store{DB: env.DB}
-	authStore := &dbauth.Store{DB: env.DB}
-	u, err := authStore.GetUserByEmail(ctx, email)
-	if err != nil {
-		t.Fatalf("GetUserByEmail after bootstrap: %v", err)
+	u := testutil.GetUserByEmail(t, env, email)
+	if u == nil {
+		t.Fatalf("user %q not found", email)
 	}
 	if !u.ReadOnly {
 		t.Errorf("demo user read_only = false, want true")
@@ -48,11 +47,7 @@ func TestBootstrapDemoIdentity_FreshDatabase(t *testing.T) {
 		}
 		t.Errorf("demo user name = %q, want %q", got, "Demo")
 	}
-	isAdmin, err := authStore.IsUserAdmin(ctx, u.ID)
-	if err != nil {
-		t.Fatalf("IsUserAdmin: %v", err)
-	}
-	if isAdmin {
+	if testutil.IsUserAdmin(t, env, u.ID) {
 		t.Errorf("demo user is_admin = true, want false")
 	}
 
@@ -163,9 +158,9 @@ func TestBootstrapDemoIdentity_FlipsExistingRealUser(t *testing.T) {
 	}
 
 	// Same user row (preserved ID, flipped flags).
-	postU, err := authStore.GetUserByEmail(ctx, email)
-	if err != nil {
-		t.Fatalf("GetUserByEmail post-bootstrap: %v", err)
+	postU := testutil.GetUserByEmail(t, env, email)
+	if postU == nil {
+		t.Fatalf("user %q not found", email)
 	}
 	if postU.ID != preU.ID {
 		t.Errorf("user ID changed: pre=%d post=%d (must reuse row)", preU.ID, postU.ID)
@@ -173,11 +168,7 @@ func TestBootstrapDemoIdentity_FlipsExistingRealUser(t *testing.T) {
 	if !postU.ReadOnly {
 		t.Error("post-bootstrap read_only = false, want true")
 	}
-	isAdmin, err := authStore.IsUserAdmin(ctx, postU.ID)
-	if err != nil {
-		t.Fatalf("IsUserAdmin: %v", err)
-	}
-	if isAdmin {
+	if testutil.IsUserAdmin(t, env, postU.ID) {
 		t.Error("post-bootstrap is_admin = true, want false (admin must be revoked)")
 	}
 
