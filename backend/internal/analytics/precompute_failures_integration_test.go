@@ -84,7 +84,7 @@ func TestPrecomputeFailures_QuarantinesExactlyAtFifthConsecutiveFailure(t *testi
 	sessionID := newStaleSession(t, env, user.ID, "q5-ext")
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, defaultTestConfig())
 
 	attempts, quarantined := failAttempts(t, store, sessionID, analytics.BucketRegularCards, analytics.QuarantineAfterAttempts-1)
 	if attempts != 4 || quarantined {
@@ -140,7 +140,7 @@ func TestFindStaleSessions_QuarantinedSessionsDoNotFillLimit(t *testing.T) {
 	testutil.CreateTestSyncFile(t, env, healthy, "transcript.jsonl", "transcript", 200)
 	insertAllCards(t, env, healthy, 100)
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, defaultTestConfig())
 	found, err := precomputer.FindStaleSessions(context.Background(), n)
 	if err != nil {
 		t.Fatalf("FindStaleSessions: %v", err)
@@ -162,7 +162,7 @@ func TestPrecomputeFailures_QuarantineIsPerBucket(t *testing.T) {
 
 	failAttempts(t, store, sessionID, analytics.BucketSmartRecap, analytics.QuarantineAfterAttempts)
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, defaultTestConfig())
 	found, err := precomputer.FindStaleSessions(context.Background(), 10)
 	if err != nil {
 		t.Fatalf("FindStaleSessions: %v", err)
@@ -189,7 +189,7 @@ func TestFindStaleSmartRecapSessions_ExcludesQuarantined(t *testing.T) {
 	}
 	failAttempts(t, store, quarantined, analytics.BucketSmartRecap, analytics.QuarantineAfterAttempts)
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, analytics.PrecomputeConfig{
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
@@ -228,7 +228,7 @@ func TestFindStaleSearchIndexSessions_ExcludesQuarantined(t *testing.T) {
 	}
 	failAttempts(t, store, quarantined, analytics.BucketSearchIndex, analytics.QuarantineAfterAttempts)
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, defaultTestConfig())
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, defaultTestConfig())
 	found, err := precomputer.FindStaleSearchIndexSessions(context.Background(), 10)
 	if err != nil {
 		t.Fatalf("FindStaleSearchIndexSessions: %v", err)

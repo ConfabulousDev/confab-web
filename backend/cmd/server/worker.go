@@ -102,7 +102,7 @@ func runWorker() {
 
 	// Create analytics store and precomputer
 	analyticsStore := analytics.NewStore(database.Conn())
-	precomputer := analytics.NewPrecomputer(database.Conn(), store, analyticsStore, precomputeConfig, database)
+	precomputer := analytics.NewPrecomputer(database, store, analyticsStore, precomputeConfig)
 
 	// Create and run worker. The pricing source pulls the freshest price table
 	// from code.confabulous.dev (disabled on the SaaS instance, which is the source).

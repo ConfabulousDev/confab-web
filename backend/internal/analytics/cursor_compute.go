@@ -89,13 +89,7 @@ const (
 // they are interpolated frontend-side (ce79) from these same session bounds, so
 // there is only one estimator and stored JSONL is never mutated.
 func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, bounds CursorSessionBounds) *ComputeResult {
-	result := &ComputeResult{
-		ToolStats:         make(map[string]*ToolStats),
-		LanguageBreakdown: make(map[string]int),
-		AgentStats:        make(map[string]*AgentStats),
-		SkillStats:        make(map[string]*SkillStats),
-		RedactionCounts:   make(map[string]int),
-	}
+	result := newComputeResult()
 
 	// tokens_v2 is always written. Cursor JSONL has no usage data, so the tree
 	// is empty and total cost is zero.

@@ -40,10 +40,13 @@ func seedAdminCardInvalidation(t *testing.T, env *testutil.TestEnvironment, sess
 }
 
 // bypassTestConfig returns a PrecomputeConfig with smart recap enabled and a
-// low quota so tests can easily saturate it.
+// low quota so tests can easily saturate it. Its unknown LLM provider makes
+// any smart recap generation these tests wrongly reach fail fast with an
+// error, before the lock or any vendor call.
 func bypassTestConfig(quota int) analytics.PrecomputeConfig {
 	return analytics.PrecomputeConfig{
 		SmartRecapEnabled:      true,
+		SmartRecapLLMProvider:  "test-no-llm",
 		SmartRecapAPIKey:       "test-key",
 		SmartRecapModel:        "test-model",
 		SmartRecapQuota:        quota,
@@ -79,7 +82,7 @@ func TestBypass_OverQuota_NoInvalidation_NotFound(t *testing.T) {
 	seedFullQuotaForUser(t, env, user.ID, 5)
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -106,7 +109,7 @@ func TestBypass_OverQuota_WithInvalidation_Found(t *testing.T) {
 	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{"session_card_smart_recap"}, time.Now().UTC())
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -136,7 +139,7 @@ func TestBypass_OverQuota_InvalidationDoesNotIncludeSmartRecap_NotFound(t *testi
 	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{"session_card_tokens"}, time.Now().UTC())
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -164,7 +167,7 @@ func TestBypass_OverQuota_SessionTitleOnlyInvalidation_NotFound(t *testing.T) {
 	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{analytics.SessionTitleInvalidationTarget}, time.Now().UTC())
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -196,7 +199,7 @@ func TestBypass_InvalidationConsumedByNewerRecap_NotFound(t *testing.T) {
 	seedFullQuotaForUser(t, env, user.ID, 5)
 
 	store := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, store, bypassTestConfig(5))
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {

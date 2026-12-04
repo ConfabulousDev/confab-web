@@ -78,7 +78,7 @@ func TestSessionTitleRecompute_HiddenCodexSessionReappearsInList(t *testing.T) {
 		t.Fatalf("invalidate session_title: %v", err)
 	}
 
-	precomputer := analytics.NewPrecomputer(env.DB.Conn(), env.Storage, analytics.NewStore(env.DB.Conn()), analytics.PrecomputeConfig{})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analytics.NewStore(env.DB.Conn()), analytics.PrecomputeConfig{})
 	marked, err := precomputer.FindTitleRecomputeSessions(ctx, 10)
 	if err != nil {
 		t.Fatalf("FindTitleRecomputeSessions: %v", err)
