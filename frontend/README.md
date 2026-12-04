@@ -41,7 +41,8 @@ npm install
 npm run dev          # Vite dev server at http://localhost:5173 (proxies /api → :8080)
 npm run build        # type-check + Vite production build
 npm run lint         # ESLint (must have 0 errors)
-npm test             # Vitest unit tests
+npm test             # Vitest unit tests (one pass)
+npm run test:watch   # Vitest in watch mode
 npm run storybook    # local Storybook
 npm run build-storybook
 npm run check:mobile # build Storybook, then fail on any story overflowing a 375px screen

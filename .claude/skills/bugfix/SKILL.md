@@ -1,6 +1,6 @@
 ---
 name: bugfix
-description: Fix bugs using Test-Driven Development. Use for bug fixes from Linear tickets or user reports. Emphasizes writing tests FIRST before any implementation.
+description: Fix bugs using Test-Driven Development. Use for bug fixes from kata issues or user reports. Emphasizes writing tests FIRST before any implementation.
 ---
 
 # Bug Fix (TDD Workflow)
@@ -28,7 +28,7 @@ This skill enforces TDD. The workflow is:
 4. Implement the fix - minimal changes only
 5. Run all tests to ensure no regressions
 6. **Perform an extremely thorough code review before committing**
-7. Only after code review passes: update Linear ticket and commit (if requested)
+7. Only after code review passes: update the kata issue and commit (if requested)
 
 ## Phase 1: Understand the Bug
 
@@ -101,7 +101,7 @@ cd backend && go test -v -run TestFunctionName ./path/to/package/...
 
 **Frontend:**
 ```bash
-cd frontend && npm test -- --run -t "test description"
+cd frontend && npm test -- -t "test description"
 ```
 
 **The test MUST fail before proceeding.** If it passes, either:
@@ -133,8 +133,9 @@ cd backend && go test -v -run TestFunctionName ./path/to/package/...
 # Run all tests in package
 cd backend && go test -v ./path/to/package/...
 
-# Run full test suite (with Docker for integration tests)
-cd backend && DOCKER_HOST=unix:///Users/santaclaude/.orbstack/run/docker.sock go test ./...
+# Run full test suite (Docker must be running for integration tests; set
+# DOCKER_HOST if your socket isn't the default, e.g. unix://$HOME/.orbstack/run/docker.sock)
+cd backend && go test ./...
 ```
 
 **Frontend:**
@@ -238,22 +239,20 @@ Only proceed here after Phase 5 (Code Review) is complete and you are confident 
 Track with TodoWrite:
 
 - [ ] Run full test suite one final time
-- [ ] Update Linear ticket with fix summary
+- [ ] Comment the fix summary on the kata issue
 - [ ] Commit changes (if user requests)
 
 ### Full Test Suite
 
-```bash
-# Backend
-cd backend && DOCKER_HOST=unix:///Users/santaclaude/.orbstack/run/docker.sock go test ./...
+Run `make check` from the repo root: it mirrors the CI gates (backend fmt-check,
+vet and tests; frontend build, lint and tests; docs build). Docker must be
+running for the backend integration tests; set `DOCKER_HOST` if your socket
+isn't the default (e.g. `unix://$HOME/.orbstack/run/docker.sock`).
 
-# Frontend
-cd frontend && npm run build && npm run lint && npm test
-```
+### kata issue update
 
-### Linear Ticket Update
-
-Add a comment to the ticket with:
+Follow the kata section of the root `CLAUDE.md`. Add a comment to the issue
+(`kata comment <ref> --body-file <file> --agent`) with:
 - What was the root cause
 - What test was added
 - What code was changed
@@ -272,7 +271,7 @@ Add a comment to the ticket with:
 
 ## When to Use This Skill
 
-- Bug reports from Linear tickets
+- Bug reports from kata issues
 - Bugs discovered during development
 - Regressions found in testing
 - User-reported issues
@@ -280,5 +279,5 @@ Add a comment to the ticket with:
 ## When NOT to Use This Skill
 
 - New features (use a feature skill instead)
-- Major refactoring (use frontend-maintenance or backend-maintenance)
+- Major refactoring (use a dedicated maintenance pass)
 - Security vulnerabilities (may need faster response)

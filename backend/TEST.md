@@ -18,10 +18,10 @@ go test -short ./...
 ### Full test suite (unit + integration, requires Docker)
 
 ```bash
-DOCKER_HOST=unix:///Users/santaclaude/.orbstack/run/docker.sock go test ./...
+go test ./...
 ```
 
-The `DOCKER_HOST` path matches the Orbstack default on macOS. Adjust as needed for your container runtime.
+Docker must be running. If your socket isn't the default, set `DOCKER_HOST` (for Orbstack on macOS, `unix://$HOME/.orbstack/run/docker.sock`).
 
 ### Sharded test runs (faster)
 

@@ -10,10 +10,12 @@ Open an issue on [GitHub](https://github.com/ConfabulousDev/confab-web/issues). 
 
 1. Fork the repo and create a branch from `main`.
 2. Make your change, with tests where it makes sense.
-3. Run the build, lint, and test gates before opening a PR:
-   - **Backend:** `go test ./...` (from `backend/`).
+3. Run the CI gates before opening a PR: `make check` from the repo root. It runs the backend format check, `go vet` and tests, the frontend build, lint and tests, and the docs-site build. Docker must be running for the backend integration tests. Per package:
+   - **Backend:** `make fmt-check && go vet ./... && go test ./...` (from `backend/`).
    - **Frontend:** `npm run build && npm run lint && npm test` (from `frontend/`).
-   - Or both at once from the repo root: `make test`.
+   - **Docs:** `npm run build` (from `docs/`).
+
+   `make check-full` adds the Storybook build, the mobile overflow scan and `govulncheck`. `make test` runs only the backend and frontend tests.
 4. Open a pull request describing what changed and why.
 
 ## Local development
@@ -21,7 +23,7 @@ Open an issue on [GitHub](https://github.com/ConfabulousDev/confab-web/issues). 
 See [Local Development](README.md#local-development) in the README for the full setup. In short:
 
 ```bash
-make setup    # first run only: creates backend/.env, installs frontend deps
+make setup    # first run only: creates backend/.env, installs frontend + docs deps
 make dev      # infra + backend + frontend in one terminal
 ```
 

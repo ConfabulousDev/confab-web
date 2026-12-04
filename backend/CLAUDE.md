@@ -18,12 +18,14 @@ Unit-only iteration:
 go test -short ./...
 ```
 
-Sharded (parallel package-at-a-time, what CI runs):
+Sharded (parallel package-at-a-time; CI's `backend-integration` matrix):
 
 ```bash
 ./scripts/list-test-packages.sh
 # then one `go test <pkg>` per line, parallelized
 ```
+
+It lists every package with tests (`./...`, including `./cmd/server`). CI also runs `go test -short ./...` in `backend-unit`.
 
 Integration tests use `testutil.SetupTestEnvironment(t)` for a containerized Postgres + MinIO.
 
