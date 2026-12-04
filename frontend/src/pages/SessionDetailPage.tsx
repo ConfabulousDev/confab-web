@@ -1,6 +1,5 @@
 import { useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import { sessionsAPI } from '@/services/api';
 import { useAppConfig, useAuth, useDocumentTitle, useSuccessMessage, useLoadSession } from '@/hooks';
 import type { SessionDetail } from '@/types';
@@ -31,7 +30,6 @@ function resolveActiveTab(
 function SessionDetailPage() {
   const { id: sessionId } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { isAuthenticated } = useAuth();
   const { sharesEnabled } = useAppConfig();
@@ -141,7 +139,6 @@ function SessionDetailPage() {
         throw new Error(errorData.error || 'Failed to delete');
       }
 
-      queryClient.invalidateQueries({ queryKey: ['sessions'] });
       navigate('/sessions?success=Session deleted successfully');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete');
@@ -232,11 +229,7 @@ function SessionDetailPage() {
         session={session}
         onShare={isOwner && sharesEnabled ? () => setShowShareDialog(true) : undefined}
         onDelete={isOwner ? openDeleteDialog : undefined}
-        onSessionUpdate={isOwner ? (updatedSession) => {
-          setSession(updatedSession);
-          // Invalidate sessions list so updated title shows when navigating back
-          queryClient.invalidateQueries({ queryKey: ['sessions'] });
-        } : undefined}
+        onSessionUpdate={isOwner ? (updatedSession) => setSession(updatedSession) : undefined}
         isOwner={isOwner}
         isShared={!isOwner}
         activeTab={activeTab}
