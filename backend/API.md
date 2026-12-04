@@ -87,6 +87,8 @@ Content-Type: application/json
 
 Session uniqueness is `(user_id, provider, external_id)`. The same `external_id` may exist under different providers without colliding.
 
+Re-initializing an existing session updates its metadata, but an omitted or empty `metadata.cwd`, `metadata.hostname` or `metadata.username`, or an omitted `metadata.git_info`, leaves the stored value unchanged (a client cannot clear them). On first init, an empty `cwd`, `hostname` or `username` is stored as null.
+
 ##### `git_info` fields
 
 The `git_info` object is stored as JSONB and passed through verbatim, but the
@@ -532,7 +534,7 @@ Authorization: Bearer <api_key>
 | `sessions[].id` | string | Session UUID |
 | `sessions[].external_id` | string | The agent's session ID |
 | `sessions[].provider` | string | Canonical provider (`claude-code`, `codex`, …) |
-| `sessions[].title` | string \| null | `custom_title` > `suggested_session_title` > `summary` > `first_user_message`; `null` when none is set |
+| `sessions[].title` | string \| null | `custom_title` > `suggested_session_title` > `summary` > `first_user_message`, skipping empty strings; `null` when none is set |
 | `sessions[].last_activity_at` | string | `COALESCE(last_message_at, first_seen)`, RFC3339 UTC |
 | `has_more` | bool | More rows follow this page |
 | `next_cursor` | string | Present only when `has_more` is true |

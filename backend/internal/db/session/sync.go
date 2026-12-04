@@ -50,7 +50,7 @@ func (s *Store) FindOrCreateSyncSession(ctx context.Context, userID int64, param
 	sessionID = uuid.New().String()
 	insertQuery := `
 		INSERT INTO sessions (id, user_id, external_id, first_seen, session_type, cwd, transcript_path, git_info, hostname, username, last_sync_at)
-		VALUES ($1, $2, $3, NOW(), $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NOW())
+		VALUES ($1, $2, $3, NOW(), $4, NULLIF($5, ''), $6, $7, NULLIF($8, ''), NULLIF($9, ''), NOW())
 	`
 	_, err = s.conn().ExecContext(ctx, insertQuery, sessionID, userID, params.ExternalID, params.Provider, params.CWD, params.TranscriptPath, params.GitInfo, params.Hostname, params.Username)
 	if err == nil {
@@ -85,8 +85,8 @@ func buildSessionLookupQuery(userID int64, externalID, provider string) (string,
 func (s *Store) updateSessionMetadata(ctx context.Context, sessionID string, params db.SyncSessionParams) error {
 	query := `
 		UPDATE sessions
-		SET cwd = COALESCE($2, cwd),
-		    transcript_path = COALESCE($3, transcript_path),
+		SET cwd = COALESCE(NULLIF($2, ''), cwd),
+		    transcript_path = COALESCE(NULLIF($3, ''), transcript_path),
 		    git_info = COALESCE($4, git_info),
 		    hostname = COALESCE(NULLIF($5, ''), hostname),
 		    username = COALESCE(NULLIF($6, ''), username),
