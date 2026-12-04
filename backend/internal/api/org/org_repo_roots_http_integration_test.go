@@ -3,12 +3,13 @@ package org_test
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ConfabulousDev/confab-web/internal/api"
 	"io"
 	"net/http"
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/ConfabulousDev/confab-web/internal/api"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/models"
@@ -30,7 +31,7 @@ func TestOrgRepos_HTTP_CollapsesForks(t *testing.T) {
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
-	testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+	t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 	alice := testutil.CreateTestUser(t, env, "alice-org-rr@test.com", "Alice")
 	bob := testutil.CreateTestUser(t, env, "bob-org-rr@test.com", "Bob")
@@ -78,7 +79,7 @@ func TestOrgAnalytics_HTTP_FilterByRoot_IncludesForkSessions(t *testing.T) {
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
-	testutil.SetEnvForTest(t, "ENABLE_ORG_ANALYTICS", "true")
+	t.Setenv("ENABLE_ORG_ANALYTICS", "true")
 
 	alice := testutil.CreateTestUser(t, env, "alice-oa-rr@test.com", "Alice")
 	bob := testutil.CreateTestUser(t, env, "bob-oa-rr@test.com", "Bob")

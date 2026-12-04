@@ -82,9 +82,9 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 | `containers.go` | `TestEnvironment`, `SetupTestEnvironment` (Postgres 16 + MinIO containers, migrations, test bucket, S3 client), `Cleanup`, `CleanDB`, and the unexported container start policy (`containerStartDeadline`, `containerStartAttempts`, `containerWait`, `startWithRetry`) and wait strategies |
 | `containers_test.go` | Unit tests (no Docker) pinning the start policy: the 20s per-attempt deadline that actually applies, 3 attempts, inner wait timeouts equal to that deadline, and `startWithRetry`'s terminate-and-retry behavior |
 | `migrate.go` | Unexported `runMigrations`: applies the embedded `db/migrations` via golang-migrate |
-| `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port, sets `INSECURE_DEV_MODE` and `BACKEND_URL`), `SetEnvForTest` |
+| `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port; sets `INSECURE_DEV_MODE` via `t.Setenv`) |
 | `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
-| `client_test.go` | Unit tests (no Docker) for `TestClient` request building and `SetEnvForTest` restore |
+| `client_test.go` | Unit tests (no Docker) for `TestClient` request building |
 | `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts) and `httptest`-recorder helpers |
 | `storage.go` | `VerifyFileInS3`, `MinioCredentials`, `TestBucket` |
 
@@ -132,9 +132,12 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
    - `AuthenticatedRequest()` / `ParseJSONResponse()` / `AssertStatus()` - `httptest` request/recorder helpers for handler-level tests
    - `ParseJSON()` - Decode JSON response
    - `RequireStatus()` - Check HTTP status code
-   - `SetEnvForTest()` - Set an env var and restore its previous value at cleanup
 
 ## Test Patterns
+
+### Environment variables
+
+Set env vars in tests with the standard library's `t.Setenv`. It restores the previous value, or unsets the variable if it was unset before, when the test (or subtest) ends. Don't hand-roll `os.Setenv` with a deferred restore, since that leaks if the test fails before the restore or restores an unset variable as `""`. `t.Setenv` panics in a test that has called `t.Parallel`, so tests that set env must not call `t.Parallel`. To simulate an unset variable read with `os.Getenv`, `t.Setenv(key, "")` is enough. For one read with `os.LookupEnv` (such as `PRICING_SOURCE_URL`), call `t.Setenv(key, "")` and then `os.Unsetenv(key)`; the `t.Setenv` cleanup still restores the original.
 
 ### HTTP Integration Tests (Recommended)
 

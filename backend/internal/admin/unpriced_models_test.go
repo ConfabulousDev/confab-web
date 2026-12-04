@@ -2,7 +2,6 @@ package admin_test
 
 import (
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
@@ -30,7 +29,6 @@ func TestUnpricedModelsAPI_AuthEnforcement(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 
@@ -52,7 +50,7 @@ func TestUnpricedModelsAPI_AuthEnforcement(t *testing.T) {
 	t.Run("non-admin gets 403", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-		testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, user.ID)
@@ -92,14 +90,13 @@ func TestUnpricedModelsAPI_ReturnsGap(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	installFixturePricing(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
 
 	// One session with a priced family + an unpriced family.
 	sess := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "unpriced-api", models.ProviderClaudeCode)
@@ -146,14 +143,13 @@ func TestUnpricedModelsAPI_EmptyWhenAllPriced(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
-	os.Setenv("LOG_FORMAT", "json")
 
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	installFixturePricing(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	testutil.SetEnvForTest(t, "SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
 
 	sess := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "all-priced-api", models.ProviderClaudeCode)
 	testutil.SeedTokensV2Card(t, env, sess, analytics.TokensV2Data{

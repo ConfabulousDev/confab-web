@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -287,8 +286,7 @@ func TestHandlePasswordLogin(t *testing.T) {
 
 	t.Run("successful login sets session cookie", func(t *testing.T) {
 		// Set required env var
-		os.Setenv("FRONTEND_URL", "http://localhost:3000")
-		defer os.Unsetenv("FRONTEND_URL")
+		t.Setenv("FRONTEND_URL", "http://localhost:3000")
 
 		form := url.Values{}
 		form.Set("email", testEmail)
@@ -327,8 +325,7 @@ func TestHandlePasswordLogin(t *testing.T) {
 	})
 
 	t.Run("normalizes email to lowercase", func(t *testing.T) {
-		os.Setenv("FRONTEND_URL", "http://localhost:3000")
-		defer os.Unsetenv("FRONTEND_URL")
+		t.Setenv("FRONTEND_URL", "http://localhost:3000")
 
 		form := url.Values{}
 		form.Set("email", "LOGINTEST@EXAMPLE.COM") // uppercase
@@ -426,10 +423,8 @@ func TestBootstrapAdmin(t *testing.T) {
 		ctx := context.Background()
 
 		// Set bootstrap credentials
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err != nil {
@@ -480,10 +475,8 @@ func TestBootstrapAdmin(t *testing.T) {
 		}
 
 		// Set bootstrap credentials
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err = auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err != nil {
@@ -503,9 +496,8 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err == nil {
@@ -519,9 +511,8 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err == nil {
@@ -535,10 +526,8 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "not-an-email")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "not-an-email")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err == nil {
@@ -552,10 +541,8 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "short") // < 8 chars
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "short") // < 8 chars
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err == nil {
@@ -570,10 +557,8 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", strings.Repeat("a", 73))
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", strings.Repeat("a", 73))
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err == nil {
@@ -599,10 +584,8 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "ADMIN@EXAMPLE.COM")
-		os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-		defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "ADMIN@EXAMPLE.COM")
+		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 		err := auth.BootstrapAdmin(ctx, env.DB, nil)
 		if err != nil {
@@ -634,10 +617,8 @@ func TestBootstrapAdminConcurrent(t *testing.T) {
 	authStore := &dbauth.Store{DB: env.DB}
 	userStore := &user.Store{DB: env.DB}
 
-	os.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-	os.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-	defer os.Unsetenv("ADMIN_BOOTSTRAP_EMAIL")
-	defer os.Unsetenv("ADMIN_BOOTSTRAP_PASSWORD")
+	t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+	t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
 	const goroutines = 8
 	var wg sync.WaitGroup
