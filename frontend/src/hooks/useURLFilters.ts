@@ -50,7 +50,6 @@ interface URLFiltersResult<T> {
   setFilter: <K extends keyof T & string>(key: K, value: T[K], opts?: SetFilterOptions) => void;
   setAll: (updates: Partial<T>, opts?: SetFilterOptions) => void;
   toggleArrayValue: (key: string, value: string, opts?: SetFilterOptions) => void;
-  clearAll: () => void;
   commitHistory: () => void;
 }
 
@@ -243,10 +242,6 @@ export function useURLFilters<T extends object>(
     [setSearchParams],
   );
 
-  const clearAll = useCallback(() => {
-    setSearchParams({}, { replace: true });
-  }, [setSearchParams]);
-
   const commitHistory = useCallback(() => {
     setSearchParams(
       (prev) => new URLSearchParams(prev),
@@ -254,5 +249,5 @@ export function useURLFilters<T extends object>(
     );
   }, [setSearchParams]);
 
-  return { filters, setFilter, setAll, toggleArrayValue, clearAll, commitHistory };
+  return { filters, setFilter, setAll, toggleArrayValue, commitHistory };
 }

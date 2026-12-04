@@ -15,40 +15,6 @@
   font-size: var(--font-sm);
 }
 
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--spacing-lg);
-}
-
-.header h1 {
-  font-size: var(--font-lg);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
-  margin: 0 0 var(--spacing-xs) 0;
-}
-
-.sessionId {
-  color: var(--color-text-muted);
-  font-size: var(--font-sm);
-  margin: 0;
-}
-
-.sessionId code {
-  font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
-  background: var(--color-bg-secondary);
-  padding: 2px var(--spacing-xs);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-xs);
-}
-
-.headerActions {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: center;
-}
-
 .btn {
   padding: var(--spacing-xs) var(--spacing-md);
   border: 1px solid transparent;
@@ -57,17 +23,6 @@
   font-size: var(--font-sm);
   font-weight: var(--font-medium);
   transition: all var(--transition-fast);
-}
-
-.btnShare {
-  background: var(--color-bg-primary);
-  border-color: var(--color-border);
-  color: var(--color-text-secondary);
-}
-
-.btnShare:hover {
-  background: var(--color-bg-hover);
-  border-color: var(--color-border-dark);
 }
 
 .btnDanger {
@@ -80,15 +35,6 @@
   background: var(--color-error-bg);
 }
 
-.btnPrimary {
-  background: var(--color-primary);
-  color: white;
-}
-
-.btnPrimary:hover {
-  background: var(--color-primary-hover);
-}
-
 .btnSecondary {
   background: var(--color-bg-secondary);
   border-color: var(--color-border);
@@ -97,25 +43,6 @@
 
 .btnSecondary:hover {
   background: var(--color-bg-hover);
-}
-
-.btnSm {
-  padding: 2px var(--spacing-sm);
-  font-size: var(--font-xs);
-}
-
-.card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-xl);
-}
-
-.loading {
-  text-align: center;
-  padding: var(--spacing-xl);
-  color: var(--color-text-muted);
-  font-size: var(--font-sm);
 }
 
 .alert {
@@ -140,36 +67,6 @@
 
 .alertFading {
   opacity: 0;
-}
-
-.metaCard {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-md) var(--spacing-lg);
-  margin-bottom: var(--spacing-md);
-  display: flex;
-  gap: var(--spacing-xl);
-  align-items: center;
-}
-
-.metaItem {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-}
-
-.metaLabel {
-  font-size: var(--font-xs);
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.metaValue {
-  font-size: var(--font-sm);
-  color: var(--color-text-primary);
-  font-weight: var(--font-medium);
 }
 
 /* Modal */
@@ -234,167 +131,6 @@
   gap: var(--spacing-sm);
   justify-content: flex-end;
   margin-top: var(--spacing-lg);
-}
-
-.formGroup {
-  margin-bottom: var(--spacing-lg);
-}
-
-.formGroup label {
-  display: block;
-  margin-bottom: var(--spacing-xs);
-  font-size: var(--font-sm);
-  color: var(--color-text-secondary);
-}
-
-.formGroup input[type='radio'] {
-  margin-right: var(--spacing-sm);
-}
-
-.formGroup select,
-.formGroup input[type='email'] {
-  width: 100%;
-  padding: var(--spacing-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-sm);
-  background: var(--color-bg-primary);
-}
-
-.formGroup select:focus,
-.formGroup input[type='email']:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-.emailInputGroup {
-  display: flex;
-  gap: var(--spacing-sm);
-}
-
-.emailInputGroup input {
-  flex: 1;
-}
-
-.emailList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
-  margin-top: var(--spacing-sm);
-}
-
-.emailTag {
-  background: var(--color-bg-secondary);
-  padding: 2px var(--spacing-sm);
-  border-radius: var(--radius-md);
-  font-size: var(--font-xs);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.removeBtn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: var(--font-base);
-  line-height: 1;
-  color: var(--color-text-muted);
-  padding: 0;
-}
-
-.removeBtn:hover {
-  color: var(--color-error);
-}
-
-.successMessage {
-  background: var(--color-success-bg);
-  border: 1px solid var(--color-success-border);
-  padding: var(--spacing-md);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--spacing-lg);
-}
-
-.successMessage h3 {
-  color: var(--color-success-text);
-  margin: 0 0 var(--spacing-sm) 0;
-  font-size: var(--font-sm);
-}
-
-.shareUrlBox {
-  display: flex;
-  gap: var(--spacing-sm);
-}
-
-.shareUrlInput {
-  flex: 1;
-  padding: var(--spacing-sm);
-  border: 1px solid var(--color-success-border);
-  border-radius: var(--radius-md);
-  font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
-  font-size: var(--font-xs);
-  background: var(--color-bg-primary);
-}
-
-.sharesList {
-  margin-top: var(--spacing-lg);
-  padding-top: var(--spacing-lg);
-  border-top: 1px solid var(--color-border);
-}
-
-.sharesList h3 {
-  font-size: var(--font-sm);
-  font-weight: var(--font-semibold);
-  margin-bottom: var(--spacing-md);
-  color: var(--color-text-secondary);
-}
-
-.shareItem {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--spacing-xs);
-}
-
-.shareInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.visibilityBadge {
-  display: inline-block;
-  padding: 2px var(--spacing-xs);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-xs);
-  font-weight: var(--font-medium);
-  text-transform: uppercase;
-  width: fit-content;
-}
-
-.visibilityBadge.public {
-  background: var(--color-info-light);
-  color: var(--color-info-text);
-}
-
-.visibilityBadge.private {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.invited,
-.expires,
-.neverExpires {
-  font-size: var(--font-xs);
-  color: var(--color-text-muted);
-}
-
-.empty {
-  color: var(--color-text-muted);
-  font-size: var(--font-sm);
 }
 
 .warningMessage {

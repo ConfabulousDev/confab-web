@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import type { SessionDetail } from '@/types';
 import { type SessionErrorType, statusToErrorType, getErrorMessage } from '@/utils/sessionErrors';
 
@@ -14,8 +14,6 @@ interface UseLoadSessionResult {
   loading: boolean;
   error: string;
   errorType: SessionErrorType;
-  setError: (error: string, type?: SessionErrorType) => void;
-  clearError: () => void;
 }
 
 interface UseLoadSessionOptions {
@@ -33,7 +31,7 @@ export function useLoadSession({
 }: UseLoadSessionOptions): UseLoadSessionResult {
   const [session, setSession] = useState<SessionDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setErrorState] = useState('');
+  const [error, setError] = useState('');
   const [errorType, setErrorType] = useState<SessionErrorType>(null);
 
   // Reset state synchronously when deps change to prevent stale error/session flash.
@@ -42,27 +40,18 @@ export function useLoadSession({
   if (deps.length !== prevDeps.length || deps.some((d, i) => d !== prevDeps[i])) {
     setPrevDeps(deps);
     setLoading(true);
-    setErrorState('');
+    setError('');
     setErrorType(null);
     setSession(null);
   }
-
-  const setError = useCallback((message: string, type: SessionErrorType = 'general') => {
-    setErrorState(message);
-    setErrorType(type);
-  }, []);
-
-  const clearError = useCallback(() => {
-    setErrorState('');
-    setErrorType(null);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
       setLoading(true);
-      clearError();
+      setError('');
+      setErrorType(null);
 
       try {
         const data = await fetchSession();
@@ -72,12 +61,14 @@ export function useLoadSession({
       } catch (err) {
         if (cancelled) return;
 
-        // Handle specific error types - check for status property
-        if (err instanceof Response || hasStatusProperty(err)) {
+        // Errors carrying an HTTP status (e.g. a fetch Response) map to a typed category
+        if (hasStatusProperty(err)) {
           const errorType = statusToErrorType(err.status);
-          setError(getErrorMessage(errorType), errorType);
+          setError(getErrorMessage(errorType));
+          setErrorType(errorType);
         } else {
-          setError(err instanceof Error ? err.message : 'Failed to load session', 'general');
+          setError(err instanceof Error ? err.message : 'Failed to load session');
+          setErrorType('general');
         }
       } finally {
         if (!cancelled) {
@@ -100,7 +91,5 @@ export function useLoadSession({
     loading,
     error,
     errorType,
-    setError,
-    clearError,
   };
 }

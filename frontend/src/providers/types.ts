@@ -191,7 +191,8 @@ export interface ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts> {
   extendCostTooltip?(base: string[], usage: TokenUsage, message: TItem): string[];
 
   /**
-   * When false, synced transcripts lack token/cost fields (st5f). Omitted = true.
+   * When false, synced transcripts lack token/cost fields (st5f), and
+   * SessionViewer hides the transcript cost-mode toggle (fk34). Omitted = true.
    */
   readonly tokensMeasurable?: boolean;
 

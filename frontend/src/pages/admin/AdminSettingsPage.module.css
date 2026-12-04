@@ -4,7 +4,6 @@
   composes: card from './adminShared.module.css';
   padding: var(--spacing-lg);
 }
-.empty { composes: empty from './adminShared.module.css'; }
 
 /* Header row: title + status chip on left, metadata on right */
 .headerRow {

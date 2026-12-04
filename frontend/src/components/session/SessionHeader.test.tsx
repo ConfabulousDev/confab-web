@@ -68,41 +68,14 @@ describe('SessionHeader', () => {
           {...defaultProps}
           isShared={true}
           isOwner={false}
-          sharedByEmail="owner@example.com"
         />
       );
       expect(screen.getByText('123e4567')).toBeInTheDocument();
     });
   });
 
-  describe('sharedByEmail', () => {
-    it('renders "Shared Session" when sharedByEmail is provided and not owner', () => {
-      renderWithRouter(
-        <SessionHeader
-          {...defaultProps}
-          isShared={true}
-          isOwner={false}
-          sharedByEmail="owner@example.com"
-        />
-      );
-
-      expect(screen.getByText('Shared Session')).toBeInTheDocument();
-    });
-
-    it('falls back to "Shared Session" when sharedByEmail is null', () => {
-      renderWithRouter(
-        <SessionHeader
-          {...defaultProps}
-          isShared={true}
-          isOwner={false}
-          sharedByEmail={null}
-        />
-      );
-
-      expect(screen.getByText('Shared Session')).toBeInTheDocument();
-    });
-
-    it('falls back to "Shared Session" when sharedByEmail is undefined', () => {
+  describe('shared indicator', () => {
+    it('renders "Shared Session" for a non-owner viewing a share', () => {
       renderWithRouter(
         <SessionHeader
           {...defaultProps}
@@ -120,7 +93,6 @@ describe('SessionHeader', () => {
           {...defaultProps}
           isShared={true}
           isOwner={true}
-          sharedByEmail="owner@example.com"
         />
       );
 

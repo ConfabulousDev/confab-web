@@ -188,10 +188,6 @@
   color: var(--color-text-muted);
 }
 
-.metaLabel {
-  color: var(--color-text-muted);
-}
-
 .metaValue {
   color: var(--color-text-secondary);
   font-family: 'SF Mono', Monaco, monospace;
