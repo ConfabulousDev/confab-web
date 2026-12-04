@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { useLoadSession } from './useLoadSession';
 import type { SessionDetail } from '@/types';
@@ -132,6 +132,20 @@ describe('useLoadSession', () => {
     expect(result.current.errorType).toBe('auth_required');
   });
 
+  it('maps a rejected fetch Response to its typed error category', async () => {
+    const fetchSession = vi.fn().mockRejectedValue(new Response(null, { status: 404 }));
+
+    const { result } = renderHook(() =>
+      useLoadSession({ fetchSession })
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.errorType).toBe('not_found');
+  });
+
   it('handles generic errors', async () => {
     const fetchSession = vi.fn().mockRejectedValue(new Error('Network failure'));
 
@@ -146,46 +160,6 @@ describe('useLoadSession', () => {
     expect(result.current.session).toBeNull();
     expect(result.current.error).toBe('Network failure');
     expect(result.current.errorType).toBe('general');
-  });
-
-  it('provides setError function', async () => {
-    const fetchSession = vi.fn().mockResolvedValue(mockSession);
-
-    const { result } = renderHook(() =>
-      useLoadSession({ fetchSession })
-    );
-
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-    });
-
-    act(() => {
-      result.current.setError('Custom error', 'forbidden');
-    });
-
-    expect(result.current.error).toBe('Custom error');
-    expect(result.current.errorType).toBe('forbidden');
-  });
-
-  it('provides clearError function', async () => {
-    const fetchSession = vi.fn().mockRejectedValue(new Error('Initial error'));
-
-    const { result } = renderHook(() =>
-      useLoadSession({ fetchSession })
-    );
-
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-    });
-
-    expect(result.current.error).toBe('Initial error');
-
-    act(() => {
-      result.current.clearError();
-    });
-
-    expect(result.current.error).toBe('');
-    expect(result.current.errorType).toBeNull();
   });
 
   it('refetches when deps change', async () => {

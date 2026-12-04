@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import type { SessionDetail } from '@/types';
 import { type SessionErrorType, statusToErrorType, getErrorMessage } from '@/utils/sessionErrors';
 
@@ -14,8 +14,6 @@ interface UseLoadSessionResult {
   loading: boolean;
   error: string;
   errorType: SessionErrorType;
-  setError: (error: string, type?: SessionErrorType) => void;
-  clearError: () => void;
 }
 
 interface UseLoadSessionOptions {
@@ -47,22 +45,13 @@ export function useLoadSession({
     setSession(null);
   }
 
-  const setError = useCallback((message: string, type: SessionErrorType = 'general') => {
-    setErrorState(message);
-    setErrorType(type);
-  }, []);
-
-  const clearError = useCallback(() => {
-    setErrorState('');
-    setErrorType(null);
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
       setLoading(true);
-      clearError();
+      setErrorState('');
+      setErrorType(null);
 
       try {
         const data = await fetchSession();
@@ -72,12 +61,14 @@ export function useLoadSession({
       } catch (err) {
         if (cancelled) return;
 
-        // Handle specific error types - check for status property
-        if (err instanceof Response || hasStatusProperty(err)) {
+        // Errors carrying an HTTP status (e.g. a fetch Response) map to a typed category
+        if (hasStatusProperty(err)) {
           const errorType = statusToErrorType(err.status);
-          setError(getErrorMessage(errorType), errorType);
+          setErrorState(getErrorMessage(errorType));
+          setErrorType(errorType);
         } else {
-          setError(err instanceof Error ? err.message : 'Failed to load session', 'general');
+          setErrorState(err instanceof Error ? err.message : 'Failed to load session');
+          setErrorType('general');
         }
       } finally {
         if (!cancelled) {
@@ -100,7 +91,5 @@ export function useLoadSession({
     loading,
     error,
     errorType,
-    setError,
-    clearError,
   };
 }
