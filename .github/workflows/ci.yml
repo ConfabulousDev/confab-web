@@ -16,6 +16,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       docker: ${{ steps.filter.outputs.docker }}
       compose: ${{ steps.filter.outputs.compose }}
+      docs: ${{ steps.filter.outputs.docs }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,6 +48,10 @@ jobs:
               - 'docker-compose.infra.yml'
               - '.env.example'
               - 'Caddyfile'
+              - *ci
+              - *actions
+            docs:
+              - 'docs/**'
               - *ci
               - *actions
 
@@ -81,7 +86,7 @@ jobs:
 
       - name: Test
         working-directory: frontend
-        run: npm run test -- --run
+        run: npm test
 
       - name: Build Storybook
         working-directory: frontend
@@ -286,9 +291,37 @@ jobs:
       - name: Validate dev-infra compose
         run: docker compose -f docker-compose.infra.yml config -q
 
+  # Builds the Starlight docs site so broken MDX or sidebar entries fail the PR
+  # rather than docs-deploy.yml after merge. No secrets: CF_ANALYTICS_TOKEN is
+  # opt-in (docs/astro.config.mjs) and only the deploy workflow sets it.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - name: Install dependencies
+        working-directory: docs
+        run: npm ci
+
+      - name: Build
+        working-directory: docs
+        run: npm run build
+
   ci-summary:
     if: always()
-    needs: [changes, frontend, backend-unit, govulncheck, discover-packages, backend-integration, docker-smoke-test, compose-lint]
+    needs: [changes, frontend, backend-unit, govulncheck, discover-packages, backend-integration, docker-smoke-test, compose-lint, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
@@ -314,6 +347,7 @@ jobs:
           check "backend-integration" "${{ needs.backend-integration.result }}"
           check "docker-smoke-test" "${{ needs.docker-smoke-test.result }}"
           check "compose-lint" "${{ needs.compose-lint.result }}"
+          check "docs" "${{ needs.docs.result }}"
           if [[ $fail -ne 0 ]]; then
             echo "One or more jobs failed"
             exit 1

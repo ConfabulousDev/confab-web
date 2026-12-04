@@ -208,9 +208,9 @@ if c.<Name> != nil {
 
 ### Phase 6: Backend - Tests
 
-Run backend tests:
+Run backend tests (Docker must be running; set `DOCKER_HOST` if your socket isn't the default, e.g. `unix://$HOME/.orbstack/run/docker.sock`):
 ```bash
-cd backend && DOCKER_HOST=unix:///Users/jackie/.orbstack/run/docker.sock go test ./...
+cd backend && go test ./...
 ```
 
 ### Phase 7: Frontend - Zod Schema

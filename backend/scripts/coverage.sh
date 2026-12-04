@@ -108,7 +108,7 @@ mkdir -p "${profile_dir}"
 
 mapfile -t packages < <(./scripts/list-test-packages.sh)
 if (( ${#packages[@]} == 0 )); then
-  echo "no testable packages discovered under ./internal/..." >&2
+  echo "no testable packages discovered under ./..." >&2
   exit 1
 fi
 
@@ -121,7 +121,7 @@ for pkg in "${packages[@]}"; do
   if ! go test -timeout 15m \
         -coverprofile="${profile}" \
         -covermode=atomic \
-        -coverpkg=./internal/... \
+        -coverpkg=./internal/...,./cmd/... \
         "${pkg}"; then
     failed_packages+=("${pkg}")
   fi

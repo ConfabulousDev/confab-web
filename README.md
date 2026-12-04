@@ -116,8 +116,10 @@ make frontend   # frontend → http://localhost:5173
 ### Running Tests
 
 ```bash
-make test       # backend + frontend
-make coverage   # backend coverage (sharded)
+make check       # the CI gates: fmt-check, vet, tests, builds, lint, docs (run before a PR)
+make check-full  # check + Storybook build, mobile overflow scan, govulncheck
+make test        # backend + frontend tests only
+make coverage    # backend coverage (sharded)
 ```
 
 ### Project Structure

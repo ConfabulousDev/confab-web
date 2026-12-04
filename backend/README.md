@@ -68,7 +68,7 @@ Schema is managed via [`internal/db/migrations/`](internal/db/migrations/) using
 
 ## Development
 
-Backend targets (run from `backend/`, or via the root `Makefile`):
+Backend targets (run from `backend/`, or via the root `Makefile`). Before a PR, run `make check` from the repo root; it mirrors the CI gates for every package.
 
 ```bash
 make test       # go test ./...

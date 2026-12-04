@@ -14,7 +14,7 @@ npm run build && npm run lint && npm test
 
 - **build**: TypeScript compile + Vite build. Must succeed.
 - **lint**: ESLint, must have 0 errors (warnings are fine).
-- **test**: Vitest. All tests must pass.
+- **test**: `vitest run` (one pass, never watch mode). All tests must pass. `npm run test:watch` is the interactive watcher.
 
 Use `npm run` — never invoke `tsc`, `eslint`, or `vitest` directly. They live in `node_modules/.bin` which `npm run` adds to PATH automatically. If commands fail with "command not found", run `npm install` first.
 

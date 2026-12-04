@@ -108,6 +108,27 @@ elif ! grep -q "nope.cov" <<<"${missing}"; then
   fail "missing-profile error does not name the profile (got: ${missing})"
 fi
 
+# --- 6. list-test-packages.sh covers the whole module, not just ./internal ---
+# The sharded runner (CI matrix, coverage.sh) must include ./cmd/server's
+# tests alongside the ./internal/... packages, in both output modes.
+total=$((total + 1))
+if listed=$("${backend_dir}/scripts/list-test-packages.sh" 2>&1); then
+  grep -qx "./cmd/server" <<<"${listed}" \
+    || fail "list-test-packages.sh must list ./cmd/server (got:"$'\n'"${listed})"
+  grep -q "^./internal/" <<<"${listed}" \
+    || fail "list-test-packages.sh must list ./internal/... packages (got:"$'\n'"${listed})"
+else
+  fail "list-test-packages.sh exited non-zero (got: ${listed})"
+fi
+
+total=$((total + 1))
+if listed_json=$("${backend_dir}/scripts/list-test-packages.sh" --json 2>&1); then
+  jq -e 'type == "array" and index("./cmd/server") != null' <<<"${listed_json}" >/dev/null \
+    || fail "list-test-packages.sh --json must be a JSON array containing ./cmd/server (got: ${listed_json})"
+else
+  fail "list-test-packages.sh --json exited non-zero (got: ${listed_json})"
+fi
+
 # --- Summary ---
 if (( failures > 0 )); then
   echo "" >&2
