@@ -3,10 +3,10 @@ package analytics
 import "github.com/shopspring/decimal"
 
 // ComputeResult contains the computed analytics from a session.
-// It is the provider-agnostic aggregate produced by both the Claude
-// orchestrator (ComputeStreaming in claude_compute.go) and the Codex
-// orchestrator (ComputeFromCodexRollout in codex_compute.go), then mapped
-// onto the per-card DB records by store.go.
+// It is the provider-agnostic aggregate produced by each provider's
+// orchestrator (ComputeStreaming for Claude Code, ComputeFromCodexRollout,
+// ComputeFromOpenCodeRollout, ComputeFromCursorRollout), then mapped onto the
+// per-card DB records by store.go.
 type ComputeResult struct {
 	// Token and cost stats (from TokensAnalyzer)
 	InputTokens         int64

@@ -98,9 +98,9 @@ func (p *cursorProvider) PrepareTranscript(ctx context.Context, rollout Rollout)
 	if !ok || r == nil {
 		return "", nil, nil
 	}
-	// Transcript rendering stays main-thread only (provider parity — Codex/
-	// OpenCode don't render subagent threads in the main pane). Subagents
-	// contribute to analytics and search recall, not the transcript view.
+	// The smart-recap transcript stays main-thread only, unlike Codex and
+	// OpenCode, whose transcript prep renders subagent turns inline. Cursor
+	// subagents contribute to analytics and search recall only.
 	transcript, idMap := PrepareCursorTranscript(r.main)
 	return transcript, idMap, nil
 }

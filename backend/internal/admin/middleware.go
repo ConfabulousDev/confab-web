@@ -12,7 +12,7 @@ import (
 
 // Middleware returns an HTTP middleware that requires an effective admin
 // (IsEffectiveAdmin: SUPER_ADMIN_EMAILS or users.is_admin).
-// It must be used after auth.SessionMiddleware since it expects a user ID in context.
+// It must be used after auth.RequireSession since it expects a user ID in context.
 func Middleware(database *db.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

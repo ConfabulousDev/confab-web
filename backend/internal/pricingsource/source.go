@@ -49,7 +49,7 @@ var (
 type Rate struct {
 	Input        float64 `json:"input"`
 	Output       float64 `json:"output"`
-	CacheWrite   float64 `json:"cacheWrite"`   // 5-minute cache writes (1.25x input)
+	CacheWrite   float64 `json:"cacheWrite"`   // cache writes; Anthropic rows: 5-minute (1.25x input); others: provider's rate, often 0
 	CacheWrite1h float64 `json:"cacheWrite1h"` // 1-hour cache writes (2x input); 0 ⇒ fall back to CacheWrite
 	CacheRead    float64 `json:"cacheRead"`
 }

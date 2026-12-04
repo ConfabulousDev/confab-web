@@ -20,15 +20,15 @@ type SessionListItem struct {
 	ExternalID            string     `json:"external_id"` // External system's session ID (e.g., Claude Code's ID)
 	FirstSeen             time.Time  `json:"first_seen"`
 	FileCount             int        `json:"file_count"`                        // Number of sync files
-	LastSyncTime          *time.Time `json:"last_sync_time,omitempty"`          // Last sync timestamp
+	LastSyncTime          *time.Time `json:"last_sync_time,omitempty"`          // sessions.last_message_at (newest transcript message), not the last sync
 	CustomTitle           *string    `json:"custom_title,omitempty"`            // User-set title override
 	SuggestedSessionTitle *string    `json:"suggested_session_title,omitempty"` // AI-suggested title from Smart Recap
 	Summary               *string    `json:"summary,omitempty"`                 // First summary from transcript
 	FirstUserMessage      *string    `json:"first_user_message,omitempty"`      // First user message
-	// Provider is the canonical agent identifier ("claude-code" or "codex").
-	// Legacy 'Claude Code' DB values are normalized to "claude-code" at Scan
-	// time via models.NormalizeProvider so the public API never exposes the
-	// historical display form.
+	// Provider is the canonical agent identifier (one of
+	// models.CanonicalProviders). Legacy 'Claude Code' DB values are normalized
+	// to "claude-code" at Scan time via models.NormalizeProvider so the public
+	// API never exposes the historical display form.
 	Provider         string   `json:"provider"`
 	TotalLines       int64    `json:"total_lines"`                  // Sum of last_synced_line across all files
 	GitRepo          *string  `json:"git_repo,omitempty"`           // Git repository (e.g., "org/repo") - extracted from git_info JSONB
@@ -49,7 +49,7 @@ type SessionListParams struct {
 	Branches  []string // branch names (multi-select)
 	Owners    []string // email addresses (multi-select)
 	PRs       []string // PR number strings (multi-select)
-	Providers []string // canonical agent identifiers ("claude-code", "codex"); multi-select
+	Providers []string // canonical agent identifiers (models.CanonicalProviders); multi-select
 	Query     *string  // search across titles + commit SHA prefix
 
 	// AllSessions widens visibility to every session on the instance (the
@@ -114,16 +114,16 @@ type SessionFilterOptions struct {
 	Repos     []string `json:"repos"`
 	Branches  []string `json:"branches"`
 	Owners    []string `json:"owners"`
-	Providers []string `json:"providers"` // Static enum: ["claude-code", "codex"]
+	Providers []string `json:"providers"` // always models.CanonicalProviders (not derived from data)
 }
 
 // SessionDetail represents detailed session information (sync-based model)
 type SessionDetail struct {
 	ID         string `json:"id"`          // UUID primary key for URL routing
 	ExternalID string `json:"external_id"` // External system's session ID
-	// Provider is the canonical agent identifier ("claude-code" or "codex").
-	// Legacy 'Claude Code' DB values are normalized to "claude-code" at Scan
-	// time via models.NormalizeProvider.
+	// Provider is the canonical agent identifier (one of
+	// models.CanonicalProviders). Legacy 'Claude Code' DB values are normalized
+	// to "claude-code" at Scan time via models.NormalizeProvider.
 	Provider              string           `json:"provider"`
 	CustomTitle           *string          `json:"custom_title,omitempty"`            // User-set title override
 	SuggestedSessionTitle *string          `json:"suggested_session_title,omitempty"` // AI-suggested title from Smart Recap
@@ -168,7 +168,7 @@ type SessionShare struct {
 	ID         int64  `json:"id"`
 	SessionID  string `json:"session_id"`  // UUID references sessions.id
 	ExternalID string `json:"external_id"` // External system's session ID (for display)
-	// Provider is the canonical session_type (e.g. "claude-code", "codex").
+	// Provider is the canonical session_type (one of models.CanonicalProviders).
 	// All share-store reads (ListShares, ListSystemShares, CreateShare,
 	// CreateSystemShare) populate this via models.NormalizeProvider so the
 	// legacy "Claude Code" form is never surfaced to callers. CF-370.
@@ -221,7 +221,7 @@ type SyncSessionParams struct {
 	Hostname       string          // Optional: client machine hostname
 	Username       string          // Optional: OS username of the client
 	// Provider identifies the agent that produced the session.
-	// Canonical values: "claude-code", "codex". Caller (the HTTP handler)
+	// One of models.CanonicalProviders. Caller (the HTTP handler)
 	// must default empty/missing to "claude-code" and validate before
 	// passing in.
 	Provider string

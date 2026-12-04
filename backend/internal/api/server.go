@@ -713,7 +713,7 @@ func (s *Server) handleDeleteAccountHelp(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleValidateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// Get authenticated user ID (already validated by auth.Middleware)
+	// Get authenticated user ID (already validated by auth.RequireAPIKey)
 	userID, ok := auth.GetUserID(ctx)
 	if !ok {
 		respondError(w, http.StatusUnauthorized, "User not authenticated")

@@ -112,8 +112,9 @@ func (db *DB) QueryRow(ctx context.Context, query string, args ...any) *sql.Row 
 	return db.conn.QueryRowContext(ctx, query, args...)
 }
 
-// Conn returns the underlying *sql.DB connection.
-// Used by testutil to run migrations in tests.
+// Conn returns the underlying *sql.DB connection. Every sub-package store
+// (db/session, db/access, ...) queries through it, as do packages that run
+// their own SQL (analytics, api, admin) and testutil.
 func (db *DB) Conn() *sql.DB {
 	return db.conn
 }

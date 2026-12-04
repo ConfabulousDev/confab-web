@@ -147,9 +147,9 @@ func (g *SmartRecapGenerator) generate(ctx context.Context, input GenerateInput,
 		return &GenerateResult{Error: err}
 	}
 
-	// Codex sessions have no stable per-message id. Zero MessageID on every
-	// annotated item so the frontend's SmartRecapCard short-circuit renders
-	// items as plain text instead of broken anchor links.
+	// Providers whose ClearMessageIDs() is true have no stable per-message id.
+	// Zero MessageID on every annotated item so the frontend's SmartRecapCard
+	// short-circuit renders items as plain text instead of broken anchor links.
 	if clearIDs {
 		clearMessageIDs(result)
 	}
@@ -208,8 +208,9 @@ func (g *SmartRecapGenerator) generate(ctx context.Context, input GenerateInput,
 }
 
 // clearMessageIDs zeroes every AnnotatedItem.MessageID across all bucket
-// slices on a SmartRecapResult. Used by the Codex precompute path because
-// Codex messages don't have stable ids the frontend can anchor on.
+// slices on a SmartRecapResult. Used for providers whose
+// SessionProvider.ClearMessageIDs() is true, because their messages have no
+// stable ids the frontend can anchor on.
 func clearMessageIDs(r *SmartRecapResult) {
 	buckets := [][]AnnotatedItem{
 		r.WentWell,

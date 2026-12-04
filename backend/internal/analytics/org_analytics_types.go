@@ -11,7 +11,7 @@ type OrgAnalyticsRequest struct {
 	StartTS       int64    // Start of date range (epoch seconds, inclusive — local midnight)
 	EndTS         int64    // End of date range (epoch seconds, exclusive — local midnight of day after last day)
 	TZOffset      int      // Client timezone offset in minutes (from JS getTimezoneOffset: positive=behind UTC, negative=ahead)
-	Providers     []string // Canonical provider filter (`claude-code`, `codex`). Empty = include all AllowedProviders.
+	Providers     []string // Canonical provider filter (models.CanonicalProviders). Empty = include all AllowedProviders.
 	Repos         []string // Repo names (owner/name form) to include. Empty/nil = include all repos (CF-506).
 	IncludeNoRepo bool     // Orthogonal to Repos: when true, sessions without a repo_url are also included.
 }

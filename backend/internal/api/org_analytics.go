@@ -20,7 +20,7 @@ import (
 //   - start_ts: Start of date range as epoch seconds (inclusive, typically local midnight)
 //   - end_ts: End of date range as epoch seconds (exclusive, typically local midnight of day after last day)
 //   - tz_offset: Client timezone offset in minutes (from JS getTimezoneOffset(); positive=behind UTC)
-//   - provider: Comma-separated canonical providers (claude-code, codex). Case-insensitive.
+//   - provider: Comma-separated canonical providers (models.CanonicalProviders). Case-insensitive.
 //     Omitted/empty = aggregate across all AllowedProviders.
 //   - repos: Comma-separated repo names (owner/name form) to include.
 //   - include_no_repo: Include sessions without a repo_url. Defaults to true.

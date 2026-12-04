@@ -1981,12 +1981,28 @@ Returns the effective per-million-token model price table. No authentication req
 
 ## Error Responses
 
-All errors return JSON:
+Most errors return JSON:
 ```json
 {
   "error": "Error message here"
 }
 ```
+
+Some responses are `text/plain` instead (Go's `http.Error`: the bare message plus a newline). Check `Content-Type` before parsing an error body. The text/plain surfaces are:
+
+| Source | Statuses | Example body |
+|--------|----------|--------------|
+| Auth middlewares (`RequireAPIKey`, `RequireSession`, `RequireSessionOrAPIKey`, `OptionalAuth`) on every authenticated route | 401, 403 | `Unauthorized`, `Invalid API key`, `Account deactivated`, `Email domain not permitted` |
+| Admin middleware (`/api/v1/admin/*`) | 401, 403, 500 | `Forbidden` |
+| Rate limiters (global and per-group) | 429 | `Rate limit exceeded. Please try again later.` |
+| Content-Type check on `/api/v1` POST/PUT/PATCH | 415 | `Content-Type must be application/json` |
+| Device-code issuance (`POST /auth/device/code`) | 400, 500 | `Failed to create device code` |
+| Device verification form parse (`POST /auth/device/verify`) | 400 | `Invalid form` (other failures render an HTML page) |
+| OAuth login and callback routes (`/auth/{github,google,oidc}/...`) | 400, 500 | `Invalid state parameter`, `Missing code parameter` (eligibility failures redirect to `/login` instead) |
+| Password login form parse (`POST /auth/password/login`) | 400 | `Invalid form data` (other failures redirect to `/login`) |
+| CLI authorize (`GET /auth/cli/authorize`) | 400, 500 | `Callback must be localhost` |
+
+The read-only 403 (see [Read-Only Identity](#read-only-identity-cf-483-demo-mode)) and the CSRF 403 are JSON. The device-code token exchange (`POST /auth/device/token`) uses the OAuth device-flow JSON shape (`{"error": "access_denied"}`).
 
 Common HTTP status codes:
 - `400` - Bad request (validation error)
@@ -1994,7 +2010,7 @@ Common HTTP status codes:
 - `403` - Forbidden (CSRF validation failure, insufficient permissions, email domain not permitted)
 - `404` - Not found
 - `409` - Conflict (e.g., API key limit reached — the error message includes the actual maximum, e.g. "maximum of 500 API keys")
-- `410` - Gone (e.g., share expired)
+- `415` - Unsupported media type (missing or non-JSON `Content-Type` on a request with a body)
 - `429` - Too many requests (rate limited)
 - `500` - Internal server error
 
@@ -2030,7 +2046,7 @@ When `ALLOWED_EMAIL_DOMAINS` is set (comma-separated list of domains), only user
 | Device code verification | `403 Forbidden` with HTML error `"Your email domain is not permitted"` |
 | Device code token exchange | `403 Forbidden` with JSON `{"error": "access_denied"}` |
 | Optional auth endpoints (session detail, analytics, sync file, GitHub links list) | `401 Unauthorized` with `"Authentication required"` (anonymous access blocked) |
-| Admin user creation | Redirect with error `"Email domain not permitted"` |
+| Admin user creation (`POST /api/v1/admin/users`) | `400 Bad Request` with JSON `{"error": "Email domain not permitted"}` |
 
 **Behavior:**
 - Empty/unset `ALLOWED_EMAIL_DOMAINS` = no restriction (all domains allowed, backwards compatible)

@@ -44,7 +44,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 
 1. Add a field to `Totals`.
 2. Add a query in `GetTotals` to populate it.
-3. Display it in the admin UI (`internal/admin/handlers.go`).
+3. Expose it through the admin API handler that calls `GetTotals` (`internal/admin/api_handlers.go`).
 
 ## Invariants
 

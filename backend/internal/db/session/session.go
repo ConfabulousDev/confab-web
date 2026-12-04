@@ -495,7 +495,8 @@ func (s *Store) GetSessionDetail(ctx context.Context, sessionID string, userID i
 	return &session, nil
 }
 
-// DeleteSessionFromDB deletes an entire session and all its runs from the database
+// DeleteSessionFromDB deletes a session the user owns. Its dependent rows
+// (sync files, shares, cards, links, ...) go with it via ON DELETE CASCADE.
 func (s *Store) DeleteSessionFromDB(ctx context.Context, sessionID string, userID int64) error {
 	result, err := s.conn().ExecContext(ctx, `DELETE FROM sessions WHERE id = $1 AND user_id = $2`, sessionID, userID)
 	if err != nil {

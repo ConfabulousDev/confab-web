@@ -112,7 +112,7 @@ func CreateTestSession(t *testing.T, env *TestEnvironment, userID int64, externa
 
 // CreateTestSessionWithProvider creates a session with an explicit session_type
 // value. Use for testing provider-aware code paths and dedupe isolation.
-// Pass the canonical lowercase form ("claude-code" or "codex"); for the
+// Pass a canonical value from models.CanonicalProviders; for the
 // legacy 'Claude Code' value, use CreateTestSessionLegacyClaudeCode.
 func CreateTestSessionWithProvider(t *testing.T, env *TestEnvironment, userID int64, externalID, provider string) string {
 	t.Helper()

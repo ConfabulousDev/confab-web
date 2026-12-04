@@ -19,7 +19,7 @@ GitHub link CRUD for associating pull requests and commits with sessions.
 
 ## How to Extend
 
-1. **New link type**: Add a new `models.GitHubLinkType` value (e.g., `"issue"`) and a migration widening the `link_type` CHECK constraint on `session_github_links` (currently `IN ('commit', 'pull_request')`, migration `000013`). Update the session list CTEs in `db/session/` to aggregate the new type if it should appear in list views.
+1. **New link type**: Add a new `models.GitHubLinkType` value (e.g., `"issue"`) and a migration widening the `link_type` CHECK constraint on `session_github_links` (currently `IN ('commit', 'pull_request')`, migration `000013`). Update the `sessionStatsJoins` LATERAL joins in `db/session/session.go` to aggregate the new type if it should appear in list views.
 2. **Bulk upsert**: Add a batch version of `CreateGitHubLink` using multi-row INSERT with a values builder, following the pattern in `access/shares.go`.
 
 ## Invariants
@@ -31,9 +31,9 @@ GitHub link CRUD for associating pull requests and commits with sessions.
 
 ## Design Decisions
 
-- **Upsert over insert-or-ignore**: Links can come from multiple sources (CLI sync, webhook, manual). Upsert ensures the latest source and URL are always recorded while preserving the creation timestamp.
+- **Upsert over insert-or-ignore**: Links can come from multiple sources (`cli_hook`, `manual`, `transcript`). Upsert ensures the latest source and URL are always recorded while preserving the creation timestamp.
 - **Two-mode title handling**: The `overwriteTitle` flag supports two use cases: explicit user actions (always overwrite) and background enrichment (fill-only, don't clobber user edits).
-- **Flat owner/repo/ref columns**: Stored denormalized rather than as a URL string, enabling efficient queries for PR aggregation in session list views (see `github_pr_refs` and `github_commit_refs` CTEs in `db/session/`).
+- **Flat owner/repo/ref columns**: Stored denormalized rather than as a URL string, enabling efficient queries for PR aggregation in session list views (see the `sessionStatsJoins` LATERAL joins in `db/session/session.go`).
 - **Fork→upstream resolution happens outside this package**: it's computed live at read time by `db.RepoRootExpr` from a session's own `git_info` (`remotes` + `tracking_remote`), not from PR links. `CreateGitHubLink` is intentionally pure — it has nothing to do with repo-filter collapsing. (Historical: CF-491's PR-link inference fallback was retired in CF-233; CF-510 then dropped the `session_repos` mapping table in favor of read-time resolution.)
 
 ## Testing

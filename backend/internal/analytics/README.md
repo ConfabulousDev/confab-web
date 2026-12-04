@@ -24,11 +24,11 @@ The orchestrators follow the same convention: `claude_compute.go` ↔ `codex_com
 
 | File | Role |
 |------|------|
-| `parser.go` | JSONL transcript line parser. Defines `TranscriptLine`, `MessageContent`, `TokenUsage`, `ContentBlock`, and helper predicates (`IsHumanMessage`, `GetToolUses`, etc.). `TranscriptLine.PermissionMode` carries the inline per-row permission mode on user/assistant lines (CC ≥ 2.1.143; five-valued `default`/`acceptEdits`/`bypassPermissions`/`plan`/`auto`, empty when absent) — parsed via json tag, not yet aggregated. `ToolUseResult` carries both subagent metadata (`AgentID`/`Usage`/`TotalTokens`/`TotalToolUseCount`) and Bash tool-result fields (CC ≥ 2.1.143: `Interrupted`/`IsImage`/`NoOutputExpected`/`ReturnCodeInterpretation`/`PersistedOutputPath`/`PersistedOutputSize`). It is hand-parsed from a map by `parseToolUseResult` — struct json tags don't drive extraction on that path, so every field needs its own assertion block. |
+| `parser.go` | JSONL transcript line parser. Defines `TranscriptLine`, `MessageContent`, `TokenUsage`, `ContentBlock`, and helper predicates (`IsHumanMessage`, `GetToolUses`, etc.). `TranscriptLine.PermissionMode` carries the inline per-row permission mode on user/assistant lines (CC ≥ 2.1.143; five-valued `default`/`acceptEdits`/`bypassPermissions`/`plan`/`auto`, empty when absent) — parsed via json tag, not yet aggregated. `ToolUseResult` carries both subagent metadata (`AgentID`/`Usage`/`TotalTokens`/`TotalToolUseCount`) and Bash tool-result fields (CC ≥ 2.1.143: `Interrupted`/`IsImage`/`NoOutputExpected`/`ReturnCodeInterpretation`/`PersistedOutputPath`/`PersistedOutputSize`). The line-level `TranscriptLine.ToolUseResult` (what the analyzers read, via `GetAgentResults`) is decoded by its json tags. The block-level `ContentBlock.ToolUseResult` is hand-parsed from a map by `parseToolUseResult`, where json tags don't drive extraction, so a field added there needs its own assertion block. |
 | `file_collection.go` | `TranscriptFile` and `FileCollection` types. Parses raw JSONL bytes, validates lines, deduplicates assistant messages via `AssistantMessageGroups()`, and builds helper maps (timestamp, tool-use-ID-to-name). `parseTranscriptFile` also counts `[REDACTED:TYPE]` markers per file into `TranscriptFile.RedactionCounts`, walking each valid line's transient validation map (5m68), so parsed lines keep only the typed struct. A line over the 32 MiB `maxLineBytes` cap (twice the 16 MB upload bound) is skipped as a `LineValidationError` rather than failing the file (e9qd). |
 | `file_processor.go` | `FileProcessor` interface: the contract every Claude-side analyzer implements (`ProcessFile` + `Finalize`). |
 | `claude_compute.go` | Orchestration layer for Claude. Defines the `AgentProvider` function type. `ComputeStreaming` runs all eight Claude analyzers through a three-phase pipeline (main file, streamed agents, finalize), plus the `WorkflowsAnalyzer` when given `WorkflowInputs`. (The test-only `ComputeFromJSONL` / `ComputeFromFileCollection` harnesses live in `testdata_helpers_test.go`.) |
-| `compute_result.go` | `ComputeResult` — the provider-agnostic aggregate produced by both `ComputeStreaming` (Claude) and `ComputeFromCodexRollout` (Codex), then mapped onto per-card DB records by `store.go`. `newComputeResult()` returns an empty result with all five maps (`ToolStats`, `LanguageBreakdown`, `AgentStats`, `SkillStats`, `RedactionCounts`) initialized; the Codex, OpenCode and Cursor orchestrators and the provider fallbacks start from it, early returns included, so map-valued card columns are stored as `{}`, never `null` (the frontend record schemas aren't nullable). |
+| `compute_result.go` | `ComputeResult` — the provider-agnostic aggregate produced by each provider's orchestrator (`ComputeStreaming` for Claude Code, `ComputeFromCodexRollout`, `ComputeFromOpenCodeRollout`, `ComputeFromCursorRollout`), then mapped onto per-card DB records by `store.go`. `newComputeResult()` returns an empty result with all five maps (`ToolStats`, `LanguageBreakdown`, `AgentStats`, `SkillStats`, `RedactionCounts`) initialized; the Codex, OpenCode and Cursor orchestrators and the provider fallbacks start from it, early returns included, so map-valued card columns are stored as `{}`, never `null` (the frontend record schemas aren't nullable). |
 | `analyzer_tokens_claude.go` | `TokensAnalyzer` — token counts and estimated cost via `pricing.go` functions. Falls back to `toolUseResult.usage` for agents without files. Also builds the per-model `tokens_v2` tree (7eje): folded into the same group loop, keyed by `getModelFamily()` under the canonical `claude-code` provider, with fast turns under a `"<family> · fast"` key; its `TotalCostUSD` reconciles exactly with the flat `EstimatedCostUSD`. `accumulateV2` skips the `syntheticModelKey` (`<synthetic>`, Claude's no-real-model turns) at the source, so it never enters the stored tree on any surface — a synthetic-only session leaves `byModel` empty and `buildV2Tree` returns nil/unserved (xz6g; the `trends_cost_by_model.go` read-time guards remain as belt-and-suspenders for un-recomputed sessions). |
 | `analyzer_session_claude.go` | `SessionAnalyzer` — message counts, message-type breakdown, duration, models used, compaction stats. |
 | `analyzer_tools_claude.go` | `ToolsAnalyzer` — per-tool success/error counts. Deduplicates `tool_use` blocks by `tool_use.id` across the analysis pass so context-replayed messages aren't double-counted (a3y3; id-less blocks are always counted). Attributes `tool_result` errors back to the originating tool via ID mapping. |
@@ -99,7 +99,7 @@ Each analytics card has a parallel pair of types:
 - **`*CardRecord`** (e.g., `SessionCardRecord`) -- database row, includes `SessionID`, `Version`, `ComputedAt`, `UpToLine`, plus card-specific fields. Stored in `session_card_*` tables.
 - **`*CardData`** (e.g., `SessionCardData`) -- API response payload, excludes DB metadata.
 
-The `Cards` struct aggregates all seven regular card records and maps them to/from `AnalyticsResponse` via `ToCards()` and `ToResponse()`.
+The `Cards` struct aggregates every regular card record and maps them to/from `AnalyticsResponse` via `ToCards()` and `ToResponse()`.
 
 ### FileProcessor Interface
 
@@ -110,7 +110,7 @@ type FileProcessor interface {
 }
 ```
 
-Every analyzer implements this interface. `ProcessFile` is called once per transcript file (main first, then agents). `Finalize` is called after all files have been processed; the `hasAgentFile` callback lets analyzers decide whether to fall back to `toolUseResult` data for agents whose files were unavailable.
+The Claude-side analyzers implement this interface, except `WorkflowsAnalyzer`, which `ComputeStreaming` drives explicitly (the other providers compute their cards in plain functions). `ProcessFile` is called once per transcript file (main first, then agents). `Finalize` is called after all files have been processed; the `hasAgentFile` callback lets analyzers decide whether to fall back to `toolUseResult` data for agents whose files were unavailable.
 
 ### Analyzer Result Types
 
@@ -213,7 +213,7 @@ The smart recap system prompt is composed of four sections: input format, output
 
 ### Card-per-Table Architecture
 
-Each card type gets its own DB table (`session_card_tokens`, `session_card_session`, etc.) rather than a single wide table or a JSONB column. This allows:
+Each card type gets its own DB table (`session_card_tokens_v2`, `session_card_session`, etc.) rather than a single wide table or a JSONB column. This allows:
 - Independent schema evolution per card
 - Parallel reads/writes (each card query is independent)
 - Targeted indexing and query optimization
@@ -223,7 +223,7 @@ Each card type gets its own DB table (`session_card_tokens`, `session_card_sessi
 
 Regular cards are precomputed by a background worker that polls for stale sessions. This keeps API response latency low (just a DB read). The worker uses percentage-based staleness thresholds (`PrecomputeConfig.RegularCardsThresholds` and `SmartRecapThresholds`, both of type `StalenessThresholds`) with separate, more conservative thresholds for smart recap (which involves an LLM call).
 
-The on-demand path (`ComputeStreaming`) is used by the API handler to compute fresh cards when the cache is stale and the user is actively viewing a session.
+The on-demand path is used by the API handler to compute fresh cards when the cache is stale and the user is actively viewing a session. It calls `ProviderFor(provider).ComputeCards`, which for Claude Code runs `ComputeStreaming`.
 
 ### Streaming Agent Processing
 
