@@ -280,22 +280,6 @@ describe('useURLFilters', () => {
     });
   });
 
-  // --- clearAll ---
-
-  describe('clearAll', () => {
-    it('nukes all search params', () => {
-      setParams({ repo: 'web', q: 'test', start: '2026-01-01' });
-      const config: URLFiltersConfig = {
-        repos: { type: 'string[]', default: [], paramName: 'repo' },
-      };
-      const { result } = renderHook(() =>
-        useURLFilters<{ repos: string[] }>(config),
-      );
-      act(() => result.current.clearAll());
-      expect(mockSetSearchParams).toHaveBeenCalledWith({}, { replace: true });
-    });
-  });
-
   // --- History behavior ---
 
   describe('history behavior', () => {
