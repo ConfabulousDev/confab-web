@@ -31,7 +31,7 @@ export function useLoadSession({
 }: UseLoadSessionOptions): UseLoadSessionResult {
   const [session, setSession] = useState<SessionDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setErrorState] = useState('');
+  const [error, setError] = useState('');
   const [errorType, setErrorType] = useState<SessionErrorType>(null);
 
   // Reset state synchronously when deps change to prevent stale error/session flash.
@@ -40,7 +40,7 @@ export function useLoadSession({
   if (deps.length !== prevDeps.length || deps.some((d, i) => d !== prevDeps[i])) {
     setPrevDeps(deps);
     setLoading(true);
-    setErrorState('');
+    setError('');
     setErrorType(null);
     setSession(null);
   }
@@ -50,7 +50,7 @@ export function useLoadSession({
 
     async function load() {
       setLoading(true);
-      setErrorState('');
+      setError('');
       setErrorType(null);
 
       try {
@@ -64,10 +64,10 @@ export function useLoadSession({
         // Errors carrying an HTTP status (e.g. a fetch Response) map to a typed category
         if (hasStatusProperty(err)) {
           const errorType = statusToErrorType(err.status);
-          setErrorState(getErrorMessage(errorType));
+          setError(getErrorMessage(errorType));
           setErrorType(errorType);
         } else {
-          setErrorState(err instanceof Error ? err.message : 'Failed to load session');
+          setError(err instanceof Error ? err.message : 'Failed to load session');
           setErrorType('general');
         }
       } finally {

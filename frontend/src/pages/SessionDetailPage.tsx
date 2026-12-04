@@ -229,7 +229,7 @@ function SessionDetailPage() {
         session={session}
         onShare={isOwner && sharesEnabled ? () => setShowShareDialog(true) : undefined}
         onDelete={isOwner ? openDeleteDialog : undefined}
-        onSessionUpdate={isOwner ? (updatedSession) => setSession(updatedSession) : undefined}
+        onSessionUpdate={isOwner ? setSession : undefined}
         isOwner={isOwner}
         isShared={!isOwner}
         activeTab={activeTab}
