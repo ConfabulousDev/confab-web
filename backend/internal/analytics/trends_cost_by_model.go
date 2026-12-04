@@ -228,7 +228,7 @@ func (s *Store) sessionsMatchingModels(ctx context.Context, userID int64, req Tr
 		selected[strings.ToLower(strings.TrimSpace(m))] = struct{}{}
 	}
 
-	query := `WITH ` + db.VisibleSessionsCTE(req.ShareAllSessions) + `,
+	query := `WITH ` + db.VisibleSessionsCTE(req.ShareAllSessions, false) + `,
 		visible_unique AS (SELECT DISTINCT id FROM visible_sessions)
 		SELECT vu.id, s.session_type, mdl.key` + visibleV2ModelKeysFrom
 
@@ -277,7 +277,7 @@ func (s *Store) modelFilterOptions(ctx context.Context, userID int64, shareAllSe
 	ctx, cancel := context.WithTimeout(ctx, costByModelTimeout)
 	defer cancel()
 
-	query := `WITH ` + db.VisibleSessionsCTE(shareAllSessions) + `,
+	query := `WITH ` + db.VisibleSessionsCTE(shareAllSessions, false) + `,
 		visible_unique AS (SELECT DISTINCT id FROM visible_sessions)
 		SELECT s.session_type, mdl.key` + visibleV2ModelKeysFrom +
 		// 0407: gate the dropdown source to listable sessions so a model whose

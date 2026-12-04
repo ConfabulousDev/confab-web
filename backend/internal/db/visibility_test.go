@@ -30,7 +30,14 @@ type visibleRow struct {
 // at downstream callers.
 func runVisible(t *testing.T, env *testutil.TestEnvironment, userID int64) []visibleRow {
 	t.Helper()
-	query := `WITH ` + db.VisibleSessionsCTE(env.DB.ShareAllSessions) + `
+	return runVisibleMode(t, env, userID, env.DB.ShareAllSessions, false)
+}
+
+// runVisibleMode is runVisible with both CTE switches explicit, for the
+// inactive-owner tests that sweep every variant.
+func runVisibleMode(t *testing.T, env *testutil.TestEnvironment, userID int64, shareAll, includeInactiveOwners bool) []visibleRow {
+	t.Helper()
+	query := `WITH ` + db.VisibleSessionsCTE(shareAll, includeInactiveOwners) + `
 		SELECT id::text, user_id, owner_email, access_type, shared_by_email
 		FROM visible_sessions ORDER BY id, access_type`
 	rows, err := env.DB.Conn().QueryContext(context.Background(), query, userID)
@@ -257,5 +264,97 @@ func TestVisibleSessionsCTE_RevokedShareNoLongerVisible(t *testing.T) {
 	rows := runVisible(t, env, bob.ID)
 	if len(rows) != 0 {
 		t.Fatalf("bob should see 0 rows after share expires, got %d", len(rows))
+	}
+}
+
+// deactivate marks a user inactive, the state admin deactivation leaves behind.
+func deactivate(t *testing.T, env *testutil.TestEnvironment, userID int64) {
+	t.Helper()
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE users SET status = 'inactive' WHERE id = $1`, userID); err != nil {
+		t.Fatalf("deactivate user %d: %v", userID, err)
+	}
+}
+
+// wadh: a deactivated owner's sessions must not be visible to anyone else
+// through any branch (private share, system share, share-all), in either mode.
+func TestVisibleSessionsCTE_InactiveOwnerHiddenFromOthers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	alice := testutil.CreateTestUser(t, env, "alice@vis.test", "Alice")
+	bob := testutil.CreateTestUser(t, env, "bob@vis.test", "Bob")
+
+	privateID := testutil.CreateTestSessionFull(t, env, alice.ID, "alice-private", testutil.TestSessionFullOpts{Summary: "x"})
+	testutil.CreateTestShare(t, env, privateID, false, nil, []string{bob.Email})
+	systemID := testutil.CreateTestSessionFull(t, env, alice.ID, "alice-system", testutil.TestSessionFullOpts{Summary: "x"})
+	testutil.CreateTestSystemShare(t, env, systemID, nil)
+	_ = testutil.CreateTestSessionFull(t, env, alice.ID, "alice-unshared", testutil.TestSessionFullOpts{Summary: "x"})
+	bobOwn := testutil.CreateTestSessionFull(t, env, bob.ID, "bob-own", testutil.TestSessionFullOpts{Summary: "x"})
+	deactivate(t, env, alice.ID)
+
+	for _, shareAll := range []bool{false, true} {
+		rows := runVisibleMode(t, env, bob.ID, shareAll, false)
+		for _, r := range rows {
+			if r.userID == alice.ID {
+				t.Errorf("shareAll=%v: deactivated owner's session %s must be hidden from bob, got access_type %q", shareAll, r.id, r.accessType)
+			}
+		}
+		if got := accessTypesFor(rows, bobOwn); len(got) != 1 || got[0] != "owner" {
+			t.Errorf("shareAll=%v: bob's own session access types = %v, want [owner]", shareAll, got)
+		}
+	}
+}
+
+// wadh: viewers always keep their own rows. The owner branch carries no status
+// filter, so an inactive user's own sessions still resolve as 'owner'.
+func TestVisibleSessionsCTE_InactiveOwnerKeepsOwnRows(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	alice := testutil.CreateTestUser(t, env, "alice@vis.test", "Alice")
+	own := testutil.CreateTestSessionFull(t, env, alice.ID, "alice-own", testutil.TestSessionFullOpts{Summary: "x"})
+	deactivate(t, env, alice.ID)
+
+	for _, shareAll := range []bool{false, true} {
+		got := accessTypesFor(runVisibleMode(t, env, alice.ID, shareAll, false), own)
+		if len(got) != 1 || got[0] != "owner" {
+			t.Errorf("shareAll=%v: inactive user's own session access types = %v, want [owner]", shareAll, got)
+		}
+	}
+}
+
+// wadh: includeInactiveOwners (admin scope=all) opts out of the filter, so the
+// deactivated owner's sessions reappear with their usual access types.
+func TestVisibleSessionsCTE_IncludeInactiveOwnersOptOut(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	alice := testutil.CreateTestUser(t, env, "alice@vis.test", "Alice")
+	bob := testutil.CreateTestUser(t, env, "bob@vis.test", "Bob")
+
+	privateID := testutil.CreateTestSessionFull(t, env, alice.ID, "alice-private", testutil.TestSessionFullOpts{Summary: "x"})
+	testutil.CreateTestShare(t, env, privateID, false, nil, []string{bob.Email})
+	unsharedID := testutil.CreateTestSessionFull(t, env, alice.ID, "alice-unshared", testutil.TestSessionFullOpts{Summary: "x"})
+	deactivate(t, env, alice.ID)
+
+	rows := runVisibleMode(t, env, bob.ID, true, true)
+	if got := accessTypesFor(rows, privateID); len(got) != 2 || got[0] != "private_share" || got[1] != "system_share" {
+		t.Errorf("opt-out: privately shared session access types = %v, want [private_share system_share]", got)
+	}
+	if got := accessTypesFor(rows, unsharedID); len(got) != 1 || got[0] != "system_share" {
+		t.Errorf("opt-out: unshared session access types = %v, want [system_share]", got)
+	}
+
+	if got := accessTypesFor(runVisibleMode(t, env, bob.ID, false, true), privateID); len(got) != 1 || got[0] != "private_share" {
+		t.Errorf("opt-out default mode: privately shared session access types = %v, want [private_share]", got)
 	}
 }

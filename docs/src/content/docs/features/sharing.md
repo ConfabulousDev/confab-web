@@ -23,4 +23,6 @@ So the people who can see a session are its owner, the people it's shared with (
 
 ## Visibility model
 
-The session visibility predicate is the single source of truth across the dashboard, Sessions API, and Trends. See [Architecture overview](/architecture/overview/).
+The session visibility predicate is the single source of truth across the dashboard, Sessions API, and Trends.
+
+When an admin deactivates a user, that user's sessions disappear for everyone else: they drop out of other users' session lists, filter dropdowns, and Trends, and their pages can't be opened, whether they were shared privately, shared system-wide, or visible through the open sharing policy. Only admins still see them, with the **All sessions** toggle. If the user is reactivated, their sessions come back. See [Architecture overview](/architecture/overview/).
