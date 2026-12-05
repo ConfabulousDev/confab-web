@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"maps"
 	"net/http"
 	"testing"
 
@@ -35,9 +36,7 @@ func TestCSRFExemptionMatchesBearerAuth_HTTP_Integration(t *testing.T) {
 	// withBearer adds an Authorization: Bearer header to headers.
 	withBearer := func(headers map[string]string, key string) map[string]string {
 		out := map[string]string{"Authorization": "Bearer " + key}
-		for k, v := range headers {
-			out[k] = v
-		}
+		maps.Copy(out, headers)
 		return out
 	}
 
