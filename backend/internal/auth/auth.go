@@ -43,130 +43,163 @@ func HashAPIKey(rawKey string) string {
 	return db.HashToken(rawKey)
 }
 
-// apiKeyAuthResult contains the result of API key authentication
-type apiKeyAuthResult struct {
+// authResult is a resolved identity, whichever credential produced it.
+type authResult struct {
 	userID       int64
 	userEmail    string
-	userReadOnly bool // CF-483: stashed in request ctx for enforceReadOnly
+	userReadOnly bool  // CF-483: stashed in request ctx for enforceReadOnly
+	apiKeyID     int64 // non-zero when an API key authenticated; its last_used is touched on success
 }
 
-// tryAPIKeyAuth attempts to authenticate using an API key from the Authorization header.
-// Returns the auth result if successful, nil otherwise.
-// Does not reject - callers decide whether to require auth.
-func tryAPIKeyAuth(r *http.Request, database *db.DB) *apiKeyAuthResult {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return nil
+// BearerToken reports whether r carries "Authorization: Bearer <token>" and
+// returns the token (possibly empty). It is the single definition of "this is
+// an API-key request": the auth middlewares authenticate such a request by the
+// key alone, and the API's csrfWhenSession skips CSRF for it. The match is
+// case-sensitive and needs the space; anything else is not Bearer.
+func BearerToken(r *http.Request) (token string, ok bool) {
+	return strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+}
+
+// authRejection is one way a request fails authentication: the stable log
+// reason, the response status and the text/plain body. attrs carries the
+// identifying log fields known at the point of rejection (never secrets).
+type authRejection struct {
+	reason string
+	status int
+	body   string
+	attrs  []any
+}
+
+// The rejection table. Every auth rejection goes through rejectAuth with one
+// of these, so status, body and log reason stay in step across middlewares.
+var (
+	rejectMissingHeader = authRejection{reason: "missing_credential", status: http.StatusUnauthorized, body: "Missing Authorization header"}
+	rejectAnonymous     = authRejection{reason: "missing_credential", status: http.StatusUnauthorized, body: "Authentication required"}
+	rejectMalformed     = authRejection{reason: "malformed_authorization", status: http.StatusUnauthorized, body: "Invalid Authorization header format"}
+	rejectInvalidKey    = authRejection{reason: "invalid_api_key", status: http.StatusUnauthorized, body: "Invalid API key"}
+	rejectInactive      = authRejection{reason: "user_inactive", status: http.StatusForbidden, body: "Account deactivated"}
+	rejectNoSession     = authRejection{reason: "no_valid_session", status: http.StatusUnauthorized, body: "Unauthorized"}
+	rejectDomain        = authRejection{reason: "email_domain_not_permitted", status: http.StatusForbidden, body: "Email domain not permitted"}
+)
+
+// with returns a copy of rej carrying extra log attributes.
+func (rej authRejection) with(attrs ...any) authRejection {
+	rej.attrs = attrs
+	return rej
+}
+
+// rejectAuth writes rej's status and body and logs exactly one WARN for it.
+func rejectAuth(w http.ResponseWriter, r *http.Request, rej authRejection) {
+	attrs := append([]any{
+		"reason", rej.reason,
+		"client_ip", clientip.FromRequest(r).Primary,
+		"method", r.Method,
+		"path", r.URL.Path,
+	}, rej.attrs...)
+	logger.Ctx(r.Context()).Warn("Auth rejected", attrs...)
+	http.Error(w, rej.body, rej.status)
+}
+
+// tryAPIKeyAuth authenticates r by its Bearer API key. It returns the result,
+// or nil and the rejection to send. It does not log or write a response.
+func tryAPIKeyAuth(r *http.Request, database *db.DB) (*authResult, authRejection) {
+	rawKey, ok := BearerToken(r)
+	if !ok {
+		if r.Header.Get("Authorization") == "" {
+			return nil, rejectMissingHeader
+		}
+		return nil, rejectMalformed
 	}
 
-	// Expected format: "Bearer <api-key>"
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 || parts[0] != "Bearer" {
-		return nil
-	}
-
-	rawKey := parts[1]
 	keyHash := HashAPIKey(rawKey)
-
 	authStore := &dbauth.Store{DB: database}
-
-	// Validate key in database
 	userID, keyID, userEmail, userStatus, userReadOnly, err := authStore.ValidateAPIKey(r.Context(), keyHash)
 	if err != nil {
-		log := logger.Ctx(r.Context())
-		log.Warn("API key validation failed",
-			"key_hash_prefix", keyHash[:8],
-			"client_ip", clientip.FromRequest(r).Primary)
-		return nil
+		return nil, rejectInvalidKey.with("key_hash_prefix", keyHash[:8])
 	}
-
-	// Check if user is inactive
 	if userStatus == models.UserStatusInactive {
-		log := logger.Ctx(r.Context())
-		log.Warn("API key rejected: user inactive",
-			"key_hash_prefix", keyHash[:8],
-			"user_id", userID,
-			"client_ip", clientip.FromRequest(r).Primary)
-		return nil
+		return nil, rejectInactive.with("key_hash_prefix", keyHash[:8], "user_id", userID)
 	}
-
-	// Update last used timestamp (fire and forget)
-	go func() {
-		if err := authStore.UpdateAPIKeyLastUsed(context.Background(), keyID); err != nil {
-			logger.Warn("Failed to update API key last used", "error", err, "key_id", keyID)
-		}
-	}()
-
-	return &apiKeyAuthResult{userID: userID, userEmail: userEmail, userReadOnly: userReadOnly}
+	return &authResult{userID: userID, userEmail: userEmail, userReadOnly: userReadOnly, apiKeyID: keyID}, authRejection{}
 }
 
-// RequireAPIKey returns an HTTP middleware that requires API key authentication.
-// If allowedDomains is non-empty, the user's email domain must match.
-// Use tryAPIKeyAuth for optional authentication.
-//
-// CF-483: chains enforceReadOnly internally so mutating requests from a
-// demo identity using an API key (vanishingly rare but possible if B1
-// is bypassed) still return the documented 403 structured body.
-func RequireAPIKey(database *db.DB, allowedDomains []string) func(http.Handler) http.Handler {
+// authMode selects which credentials a middleware accepts.
+type authMode struct {
+	apiKey   bool // Authorization: Bearer (when present, the only credential considered)
+	session  bool // the session cookie, then demo auto-impersonation
+	optional bool // no credential continues anonymously (401 when email domains are restricted)
+}
+
+// resolveAuth picks the identity for r under mode. It returns the result, or
+// nil and a rejection; nil with no rejection means an anonymous optional
+// request. A Bearer header on a key-accepting mode is decided by the key
+// alone, never falling back to the cookie, anonymous access or demo.
+func resolveAuth(w http.ResponseWriter, r *http.Request, database *db.DB, config *OAuthConfig, mode authMode) (*authResult, authRejection) {
+	if _, bearer := BearerToken(r); mode.apiKey && (bearer || !mode.session) {
+		return tryAPIKeyAuth(r, database)
+	}
+	if res := trySessionAuth(r, database, config); res != nil {
+		return res, authRejection{}
+	}
+	if res := AutoImpersonateIfDemo(w, r, database, config); res != nil {
+		return res, authRejection{}
+	}
+	switch {
+	case !mode.optional:
+		return nil, rejectNoSession
+	case len(config.AllowedEmailDomains) > 0:
+		// Domain-restricted instances admit no anonymous access (e.g. to
+		// public shares on an on-prem deployment).
+		return nil, rejectAnonymous
+	default:
+		return nil, authRejection{}
+	}
+}
+
+// authMiddleware is the one implementation behind RequireAPIKey,
+// RequireSession, RequireSessionOrAPIKey and OptionalAuth: resolve the
+// identity, enforce the email-domain allow-list, then serve behind the
+// chained enforceReadOnly gate (CF-483), which must run after resolution.
+func authMiddleware(database *db.DB, config *OAuthConfig, mode authMode) func(http.Handler) http.Handler {
 	authStore := &dbauth.Store{DB: database}
 	readOnlyGate := enforceReadOnly()
 	return func(next http.Handler) http.Handler {
 		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authHeader := r.Header.Get("Authorization")
-			if authHeader == "" {
-				http.Error(w, "Missing Authorization header", http.StatusUnauthorized)
+			res, rej := resolveAuth(w, r, database, config, mode)
+			if rej.reason != "" {
+				rejectAuth(w, r, rej)
+				return
+			}
+			if res == nil {
+				next.ServeHTTP(w, r) // anonymous optional request
 				return
 			}
 
-			// Expected format: "Bearer <api-key>"
-			parts := strings.SplitN(authHeader, " ", 2)
-			if len(parts) != 2 || parts[0] != "Bearer" {
-				http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
+			if !validation.IsAllowedEmailDomain(res.userEmail, config.AllowedEmailDomains) {
+				rejectAuth(w, r, rejectDomain.with("user_id", res.userID))
 				return
 			}
 
-			rawKey := parts[1]
-			keyHash := HashAPIKey(rawKey)
-
-			// Validate key in database
-			userID, keyID, userEmail, userStatus, userReadOnly, err := authStore.ValidateAPIKey(r.Context(), keyHash)
-			if err != nil {
-				log := logger.Ctx(r.Context())
-				log.Warn("API key validation failed",
-					"key_hash_prefix", keyHash[:8],
-					"client_ip", clientip.FromRequest(r).Primary)
-				http.Error(w, "Invalid API key", http.StatusUnauthorized)
-				return
+			if keyID := res.apiKeyID; keyID != 0 {
+				// Update last used timestamp (fire and forget)
+				go func() {
+					if err := authStore.UpdateAPIKeyLastUsed(context.Background(), keyID); err != nil {
+						logger.Warn("Failed to update API key last used", "error", err, "key_id", keyID)
+					}
+				}()
 			}
 
-			// Check if user is inactive
-			if userStatus == models.UserStatusInactive {
-				log := logger.Ctx(r.Context())
-				log.Warn("API key rejected: user inactive",
-					"key_hash_prefix", keyHash[:8],
-					"user_id", userID,
-					"client_ip", clientip.FromRequest(r).Primary)
-				http.Error(w, "Account deactivated", http.StatusForbidden)
-				return
-			}
-
-			// Check email domain restriction
-			if !validation.IsAllowedEmailDomain(userEmail, allowedDomains) {
-				http.Error(w, "Email domain not permitted", http.StatusForbidden)
-				return
-			}
-
-			// Update last used timestamp (fire and forget)
-			go func() {
-				if err := authStore.UpdateAPIKeyLastUsed(context.Background(), keyID); err != nil {
-					logger.Warn("Failed to update API key last used", "error", err, "key_id", keyID)
-				}
-			}()
-
-			serveAuthenticated(w, r, next, userID, userReadOnly)
+			serveAuthenticated(w, r, next, res.userID, res.userReadOnly)
 		})
 	}
+}
+
+// RequireAPIKey returns an HTTP middleware that requires API key
+// authentication (Authorization: Bearer). If allowedDomains is non-empty, the
+// user's email domain must match. Chains enforceReadOnly (CF-483).
+func RequireAPIKey(database *db.DB, allowedDomains []string) func(http.Handler) http.Handler {
+	return authMiddleware(database, &OAuthConfig{AllowedEmailDomains: allowedDomains}, authMode{apiKey: true})
 }
 
 // GetUserID extracts the user ID from request context

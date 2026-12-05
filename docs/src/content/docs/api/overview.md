@@ -16,6 +16,8 @@ The canonical reference is maintained alongside the source code at [`backend/API
 - **Session cookie or API key** — a few endpoints shared by the CLI and web UI accept either.
 - **Optional auth** — canonical session reads accept an API key, a session cookie, or no credentials at all. Anonymous callers can only reach public shares.
 
+On routes that accept either credential, a request with an `Authorization: Bearer` header is authenticated by that API key alone. An invalid key gets `401` and a deactivated account's key gets `403`, even if a valid session cookie is also sent.
+
 [Full authentication reference →](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#authentication)
 
 ## Endpoint groups

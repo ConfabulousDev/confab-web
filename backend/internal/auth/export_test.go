@@ -29,9 +29,9 @@ func SetGoogleEndpointsForTest(t *testing.T, tokenURL, userinfoURL string) {
 	overrideURL(t, &googleUserinfoURL, userinfoURL)
 }
 
-// SessionAuthResultForTest unpacks the unexported auth result returned by
+// AuthResultForTest unpacks the unexported auth result returned by
 // AutoImpersonateIfDemo. ok is false when r is nil.
-func SessionAuthResultForTest(r *sessionAuthResult) (userID int64, email string, readOnly bool, ok bool) {
+func AuthResultForTest(r *authResult) (userID int64, email string, readOnly bool, ok bool) {
 	if r == nil {
 		return 0, "", false, false
 	}

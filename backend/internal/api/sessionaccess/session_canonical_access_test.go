@@ -1294,8 +1294,9 @@ func TestHandleGetSession_APIKeyInvalidDenied(t *testing.T) {
 
 	resp := getSessionWithAPIKey(t, env, sessionID, "cfb_invalid_key_that_does_not_exist")
 
-	// Invalid API key = unauthenticated = 404 (no public share)
-	testutil.RequireStatus(t, resp, http.StatusNotFound)
+	// A Bearer request is authenticated by that key alone: OptionalAuth
+	// rejects an invalid key with 401 rather than continuing anonymously.
+	testutil.RequireStatus(t, resp, http.StatusUnauthorized)
 }
 
 // TestHandleGetSession_APIKeyInactiveUserDenied tests that API key for inactive user is rejected

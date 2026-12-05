@@ -659,18 +659,11 @@ func HandleLogout(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 	}
 }
 
-// sessionAuthResult contains the result of session authentication
-type sessionAuthResult struct {
-	userID       int64
-	userEmail    string
-	userReadOnly bool // CF-483: stashed in request ctx for enforceReadOnly
-}
-
 // trySessionAuth attempts to authenticate using a session cookie, applying the
 // idle window from config (resolved once at startup; see idleTimeout).
 // Returns the auth result if successful, nil otherwise.
 // Does not reject - callers decide whether to require auth.
-func trySessionAuth(r *http.Request, database *db.DB, config *OAuthConfig) *sessionAuthResult {
+func trySessionAuth(r *http.Request, database *db.DB, config *OAuthConfig) *authResult {
 	cookie, err := r.Cookie(SessionCookieName)
 	if err != nil {
 		return nil
@@ -696,12 +689,12 @@ func trySessionAuth(r *http.Request, database *db.DB, config *OAuthConfig) *sess
 		return nil
 	}
 
-	return &sessionAuthResult{userID: session.UserID, userEmail: session.UserEmail, userReadOnly: session.ReadOnly}
+	return &authResult{userID: session.UserID, userEmail: session.UserEmail, userReadOnly: session.ReadOnly}
 }
 
-// RequireSession returns an HTTP middleware that requires session cookie authentication.
-// If allowedDomains is non-empty, the user's email domain must match.
-// Use trySessionAuth for optional authentication.
+// RequireSession returns an HTTP middleware that requires session cookie
+// authentication; an Authorization header is ignored. If
+// config.AllowedEmailDomains is non-empty, the user's email domain must match.
 //
 // CF-483: when config.DemoIdentityEmail is set and no real session is
 // present, falls back to AutoImpersonateIfDemo so anonymous browser
@@ -709,140 +702,33 @@ func trySessionAuth(r *http.Request, database *db.DB, config *OAuthConfig) *sess
 // internally so mutating requests from the demo identity get the
 // documented 403. Both are inert when DemoIdentityEmail is empty.
 func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	readOnlyGate := enforceReadOnly()
-	return func(next http.Handler) http.Handler {
-		next = readOnlyGate(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authResult := trySessionAuth(r, database, config)
-			if authResult == nil {
-				authResult = AutoImpersonateIfDemo(w, r, database, config)
-			}
-			if authResult == nil {
-				logger.Ctx(r.Context()).Warn("Session auth rejected",
-					"reason", "no_valid_session",
-					"client_ip", clientip.FromRequest(r).Primary,
-					"method", r.Method,
-					"path", r.URL.Path)
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-
-			// Check email domain restriction
-			if !validation.IsAllowedEmailDomain(authResult.userEmail, config.AllowedEmailDomains) {
-				logger.Ctx(r.Context()).Warn("Session auth rejected: email domain not permitted",
-					"reason", "email_domain_not_permitted",
-					"user_id", authResult.userID,
-					"client_ip", clientip.FromRequest(r).Primary,
-					"method", r.Method,
-					"path", r.URL.Path)
-				http.Error(w, "Email domain not permitted", http.StatusForbidden)
-				return
-			}
-
-			serveAuthenticated(w, r, next, authResult.userID, authResult.userReadOnly)
-		})
-	}
+	return authMiddleware(database, config, authMode{session: true})
 }
 
-// RequireSessionOrAPIKey returns an HTTP middleware that requires either
-// session cookie or API key authentication. Tries session first, then API key.
-// If allowedDomains is non-empty, the user's email domain must match.
-//
-// CF-483: when config.DemoIdentityEmail is set and neither real auth path
-// succeeds, falls back to auto-impersonate as the read-only demo user.
-// Chains enforceReadOnly internally.
+// RequireSessionOrAPIKey returns an HTTP middleware that requires either an
+// API key or a session cookie. A request carrying Authorization: Bearer is
+// authenticated by that key alone (an invalid key is 401, a deactivated
+// account's key 403, even with a valid cookie); this matches the API's
+// csrfWhenSession, which skips CSRF for exactly those requests (see
+// BearerToken). Otherwise the session cookie, then demo auto-impersonation
+// (CF-483). If config.AllowedEmailDomains is non-empty, the user's email
+// domain must match. Chains enforceReadOnly internally.
 func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	readOnlyGate := enforceReadOnly()
-	return func(next http.Handler) http.Handler {
-		next = readOnlyGate(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var userID int64
-			var userEmail string
-			var userReadOnly bool
-
-			// Try session cookie first
-			if sessionAuth := trySessionAuth(r, database, config); sessionAuth != nil {
-				userID = sessionAuth.userID
-				userEmail = sessionAuth.userEmail
-				userReadOnly = sessionAuth.userReadOnly
-			} else if apiKeyAuth := tryAPIKeyAuth(r, database); apiKeyAuth != nil {
-				// Fall back to API key
-				userID = apiKeyAuth.userID
-				userEmail = apiKeyAuth.userEmail
-				userReadOnly = apiKeyAuth.userReadOnly
-			} else if demoAuth := AutoImpersonateIfDemo(w, r, database, config); demoAuth != nil {
-				userID = demoAuth.userID
-				userEmail = demoAuth.userEmail
-				userReadOnly = demoAuth.userReadOnly
-			} else {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-
-			// Check email domain restriction
-			if !validation.IsAllowedEmailDomain(userEmail, config.AllowedEmailDomains) {
-				http.Error(w, "Email domain not permitted", http.StatusForbidden)
-				return
-			}
-
-			serveAuthenticated(w, r, next, userID, userReadOnly)
-		})
-	}
+	return authMiddleware(database, config, authMode{apiKey: true, session: true})
 }
 
-// OptionalAuth returns an HTTP middleware that attempts authentication but doesn't require it.
-// If authentication succeeds (via session cookie or API key), the user ID is set in context.
-// If authentication fails, the request continues without a user ID.
-// If allowedDomains is non-empty and a user is authenticated, their email domain must match or they get 403.
-// Use auth.GetUserID(ctx) to check if a user is authenticated.
-//
-// CF-483: when config.DemoIdentityEmail is set, anonymous requests are
-// auto-impersonated as the read-only demo user (rather than continuing
-// without a user ID). Chains enforceReadOnly internally. This is what
-// makes the read-only demo flow work for "canonical access" endpoints
-// like GET /sessions/{id}.
+// OptionalAuth returns an HTTP middleware that attempts authentication but
+// doesn't require it. Credentials resolve as in RequireSessionOrAPIKey: a
+// Bearer key alone when present (rejected with 401/403 if invalid or
+// deactivated, never ignored), else the session cookie, else demo
+// auto-impersonation (CF-483). With no credential the request continues
+// without a user ID, unless config.AllowedEmailDomains is non-empty, in which
+// case it is 401 "Authentication required"; an authenticated user outside
+// those domains is 403. Use auth.GetUserID(ctx) to check for a user. Chains
+// enforceReadOnly internally; the demo fallback is what makes the read-only
+// demo flow work for "canonical access" endpoints like GET /sessions/{id}.
 func OptionalAuth(database *db.DB, config *OAuthConfig) func(http.Handler) http.Handler {
-	readOnlyGate := enforceReadOnly()
-	return func(next http.Handler) http.Handler {
-		next = readOnlyGate(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var userID int64
-			var userEmail string
-			var userReadOnly bool
-
-			// Try API key first, then session cookie
-			if apiKeyAuth := tryAPIKeyAuth(r, database); apiKeyAuth != nil {
-				userID = apiKeyAuth.userID
-				userEmail = apiKeyAuth.userEmail
-				userReadOnly = apiKeyAuth.userReadOnly
-			} else if sessionAuth := trySessionAuth(r, database, config); sessionAuth != nil {
-				userID = sessionAuth.userID
-				userEmail = sessionAuth.userEmail
-				userReadOnly = sessionAuth.userReadOnly
-			} else if demoAuth := AutoImpersonateIfDemo(w, r, database, config); demoAuth != nil {
-				userID = demoAuth.userID
-				userEmail = demoAuth.userEmail
-				userReadOnly = demoAuth.userReadOnly
-			} else {
-				// No auth - when domain restrictions are in place, require authentication
-				// to prevent anonymous access to public shares on on-prem instances
-				if len(config.AllowedEmailDomains) > 0 {
-					http.Error(w, "Authentication required", http.StatusUnauthorized)
-					return
-				}
-				// No auth and no domain restrictions - continue without user ID in context
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			if !validation.IsAllowedEmailDomain(userEmail, config.AllowedEmailDomains) {
-				http.Error(w, "Email domain not permitted", http.StatusForbidden)
-				return
-			}
-
-			serveAuthenticated(w, r, next, userID, userReadOnly)
-		})
-	}
+	return authMiddleware(database, config, authMode{apiKey: true, session: true, optional: true})
 }
 
 // getOIDCEndpoints lazily discovers OIDC endpoints on first call.

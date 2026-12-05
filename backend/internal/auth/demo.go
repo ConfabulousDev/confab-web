@@ -119,7 +119,7 @@ func BootstrapDemoIdentity(ctx context.Context, database *db.DB, email, csrfSecr
 // Returns nil when config.DemoIdentityEmail is empty (zero-behavior-change
 // guard) or when the lookup fails. The shared session ID is keyed by
 // config.CSRFSecretKey; the cookie's Secure flag follows config.InsecureDevMode.
-func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.DB, config *OAuthConfig) *sessionAuthResult {
+func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.DB, config *OAuthConfig) *authResult {
 	demoEmail := config.DemoIdentityEmail
 	if demoEmail == "" {
 		return nil
@@ -172,7 +172,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 		})
 	}
 
-	return &sessionAuthResult{
+	return &authResult{
 		userID:       session.UserID,
 		userEmail:    session.UserEmail,
 		userReadOnly: session.ReadOnly,
