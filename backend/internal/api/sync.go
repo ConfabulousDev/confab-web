@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -169,6 +168,11 @@ type SyncEventResponse struct {
 	Success bool `json:"success"`
 }
 
+// UpdateSummaryRequest is the request body for PATCH /api/v1/sessions/{external_id}/summary
+type UpdateSummaryRequest struct {
+	Summary string `json:"summary"`
+}
+
 // ============================================================================
 // Handlers
 // ============================================================================
@@ -323,77 +327,9 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-
-	// Validate required fields
-	if req.SessionID == "" {
-		respondError(w, http.StatusBadRequest, "session_id is required")
-		return
-	}
-	if req.FileName == "" {
-		respondError(w, http.StatusBadRequest, "file_name is required")
-		return
-	}
-	if req.FileType == "" {
-		respondError(w, http.StatusBadRequest, "file_type is required")
-		return
-	}
-	if req.FileType == "todo" {
-		respondError(w, http.StatusBadRequest, "todo file sync is no longer supported")
-		return
-	}
-	if req.FirstLine < 1 {
-		respondError(w, http.StatusBadRequest, "first_line must be >= 1")
-		return
-	}
-	if len(req.Lines) == 0 {
-		respondError(w, http.StatusBadRequest, "lines array cannot be empty")
-		return
-	}
-
-	// Validate field lengths
-	if err := validation.ValidateSyncFileName(req.FileName); err != nil {
+	if err := validateSyncChunk(&req); err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
 		return
-	}
-	if req.Metadata != nil {
-		if req.Metadata.Summary != nil {
-			if err := validation.ValidateSummary(*req.Metadata.Summary); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-		}
-		if req.Metadata.FirstUserMessage != nil {
-			if err := validation.ValidateFirstUserMessage(*req.Metadata.FirstUserMessage); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-		}
-		if req.Metadata.CodexRollout != nil {
-			cr := req.Metadata.CodexRollout
-			if err := validation.ValidateCodexRolloutMetadata(
-				cr.ThreadUUID, cr.ParentThreadUUID,
-				cr.RolloutPath, cr.CWD, cr.Model, cr.Source, cr.ThreadSource,
-				cr.AgentPath, cr.AgentRole, cr.AgentNickname,
-			); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-		}
-		// zsr6: validate the Cursor metadata.model length (persisted into the
-		// cursor_session_meta sidecar below). Empty/absent is valid (skipped).
-		if req.Metadata.Model != nil {
-			if err := validation.ValidateCursorModel(*req.Metadata.Model); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-		}
-		// CF-494: validate git_info shape (new remotes/tracking_remote fields).
-		if req.Metadata.GitInfo != nil && req.FileType == "transcript" {
-			if err := validation.ValidateGitInfo(req.Metadata.GitInfo); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-		}
 	}
 
 	// Verify session ownership and get external_id (needed for S3 key)
@@ -411,134 +347,29 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	intake := intakeFor(provider, &req)
+
 	// codex_rollout metadata is only meaningful for codex sessions. Check
 	// after VerifySessionOwnership so we don't leak the existence of someone
 	// else's claude-code session via this validation path.
-	if req.Metadata != nil && req.Metadata.CodexRollout != nil && provider != models.ProviderCodex {
+	if req.Metadata != nil && req.Metadata.CodexRollout != nil && !intake.acceptsCodexRollout {
 		respondError(w, http.StatusBadRequest,
 			"codex_rollout metadata is only supported for codex sessions")
 		return
 	}
 
-	// Get current sync state to validate chunk continuity
-	syncState, err := sessionStore.GetSyncFileState(dbCtx, req.SessionID, req.FileName)
-	expectedFirstLine := 1
-	if err == nil {
-		// File exists - next chunk must continue from where we left off
-		expectedFirstLine = syncState.LastSyncedLine + 1
-	} else if !errors.Is(err, db.ErrFileNotFound) {
-		log.Error("Failed to get sync state", "error", err, "session_id", req.SessionID, "file_name", req.FileName)
-		respondError(w, http.StatusInternalServerError, "Failed to get sync state")
-		return
-	}
-	// ErrFileNotFound is fine - it's a new file, expectedFirstLine stays 1
-
-	// Validate chunk continuity (no gaps, no overlaps)
-	if req.FirstLine != expectedFirstLine {
-		log.Warn("Chunk continuity error",
-			"session_id", req.SessionID,
-			"file_name", req.FileName,
-			"expected_first_line", expectedFirstLine,
-			"actual_first_line", req.FirstLine)
-		respondError(w, http.StatusBadRequest,
-			fmt.Sprintf("first_line must be %d (got %d) - chunks must be contiguous", expectedFirstLine, req.FirstLine))
+	if !checkChunkContinuity(dbCtx, w, sessionStore, &req) {
 		return
 	}
 
-	// Soft limit check on chunk count (if known)
-	// This is a soft limit - races may allow slightly exceeding it, but reads will self-heal
-	if syncState != nil && syncState.ChunkCount != nil && *syncState.ChunkCount >= storage.MaxChunksPerFile {
-		log.Warn("Chunk limit exceeded",
-			"session_id", req.SessionID,
-			"file_name", req.FileName,
-			"chunk_count", *syncState.ChunkCount,
-			"limit", storage.MaxChunksPerFile)
-		respondError(w, http.StatusBadRequest,
-			fmt.Sprintf("File has too many chunks (limit: %d). Consider starting a new session.", storage.MaxChunksPerFile))
-		return
-	}
-
-	// Build chunk content (lines joined by newlines, with trailing newline).
-	//
-	// Per-line parsing has two independent gates — CF-355 keeps them separate
-	// so codex sessions still get last_message_at populated:
-	//
-	//   1. Per-line timestamp extraction runs for every provider whose lines
-	//      carry a timestamp (Claude/Codex top-level ISO-8601, OpenCode
-	//      info.time.created). Gated on transcript file_type so agent/etc.
-	//      files don't touch session.last_message_at. Cursor lines carry no
-	//      timestamp, so it opts out and relies on metadata.latest_message_at.
-	//
-	//   2. PR-link extraction is Claude-Code-specific (assistant_message
-	//      envelope, tool_use blocks). Gated on provider AND file_type.
-	parseClaudeCode := provider == models.ProviderClaudeCode && req.FileType == "transcript"
-	// Timestamp extraction is per-line but provider-shaped: Claude Code and Codex
-	// carry a top-level ISO-8601 "timestamp"; OpenCode carries info.time.created
-	// (epoch ms). Cursor JSONL lines carry NO timestamp at all — the only timing
-	// signal is metadata.latest_message_at (see below), so cursor opts out of
-	// per-line extraction entirely. Pick the matching extractor so every other
-	// provider populates session.last_message_at.
-	extractTimestamps := req.FileType == "transcript" && provider != models.ProviderCursor
-	extractTimestamp := extractTimestampFromLine
-	if provider == models.ProviderOpencode {
-		extractTimestamp = extractOpenCodeTimestampFromLine
-	}
-	// Codex sessions never carry a summary (a Claude-only concept), so their
-	// list visibility rests entirely on first_user_message — a NULL column drops
-	// the session out of the session list AND out of Trends / cost-by-model
-	// (db.ListableSessionPredicate). Deriving it here rather than trusting the
-	// client keeps visibility independent of CLI parser correctness: a CLI that
-	// omits the field no longer strands the session (tgxn).
-	//
-	// First chunk only: in every rollout inspected the first user message lands
-	// by line 10, so chunk 1 always holds it. Sessions whose chunk 1 predates
-	// this fix are repaired by a separate backfill, not by re-deriving on every
-	// later chunk.
-	deriveFirstUserMessage := provider == models.ProviderCodex &&
-		req.FileType == "transcript" &&
-		req.FirstLine == 1 &&
-		(req.Metadata == nil || req.Metadata.FirstUserMessage == nil)
-
-	var content bytes.Buffer
-	var latestTimestamp *time.Time
-	var derivedFirstUserMessage string
-	var prLinks []*models.GitHubLink
-	prLinkSeen := make(map[string]struct{}) // dedup by "owner/repo/ref"
-	for _, line := range req.Lines {
-		content.WriteString(line)
-		content.WriteString("\n")
-
-		if extractTimestamps {
-			if ts := extractTimestamp(line); ts != nil {
-				if latestTimestamp == nil || ts.After(*latestTimestamp) {
-					latestTimestamp = ts
-				}
-			}
-		}
-
-		if deriveFirstUserMessage && derivedFirstUserMessage == "" {
-			derivedFirstUserMessage = codex.UserMessageFromLine(line)
-		}
-
-		if parseClaudeCode {
-			if link := extractPRLinkFromLine(line); link != nil {
-				dedupKey := link.Owner + "/" + link.Repo + "/" + link.Ref
-				if _, exists := prLinkSeen[dedupKey]; !exists {
-					prLinkSeen[dedupKey] = struct{}{}
-					prLinks = append(prLinks, link)
-				}
-			}
-		}
-	}
-
-	// Calculate last line number
+	scan := scanChunkLines(intake, req.Lines)
 	lastLine := req.FirstLine + len(req.Lines) - 1
 
 	// Upload chunk to S3
 	storageCtx, storageCancel := context.WithTimeout(r.Context(), StorageTimeout)
 	defer storageCancel()
 
-	s3Key, err := s.storage.UploadChunk(storageCtx, userID, provider, externalID, req.FileName, req.FirstLine, lastLine, content.Bytes())
+	s3Key, err := s.storage.UploadChunk(storageCtx, userID, provider, externalID, req.FileName, req.FirstLine, lastLine, scan.content)
 	if err != nil {
 		log.Error("Failed to upload chunk",
 			"error", err,
@@ -554,67 +385,8 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 	updateCtx, updateCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 	defer updateCancel()
 
-	// Extract metadata fields if present and this is a transcript file
-	// Only process metadata for transcript files, not agent/todo files
-	var gitInfo json.RawMessage
-	var summary, firstUserMessage *string
-	var createdAt *time.Time
-	if req.Metadata != nil && req.FileType == "transcript" {
-		gitInfo = req.Metadata.GitInfo
-		summary = req.Metadata.Summary
-		firstUserMessage = req.Metadata.FirstUserMessage
-
-		// Cursor's CLI-supplied first_user_message arrives wrapped in the same
-		// <user_query> envelope as the transcript's user text. Unwrap it for
-		// cursor sessions so the session-list title shows the human prompt, not
-		// the raw tags (nfbe). Extraction only shrinks the value (or returns it
-		// unchanged when no envelope is present), so the length validated above
-		// on the raw input still holds — no re-validation needed. If extraction
-		// yields nothing (an empty <user_query>), drop the field rather than
-		// writing an empty title (the store COALESCEs NULL, not "").
-		if provider == models.ProviderCursor && firstUserMessage != nil {
-			if cleaned := analytics.ExtractCursorUserPrompt(*firstUserMessage); cleaned != "" {
-				firstUserMessage = &cleaned
-			} else {
-				firstUserMessage = nil
-			}
-		}
-
-		// Cursor has no per-line timestamps, so the CLI supplies the session's
-		// latest message time as metadata. Feed it into the same last_message_at
-		// sink the per-line extractors use. Only adopt it when it advances the
-		// high-water mark (a later chunk shouldn't regress the timestamp). Clamp
-		// out-of-range-future values first — this client-supplied field is the
-		// easiest sort-order-abuse vector of all the providers' timestamp inputs.
-		if clamped := clampFutureTimestamp(req.Metadata.LatestMessageAt); clamped != nil {
-			if latestTimestamp == nil || clamped.After(*latestTimestamp) {
-				latestTimestamp = clamped
-			}
-		}
-
-		// created_at is the session's start anchor (Cursor meta.json createdAtMs).
-		// UpdateSyncFileState lowers first_seen to it when it is earlier; clamp
-		// far-future values first (same sort-order-abuse guard as above).
-		createdAt = clampFutureTimestamp(req.Metadata.CreatedAt)
-	}
-
-	// Adopt the value derived from the chunk's own lines above. Derivation is
-	// gated on the client having supplied nothing, so a client-supplied message
-	// always wins verbatim, and an empty derivation leaves the column NULL
-	// rather than writing an empty-string title. This sits outside the metadata
-	// block because a chunk may carry no metadata at all — exactly the case
-	// being repaired.
-	//
-	// Unlike the client-supplied value (length-validated on the way in), a
-	// derived one has never been bounded, so clamp it rather than reject it: a
-	// pasted log as the first message must not fail the write and leave the
-	// session invisible, the very bug this fixes.
-	if derivedFirstUserMessage != "" {
-		derived := validation.TruncateToByteLimit(derivedFirstUserMessage, validation.MaxFirstUserMessageLength)
-		firstUserMessage = &derived
-	}
-
-	if err := sessionStore.UpdateSyncFileState(updateCtx, req.SessionID, req.FileName, req.FileType, lastLine, latestTimestamp, createdAt, summary, firstUserMessage, gitInfo); err != nil {
+	u := chunkMetadataUpdate(intake, &req, scan)
+	if err := sessionStore.UpdateSyncFileState(updateCtx, req.SessionID, req.FileName, req.FileType, lastLine, u.latestTimestamp, u.createdAt, u.summary, u.firstUserMessage, u.gitInfo); err != nil {
 		log.Error("Failed to update sync state",
 			"error", err,
 			"session_id", req.SessionID,
@@ -626,70 +398,8 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create GitHub links extracted from pr-link transcript lines
-	// Errors here must not fail the chunk upload
-	githubStore := &dbgithub.Store{DB: s.db}
-	for _, link := range prLinks {
-		link.SessionID = req.SessionID
-		if _, err := githubStore.CreateGitHubLink(updateCtx, link, false); err != nil {
-			log.Warn("Failed to create transcript pr-link",
-				"error", err,
-				"session_id", req.SessionID,
-				"owner", link.Owner,
-				"repo", link.Repo,
-				"ref", link.Ref)
-		}
-	}
-
-	// Codex rollout sidecar (CF-385). Runs after S3 + sync state are
-	// committed so a failure here leaves no orphan content — only a delayed
-	// metadata registration that the next chunk's upsert will reconcile.
-	// Upsert is idempotent (first-write-wins on parent, COALESCE/NULLIF on
-	// the rest), so retries are safe.
-	if req.Metadata != nil && req.Metadata.CodexRollout != nil {
-		cr := req.Metadata.CodexRollout
-		codexStore := &dbcodex.Store{DB: s.db}
-		if err := codexStore.UpsertRollout(updateCtx, userID, dbcodex.UpsertRolloutParams{
-			ThreadUUID:       cr.ThreadUUID,
-			ParentThreadUUID: cr.ParentThreadUUID,
-			HostedSessionID:  req.SessionID,
-			HostedFileName:   req.FileName,
-			RolloutPath:      cr.RolloutPath,
-			CWD:              cr.CWD,
-			Model:            cr.Model,
-			Source:           cr.Source,
-			ThreadSource:     cr.ThreadSource,
-			AgentPath:        cr.AgentPath,
-			AgentRole:        cr.AgentRole,
-			AgentNickname:    cr.AgentNickname,
-		}); err != nil {
-			log.Error("Failed to upsert codex rollout",
-				"error", err,
-				"session_id", req.SessionID,
-				"thread_uuid", cr.ThreadUUID)
-			respondError(w, http.StatusInternalServerError, "Failed to record codex rollout")
-			return
-		}
-	}
-
-	// Cursor session model sidecar (zsr6). Cursor JSONL carries no model field,
-	// so the CLI sends the model it recovered from state.vscdb as metadata.model.
-	// Persist it into cursor_session_meta so the analytics step can populate the
-	// session card's models_used. Gated on a cursor transcript chunk with a
-	// non-empty model; the upsert is first-non-empty-wins, so retries and later
-	// chunks are safe and never clobber the first recovered name. Runs after S3 +
-	// sync state commit, like the codex sidecar, so a failure here leaves only a
-	// delayed model registration the next chunk reconciles.
-	if provider == models.ProviderCursor && req.FileType == "transcript" &&
-		req.Metadata != nil && req.Metadata.Model != nil && *req.Metadata.Model != "" {
-		cursorStore := &dbcursor.Store{DB: s.db}
-		if err := cursorStore.UpsertModel(updateCtx, req.SessionID, *req.Metadata.Model); err != nil {
-			log.Error("Failed to upsert cursor session model",
-				"error", err,
-				"session_id", req.SessionID)
-			respondError(w, http.StatusInternalServerError, "Failed to record cursor session model")
-			return
-		}
+	if !s.persistChunkSidecars(updateCtx, w, userID, &req, intake, scan.prLinks) {
+		return
 	}
 
 	log.Debug("Chunk uploaded",
@@ -777,229 +487,417 @@ func (s *Server) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, SyncEventResponse{Success: true})
 }
 
-// ============================================================================
-// Helpers
-// ============================================================================
-
-// handleCanonicalSyncFileRead reads and concatenates all chunks for a file via canonical access (CF-132)
-// GET /api/v1/sessions/{id}/sync/file?file_name=...&line_offset=...
-// Supports: owner access, public shares, system shares, recipient shares
-//
-// The optional line_offset parameter enables incremental fetching:
-// - If line_offset is 0 or omitted, returns all lines
-// - If line_offset > 0, returns only lines after line_offset (lines N+1 onwards)
-//
-// Optimizations:
-// - DB short-circuit: if line_offset >= last_synced_line, returns empty without S3 access
-// - Chunk filtering: only downloads chunks containing lines > line_offset
-// - Self-healing: corrects DB chunk_count if it differs from actual S3 count (owner only)
-func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Request) {
+// handleUpdateSessionSummary updates the summary for a session by external_id
+// PATCH /api/v1/sessions/{external_id}/summary
+func (s *Server) handleUpdateSessionSummary(w http.ResponseWriter, r *http.Request) {
 	log := logger.Ctx(r.Context())
 
-	// Get params from URL
-	sessionID := chi.URLParam(r, "id")
-	fileName := r.URL.Query().Get("file_name")
-	lineOffsetStr := r.URL.Query().Get("line_offset")
-
-	if sessionID == "" {
-		respondError(w, http.StatusBadRequest, "session_id is required")
-		return
-	}
-	if fileName == "" {
-		respondError(w, http.StatusBadRequest, "file_name is required")
+	// Get authenticated user
+	userID, ok := requireUserID(w, r)
+	if !ok {
 		return
 	}
 
-	// Parse line_offset (default 0 for backward compatibility)
-	var lineOffset int
-	if lineOffsetStr != "" {
-		var err error
-		lineOffset, err = strconv.Atoi(lineOffsetStr)
-		if err != nil {
-			respondError(w, http.StatusBadRequest, "line_offset must be a valid integer")
-			return
-		}
-		if lineOffset < 0 {
-			respondError(w, http.StatusBadRequest, "line_offset must be non-negative")
-			return
-		}
-	}
-
-	// Check canonical access (CF-132 unified access model)
-	dbCtx, dbCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
-	defer dbCancel()
-
-	result, err := checkCanonicalAccess(dbCtx, s.db, sessionID)
-	if respondCanonicalAccessError(dbCtx, w, err, sessionID) {
+	// Get external_id from URL
+	externalID := chi.URLParam(r, "external_id")
+	if externalID == "" {
+		respondError(w, http.StatusBadRequest, "external_id is required")
 		return
 	}
 
-	// Handle no access - sync endpoint always returns 404 (no AuthMayHelp prompt)
-	if result.AccessInfo.AccessType == db.SessionAccessNone {
-		respondError(w, http.StatusNotFound, "Session not found")
+	// Parse request body
+	var req UpdateSummaryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 
-	session := result.Session
-	isOwner := result.AccessInfo.AccessType == db.SessionAccessOwner
+	// Validate summary length
+	if err := validation.ValidateSummary(req.Summary); err != nil {
+		respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
-	// Get the session's user_id, external_id, and provider for the S3 path
+	// Update summary in database
+	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
+	defer cancel()
+
 	sessionStore := &dbsession.Store{DB: s.db}
-	sessionUserID, externalID, provider, err := sessionStore.GetSessionOwnerExternalIDAndProvider(dbCtx, sessionID)
+	err := sessionStore.UpdateSessionSummary(ctx, externalID, userID, req.Summary)
 	if err != nil {
-		log.Error("Failed to get session info", "error", err, "session_id", sessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to get session info")
+		if respondOwnershipError(w, err) {
+			return
+		}
+		log.Error("Failed to update session summary", "error", err, "external_id", externalID)
+		respondError(w, http.StatusInternalServerError, "Failed to update summary")
 		return
 	}
 
-	// Find file in session and get last_synced_line for short-circuit optimization
-	var fileInfo *db.SyncFileDetail
-	for i := range session.Files {
-		if session.Files[i].FileName == fileName {
-			fileInfo = &session.Files[i]
-			break
+	log.Info("Session summary updated", "external_id", externalID)
+	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// ============================================================================
+// Chunk intake helpers (handleSyncChunk)
+// ============================================================================
+
+// validateSyncChunk checks the request shape and field lengths before any DB
+// access. The returned error's text is the 400 response message.
+func validateSyncChunk(req *SyncChunkRequest) error {
+	switch {
+	case req.SessionID == "":
+		return errors.New("session_id is required")
+	case req.FileName == "":
+		return errors.New("file_name is required")
+	case req.FileType == "":
+		return errors.New("file_type is required")
+	case req.FileType == "todo":
+		return errors.New("todo file sync is no longer supported")
+	case req.FirstLine < 1:
+		return errors.New("first_line must be >= 1")
+	case len(req.Lines) == 0:
+		return errors.New("lines array cannot be empty")
+	}
+
+	if err := validation.ValidateSyncFileName(req.FileName); err != nil {
+		return err
+	}
+	m := req.Metadata
+	if m == nil {
+		return nil
+	}
+	if m.Summary != nil {
+		if err := validation.ValidateSummary(*m.Summary); err != nil {
+			return err
 		}
 	}
-	if fileInfo == nil {
-		respondError(w, http.StatusNotFound, "File not found")
-		return
+	if m.FirstUserMessage != nil {
+		if err := validation.ValidateFirstUserMessage(*m.FirstUserMessage); err != nil {
+			return err
+		}
+	}
+	if cr := m.CodexRollout; cr != nil {
+		if err := validation.ValidateCodexRolloutMetadata(
+			cr.ThreadUUID, cr.ParentThreadUUID,
+			cr.RolloutPath, cr.CWD, cr.Model, cr.Source, cr.ThreadSource,
+			cr.AgentPath, cr.AgentRole, cr.AgentNickname,
+		); err != nil {
+			return err
+		}
+	}
+	// zsr6: validate the Cursor metadata.model length (persisted into the
+	// cursor_session_meta sidecar). Empty/absent is valid (skipped).
+	if m.Model != nil {
+		if err := validation.ValidateCursorModel(*m.Model); err != nil {
+			return err
+		}
+	}
+	// CF-494: validate git_info shape (new remotes/tracking_remote fields).
+	// Only transcript chunks read git_info, so only they validate it.
+	if m.GitInfo != nil && req.FileType == "transcript" {
+		if err := validation.ValidateGitInfo(m.GitInfo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkChunkContinuity enforces that the chunk continues exactly where the
+// file's sync state left off (no gaps, no overlaps) and that the file is under
+// the soft chunk-count cap. It writes the error response and returns false on
+// failure.
+func checkChunkContinuity(ctx context.Context, w http.ResponseWriter, store *dbsession.Store, req *SyncChunkRequest) bool {
+	log := logger.Ctx(ctx)
+
+	// ErrFileNotFound is fine - it's a new file, expectedFirstLine stays 1
+	syncState, err := store.GetSyncFileState(ctx, req.SessionID, req.FileName)
+	expectedFirstLine := 1
+	if err == nil {
+		expectedFirstLine = syncState.LastSyncedLine + 1
+	} else if !errors.Is(err, db.ErrFileNotFound) {
+		log.Error("Failed to get sync state", "error", err, "session_id", req.SessionID, "file_name", req.FileName)
+		respondError(w, http.StatusInternalServerError, "Failed to get sync state")
+		return false
 	}
 
-	// Short-circuit: if line_offset >= last_synced_line, no new lines exist
-	// Return empty response without touching S3
-	if lineOffset >= fileInfo.LastSyncedLine {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		return
+	if req.FirstLine != expectedFirstLine {
+		log.Warn("Chunk continuity error",
+			"session_id", req.SessionID,
+			"file_name", req.FileName,
+			"expected_first_line", expectedFirstLine,
+			"actual_first_line", req.FirstLine)
+		respondError(w, http.StatusBadRequest,
+			fmt.Sprintf("first_line must be %d (got %d) - chunks must be contiguous", expectedFirstLine, req.FirstLine))
+		return false
 	}
 
-	// List all chunks for this file
-	listCtx, listCancel := context.WithTimeout(r.Context(), StorageTimeout)
-	defer listCancel()
-
-	chunkKeys, err := s.storage.ListChunks(listCtx, sessionUserID, provider, externalID, fileName)
-	if err != nil {
-		log.Error("Failed to list chunks", "error", err, "session_id", sessionID, "file_name", fileName)
-		respondStorageError(w, err, "Failed to list chunks")
-		return
+	// Soft limit check on chunk count (if known)
+	// This is a soft limit - races may allow slightly exceeding it, but reads will self-heal
+	if syncState != nil && syncState.ChunkCount != nil && *syncState.ChunkCount >= storage.MaxChunksPerFile {
+		log.Warn("Chunk limit exceeded",
+			"session_id", req.SessionID,
+			"file_name", req.FileName,
+			"chunk_count", *syncState.ChunkCount,
+			"limit", storage.MaxChunksPerFile)
+		respondError(w, http.StatusBadRequest,
+			fmt.Sprintf("File has too many chunks (limit: %d). Consider starting a new session.", storage.MaxChunksPerFile))
+		return false
 	}
+	return true
+}
 
-	if len(chunkKeys) == 0 {
-		respondError(w, http.StatusNotFound, "File not found")
-		return
+// chunkIntake is one chunk's provider-specific intake behaviour, with the
+// protocol gates already applied: a nil hook or a false flag means "skip".
+type chunkIntake struct {
+	// Per-line hooks, run by scanChunkLines on transcript chunks only, so
+	// agent and other files never touch the session row.
+
+	// lineTimestamp feeds sessions.last_message_at. CF-355 keeps it
+	// independent of PR-link extraction so every provider whose lines carry a
+	// time populates the activity column.
+	lineTimestamp func(line string) *time.Time
+	// firstUserMessage derives first_user_message from the first chunk when
+	// the client sent none.
+	firstUserMessage func(line string) string
+	// prLink extracts a GitHub PR link from one line.
+	prLink func(line string) *models.GitHubLink
+
+	// normalizeFirstUserMessage cleans the client-sent first_user_message; an
+	// empty result drops the field.
+	normalizeFirstUserMessage func(string) string
+	// acceptsCodexRollout allows metadata.codex_rollout on this session.
+	acceptsCodexRollout bool
+	// persistsModelSidecar stores metadata.model in cursor_session_meta.
+	persistsModelSidecar bool
+}
+
+// intakeFor resolves the chunk's intake hooks for the session's provider.
+//
+//   - Timestamps: Claude Code and Codex lines carry a top-level ISO-8601
+//     "timestamp"; OpenCode carries info.time.created (epoch ms). Cursor lines
+//     carry none, so cursor relies on metadata.latest_message_at instead.
+//   - PR links: Claude-Code-specific (the pr-link transcript event).
+//   - First user message: codex only. Codex sessions never carry a summary,
+//     so their list visibility rests entirely on first_user_message: a NULL
+//     column drops the session out of the session list AND out of Trends /
+//     cost-by-model (db.ListableSessionPredicate). Deriving it here rather than
+//     trusting the client keeps visibility independent of CLI parser
+//     correctness (tgxn). First chunk only: in every rollout inspected the
+//     first user message lands by line 10. Sessions whose chunk 1 predates
+//     this are repaired by a separate backfill, not by re-deriving later.
+//   - Cursor's client-sent first_user_message arrives wrapped in the
+//     <user_query> envelope; unwrap it so the title shows the human prompt
+//     (nfbe).
+func intakeFor(provider string, req *SyncChunkRequest) chunkIntake {
+	transcript := req.FileType == "transcript"
+	var in chunkIntake
+
+	lineTimestamp := extractTimestampFromLine
+	switch provider {
+	case models.ProviderClaudeCode:
+		if transcript {
+			in.prLink = extractPRLinkFromLine
+		}
+	case models.ProviderCodex:
+		in.acceptsCodexRollout = true
+		if transcript && req.FirstLine == 1 && (req.Metadata == nil || req.Metadata.FirstUserMessage == nil) {
+			in.firstUserMessage = codex.UserMessageFromLine
+		}
+	case models.ProviderOpencode:
+		lineTimestamp = extractOpenCodeTimestampFromLine
+	case models.ProviderCursor:
+		lineTimestamp = nil
+		in.normalizeFirstUserMessage = analytics.ExtractCursorUserPrompt
+		in.persistsModelSidecar = transcript
 	}
+	if transcript {
+		in.lineTimestamp = lineTimestamp
+	}
+	return in
+}
 
-	// Self-healing: update DB chunk_count if it differs from actual S3 count (owner only)
-	// This corrects any drift from races or failed uploads
-	// Only do this when lineOffset == 0 (full read) to avoid extra DB calls on incremental fetches
-	if isOwner && lineOffset == 0 {
-		// Get current chunk_count from DB for comparison
-		syncState, err := sessionStore.GetSyncFileState(dbCtx, sessionID, fileName)
-		if err == nil {
-			actualChunkCount := len(chunkKeys)
-			if syncState.ChunkCount == nil || *syncState.ChunkCount != actualChunkCount {
-				if err := sessionStore.UpdateSyncFileChunkCount(dbCtx, sessionID, fileName, actualChunkCount); err != nil {
-					// Log but don't fail the read - this is best-effort healing
-					log.Warn("Failed to self-heal chunk count",
-						"error", err,
-						"session_id", sessionID,
-						"file_name", fileName,
-						"actual_count", actualChunkCount)
-				} else {
-					log.Debug("Self-healed chunk count",
-						"session_id", sessionID,
-						"file_name", fileName,
-						"old_count", syncState.ChunkCount,
-						"new_count", actualChunkCount)
+// chunkScan is what one pass over a chunk's lines produces.
+type chunkScan struct {
+	content                 []byte // lines joined by newlines, with a trailing newline
+	latestTimestamp         *time.Time
+	derivedFirstUserMessage string
+	prLinks                 []*models.GitHubLink // deduplicated by owner/repo/ref
+}
+
+// scanChunkLines builds the chunk content and runs the intake's per-line hooks.
+func scanChunkLines(intake chunkIntake, lines []string) chunkScan {
+	var scan chunkScan
+	var content bytes.Buffer
+	prLinkSeen := make(map[string]struct{})
+	for _, line := range lines {
+		content.WriteString(line)
+		content.WriteString("\n")
+
+		if intake.lineTimestamp != nil {
+			if ts := intake.lineTimestamp(line); ts != nil {
+				if scan.latestTimestamp == nil || ts.After(*scan.latestTimestamp) {
+					scan.latestTimestamp = ts
+				}
+			}
+		}
+
+		if intake.firstUserMessage != nil && scan.derivedFirstUserMessage == "" {
+			scan.derivedFirstUserMessage = intake.firstUserMessage(line)
+		}
+
+		if intake.prLink != nil {
+			if link := intake.prLink(line); link != nil {
+				dedupKey := link.Owner + "/" + link.Repo + "/" + link.Ref
+				if _, exists := prLinkSeen[dedupKey]; !exists {
+					prLinkSeen[dedupKey] = struct{}{}
+					scan.prLinks = append(scan.prLinks, link)
 				}
 			}
 		}
 	}
+	scan.content = content.Bytes()
+	return scan
+}
 
-	// Filter chunks to only those containing lines > lineOffset
-	// A chunk with range [firstLine, lastLine] is relevant if lastLine > lineOffset
-	if lineOffset > 0 {
-		var relevantKeys []string
-		for _, key := range chunkKeys {
-			_, lastLine, ok := storage.ParseChunkKey(key)
-			if !ok {
-				// Include unparseable keys - they'll be skipped during download
-				relevantKeys = append(relevantKeys, key)
-				continue
-			}
-			// Only include chunks that have lines after lineOffset
-			if lastLine > lineOffset {
-				relevantKeys = append(relevantKeys, key)
+// syncStateUpdate holds the session fields one chunk writes through
+// UpdateSyncFileState. A nil field leaves the column unchanged.
+type syncStateUpdate struct {
+	latestTimestamp  *time.Time
+	createdAt        *time.Time
+	summary          *string
+	firstUserMessage *string
+	gitInfo          json.RawMessage
+}
+
+// chunkMetadataUpdate combines the client metadata with the scan. Metadata is
+// read from transcript chunks only, not agent files.
+func chunkMetadataUpdate(intake chunkIntake, req *SyncChunkRequest, scan chunkScan) syncStateUpdate {
+	u := syncStateUpdate{latestTimestamp: scan.latestTimestamp}
+	if m := req.Metadata; m != nil && req.FileType == "transcript" {
+		u.gitInfo = m.GitInfo
+		u.summary = m.Summary
+		u.firstUserMessage = m.FirstUserMessage
+
+		// Normalization only shrinks the value (or returns it unchanged), so
+		// the length validated on the raw input still holds. If it yields
+		// nothing, drop the field rather than write an empty title (the store
+		// COALESCEs NULL, not "").
+		if intake.normalizeFirstUserMessage != nil && u.firstUserMessage != nil {
+			if cleaned := intake.normalizeFirstUserMessage(*u.firstUserMessage); cleaned != "" {
+				u.firstUserMessage = &cleaned
+			} else {
+				u.firstUserMessage = nil
 			}
 		}
-		chunkKeys = relevantKeys
+
+		// Cursor has no per-line timestamps, so the CLI supplies the session's
+		// latest message time as metadata. Feed it into the same last_message_at
+		// sink the per-line extractors use. Only adopt it when it advances the
+		// high-water mark (a later chunk shouldn't regress the timestamp). Clamp
+		// out-of-range-future values first — this client-supplied field is the
+		// easiest sort-order-abuse vector of all the providers' timestamp inputs.
+		if clamped := clampFutureTimestamp(m.LatestMessageAt); clamped != nil {
+			if u.latestTimestamp == nil || clamped.After(*u.latestTimestamp) {
+				u.latestTimestamp = clamped
+			}
+		}
+
+		// created_at is the session's start anchor (Cursor meta.json createdAtMs).
+		// UpdateSyncFileState lowers first_seen to it when it is earlier; clamp
+		// far-future values first (same sort-order-abuse guard as above).
+		u.createdAt = clampFutureTimestamp(m.CreatedAt)
 	}
 
-	// If no relevant chunks after filtering, return empty response
-	if len(chunkKeys) == 0 {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		return
+	// Adopt the value derived from the chunk's own lines. Derivation is gated
+	// on the client having supplied nothing, so a client-supplied message
+	// always wins verbatim, and an empty derivation leaves the column NULL
+	// rather than writing an empty-string title. This sits outside the metadata
+	// block because a chunk may carry no metadata at all.
+	//
+	// Unlike the client-supplied value (length-validated on the way in), a
+	// derived one has never been bounded, so clamp it rather than reject it: a
+	// pasted log as the first message must not fail the write and leave the
+	// session invisible.
+	if scan.derivedFirstUserMessage != "" {
+		derived := validation.TruncateToByteLimit(scan.derivedFirstUserMessage, validation.MaxFirstUserMessageLength)
+		u.firstUserMessage = &derived
 	}
-
-	chunks, err := s.downloadChunksScaled(w, r, chunkKeys)
-	if err != nil {
-		respondStorageError(w, err, "Failed to download file chunk")
-		return
-	}
-
-	if len(chunks) == 0 {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	// Reject an oversized merge while a 500 can still be sent: after the
-	// headers below, the body is streamed and only write errors remain.
-	if err := storage.ValidateMerge(chunks); err != nil {
-		log.Error("Failed to merge chunks", "error", err, "session_id", sessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to process session data")
-		return
-	}
-
-	log.Info("Canonical sync file read",
-		"session_id", sessionID,
-		"file_name", fileName,
-		"chunk_count", len(chunks),
-		"line_offset", lineOffset,
-		"access_type", result.AccessInfo.AccessType,
-		"viewer_user_id", result.ViewerUserID)
-
-	// Stream the merged lines after lineOffset (overlaps resolved, last write
-	// wins) instead of materializing the merged transcript (x4ry).
-	// Use text/plain for JSONL files (multiple JSON objects, one per line)
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if _, err := storage.WriteMergedLines(newFlushWriter(w), chunks, lineOffset); err != nil {
-		log.Warn("Failed to write sync file response", "error", err, "session_id", sessionID, "file_name", fileName)
-	}
+	return u
 }
 
-// scaledDownloadTimeout is the storage budget for downloading nChunks chunks:
-// 10 parallel downloads at ~100ms each amortize to ~100ms per chunk, so allow
-// 500ms per chunk for headroom on top of StorageTimeout, capped at 5 minutes (#103).
-func scaledDownloadTimeout(nChunks int) time.Duration {
-	return min(StorageTimeout+time.Duration(nChunks)*500*time.Millisecond, 5*time.Minute)
+// persistChunkSidecars writes the chunk's side tables. It runs after S3 and
+// sync state are committed, so a failure here leaves no orphan content, only a
+// delayed registration that the next chunk's idempotent upsert reconciles.
+// PR-link inserts are best-effort; a failed codex rollout or cursor model
+// upsert writes a 500 and returns false.
+func (s *Server) persistChunkSidecars(ctx context.Context, w http.ResponseWriter, userID int64, req *SyncChunkRequest, intake chunkIntake, prLinks []*models.GitHubLink) bool {
+	log := logger.Ctx(ctx)
+
+	// GitHub links extracted from pr-link transcript lines. Errors here must
+	// not fail the chunk upload.
+	githubStore := &dbgithub.Store{DB: s.db}
+	for _, link := range prLinks {
+		link.SessionID = req.SessionID
+		if _, err := githubStore.CreateGitHubLink(ctx, link, false); err != nil {
+			log.Warn("Failed to create transcript pr-link",
+				"error", err,
+				"session_id", req.SessionID,
+				"owner", link.Owner,
+				"repo", link.Repo,
+				"ref", link.Ref)
+		}
+	}
+
+	// Codex rollout sidecar (CF-385). Upsert is idempotent (first-write-wins
+	// on parent, COALESCE/NULLIF on the rest), so retries are safe. The
+	// handler already rejected codex_rollout on sessions that don't accept it.
+	if req.Metadata != nil && req.Metadata.CodexRollout != nil {
+		cr := req.Metadata.CodexRollout
+		codexStore := &dbcodex.Store{DB: s.db}
+		if err := codexStore.UpsertRollout(ctx, userID, dbcodex.UpsertRolloutParams{
+			ThreadUUID:       cr.ThreadUUID,
+			ParentThreadUUID: cr.ParentThreadUUID,
+			HostedSessionID:  req.SessionID,
+			HostedFileName:   req.FileName,
+			RolloutPath:      cr.RolloutPath,
+			CWD:              cr.CWD,
+			Model:            cr.Model,
+			Source:           cr.Source,
+			ThreadSource:     cr.ThreadSource,
+			AgentPath:        cr.AgentPath,
+			AgentRole:        cr.AgentRole,
+			AgentNickname:    cr.AgentNickname,
+		}); err != nil {
+			log.Error("Failed to upsert codex rollout",
+				"error", err,
+				"session_id", req.SessionID,
+				"thread_uuid", cr.ThreadUUID)
+			respondError(w, http.StatusInternalServerError, "Failed to record codex rollout")
+			return false
+		}
+	}
+
+	// Cursor session model sidecar (zsr6). Cursor JSONL carries no model field,
+	// so the CLI sends the model it recovered from state.vscdb as metadata.model.
+	// Persist it into cursor_session_meta so the analytics step can populate the
+	// session card's models_used. The upsert is first-non-empty-wins, so
+	// retries and later chunks never clobber the first recovered name.
+	if intake.persistsModelSidecar && req.Metadata != nil && req.Metadata.Model != nil && *req.Metadata.Model != "" {
+		cursorStore := &dbcursor.Store{DB: s.db}
+		if err := cursorStore.UpsertModel(ctx, req.SessionID, *req.Metadata.Model); err != nil {
+			log.Error("Failed to upsert cursor session model",
+				"error", err,
+				"session_id", req.SessionID)
+			respondError(w, http.StatusInternalServerError, "Failed to record cursor session model")
+			return false
+		}
+	}
+	return true
 }
 
-// downloadChunksScaled downloads keys under scaledDownloadTimeout(len(keys)) and
-// extends the response write deadline to match, so HTTP_WRITE_TIMEOUT doesn't
-// cut a large session's download+merge+write short. Shared by sync/file and the
-// external files/download endpoint.
-func (s *Server) downloadChunksScaled(w http.ResponseWriter, r *http.Request, keys []string) ([]storage.ChunkInfo, error) {
-	timeout := scaledDownloadTimeout(len(keys))
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout)); err != nil {
-		logger.Ctx(r.Context()).Warn("Failed to extend write deadline", "error", err)
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
-	defer cancel()
-	return s.storage.DownloadChunks(ctx, keys)
-}
+// ============================================================================
+// Line helpers
+// ============================================================================
 
 // clampFutureTimestamp returns ts unless it is more than 48h in the future, in
 // which case it returns nil. Out-of-range-future timestamps (hostile or clock-
@@ -1071,59 +969,4 @@ func extractOpenCodeTimestampFromLine(line string) *time.Time {
 	}
 	ts := time.UnixMilli(entry.Info.Time.Created).UTC()
 	return clampFutureTimestamp(&ts)
-}
-
-// UpdateSummaryRequest is the request body for PATCH /api/v1/sessions/{external_id}/summary
-type UpdateSummaryRequest struct {
-	Summary string `json:"summary"`
-}
-
-// handleUpdateSessionSummary updates the summary for a session by external_id
-// PATCH /api/v1/sessions/{external_id}/summary
-func (s *Server) handleUpdateSessionSummary(w http.ResponseWriter, r *http.Request) {
-	log := logger.Ctx(r.Context())
-
-	// Get authenticated user
-	userID, ok := requireUserID(w, r)
-	if !ok {
-		return
-	}
-
-	// Get external_id from URL
-	externalID := chi.URLParam(r, "external_id")
-	if externalID == "" {
-		respondError(w, http.StatusBadRequest, "external_id is required")
-		return
-	}
-
-	// Parse request body
-	var req UpdateSummaryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	// Validate summary length
-	if err := validation.ValidateSummary(req.Summary); err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	// Update summary in database
-	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
-	defer cancel()
-
-	sessionStore := &dbsession.Store{DB: s.db}
-	err := sessionStore.UpdateSessionSummary(ctx, externalID, userID, req.Summary)
-	if err != nil {
-		if respondOwnershipError(w, err) {
-			return
-		}
-		log.Error("Failed to update session summary", "error", err, "external_id", externalID)
-		respondError(w, http.StatusInternalServerError, "Failed to update summary")
-		return
-	}
-
-	log.Info("Session summary updated", "external_id", externalID)
-	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
