@@ -2,10 +2,11 @@ package auth
 
 import (
 	"crypto/rand"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
+	htmltemplate "html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -296,8 +297,8 @@ func HandleDevicePage(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 			return
 		}
 
-		// Logged in - show the code entry form (escape to prevent XSS)
-		pageHTML := generateDevicePageHTML(html.EscapeString(prefilledCode))
+		// Logged in - show the code entry form (the template escapes the code)
+		pageHTML := generateDevicePageHTML(prefilledCode)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(pageHTML))
@@ -344,20 +345,14 @@ func HandleDeviceVerify(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 		// the shared demo cookie could otherwise mint a CLI device.
 		if session.userReadOnly {
 			log.Warn("Device verify blocked for read-only user", "user_id", session.userID)
-			html := generateDeviceResultHTML(false, "This identity cannot authorize devices. Log in with your own account.", config.FrontendURL)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			w.Write([]byte(html))
+			writeDeviceResult(w, http.StatusForbidden, false, "This identity cannot authorize devices. Log in with your own account.", config.FrontendURL)
 			return
 		}
 
 		// Check email domain restriction before authorizing device code
 		if !validation.IsAllowedEmailDomain(session.userEmail, config.AllowedEmailDomains) {
 			log.Warn("Email domain not permitted in device verify", "email", session.userEmail)
-			html := generateDeviceResultHTML(false, "Your email domain is not permitted. Contact your administrator.", config.FrontendURL)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			w.Write([]byte(html))
+			writeDeviceResult(w, http.StatusForbidden, false, "Your email domain is not permitted. Contact your administrator.", config.FrontendURL)
 			return
 		}
 
@@ -366,10 +361,7 @@ func HandleDeviceVerify(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 		limiterKey := strconv.FormatInt(session.userID, 10)
 		if verifyLimiter.Locked(limiterKey) {
 			log.Warn("Device verify locked out after repeated failures", "user_id", session.userID)
-			html := generateDeviceResultHTML(false, "Too many attempts. Please wait a few minutes and try again.", config.FrontendURL)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusTooManyRequests)
-			w.Write([]byte(html))
+			writeDeviceResult(w, http.StatusTooManyRequests, false, "Too many attempts. Please wait a few minutes and try again.", config.FrontendURL)
 			return
 		}
 
@@ -386,212 +378,65 @@ func HandleDeviceVerify(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 		if err := authStore.AuthorizeDeviceCode(ctx, userCode, session.userID); err != nil {
 			verifyLimiter.RecordFailure(limiterKey)
 			log.Warn("Device code authorization failed", "error", err, "user_code", userCode)
-			// Show error page
-			html := generateDeviceResultHTML(false, "Invalid or expired code. Please try again.", config.FrontendURL)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(html))
+			writeDeviceResult(w, http.StatusBadRequest, false, "Invalid or expired code. Please try again.", config.FrontendURL)
 			return
 		}
 		verifyLimiter.Reset(limiterKey) // successful authorize clears the count
 
 		log.Info("Device code authorized", "user_code", userCode, "user_id", session.userID)
 
-		// Show success page
-		html := generateDeviceResultHTML(true, "Device authorized! You can close this window and return to your terminal.", config.FrontendURL)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(html))
+		writeDeviceResult(w, http.StatusOK, true, "Device authorized! You can close this window and return to your terminal.", config.FrontendURL)
 	}
 }
 
-// generateDevicePageHTML generates the HTML for the device authorization page.
-// NOTE: Inline HTML is intentional here - these are simple, self-contained pages that
-// rarely change. Keeping them inline avoids external template file dependencies and
-// simplifies deployment. This is acceptable for low-churn auth UI pages.
+//go:embed templates/*.html
+var deviceTemplateFS embed.FS
+
+// deviceTemplates holds the device-flow pages, embedded from templates/:
+// device_page.html (the code-entry form) and device_result.html (the verify
+// outcome). html/template escapes every interpolated value for its context.
+var deviceTemplates = htmltemplate.Must(htmltemplate.ParseFS(deviceTemplateFS, "templates/*.html"))
+
+// devicePage is the data for device_page.html.
+type devicePage struct {
+	PrefilledCode string // from the ?code= query param; escaped by the template
+}
+
+// deviceResult is the data for device_result.html.
+type deviceResult struct {
+	Success     bool
+	Message     string
+	FrontendURL string // home link target on success; omitted when empty
+}
+
+// generateDevicePageHTML renders the device authorization page.
 func generateDevicePageHTML(prefilledCode string) string {
-	return fmt.Sprintf(`<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Authorize Device - Confabulous Code</title>
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-            background: #fafafa;
-            color: #1a1a1a;
-        }
-        .container {
-            background: #fff;
-            padding: 2.5rem;
-            border-radius: 6px;
-            border: 1px solid #e5e5e5;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-            text-align: center;
-            max-width: 400px;
-            width: 90%%;
-        }
-        h1 {
-            margin: 0 0 0.5rem 0;
-            font-size: 1.25rem;
-            font-weight: 600;
-            color: #1a1a1a;
-        }
-        p {
-            color: #666;
-            margin: 0 0 1.5rem 0;
-            font-size: 0.875rem;
-        }
-        form {
-            display: flex;
-            flex-direction: column;
-            gap: 0.75rem;
-        }
-        input[type="text"] {
-            padding: 0.75rem;
-            font-size: 1.25rem;
-            text-align: center;
-            letter-spacing: 0.2em;
-            text-transform: uppercase;
-            border: 1px solid #e5e5e5;
-            border-radius: 4px;
-            background: #fff;
-            color: #1a1a1a;
-            font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
-        }
-        input[type="text"]:focus {
-            outline: none;
-            border-color: #0066cc;
-        }
-        button {
-            padding: 0.625rem 1rem;
-            font-size: 0.875rem;
-            font-weight: 500;
-            border: none;
-            border-radius: 4px;
-            background: #0066cc;
-            color: #fff;
-            cursor: pointer;
-            transition: background 0.15s ease;
-        }
-        button:hover {
-            background: #0052a3;
-        }
-        .hint {
-            font-size: 0.75rem;
-            color: #999;
-            margin-top: 1rem;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Authorize Device</h1>
-        <p>Enter the code shown in your terminal to connect your CLI.</p>
-        <form action="/auth/device/verify" method="POST">
-            <input type="text" name="code" placeholder="XXXX-XXXX" maxlength="9"
-                   value="%s" autocomplete="off" autofocus>
-            <button type="submit">Authorize</button>
-        </form>
-        <p class="hint">The code expires in 5 minutes.</p>
-    </div>
-</body>
-</html>`, prefilledCode)
+	return renderDeviceTemplate("device_page.html", devicePage{PrefilledCode: prefilledCode})
 }
 
-// generateDeviceResultHTML generates the HTML for the device authorization result page.
+// generateDeviceResultHTML renders the device authorization result page.
 // On success it links home to frontendURL (omitted when empty).
-// NOTE: Inline HTML is intentional - see comment on generateDevicePageHTML.
 func generateDeviceResultHTML(success bool, message, frontendURL string) string {
-	var icon, iconColor, title, homeLink string
-	if success {
-		icon = "✓"
-		iconColor = "#16a34a"
-		title = "Success!"
-		if frontendURL != "" {
-			homeLink = fmt.Sprintf(`<a href="%s" class="home-link">Go to Confabulous Code</a>`, frontendURL)
-		}
-	} else {
-		icon = "✗"
-		iconColor = "#dc2626"
-		title = "Error"
-	}
+	return renderDeviceTemplate("device_result.html", deviceResult{Success: success, Message: message, FrontendURL: frontendURL})
+}
 
-	return fmt.Sprintf(`<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Device Authorization - Confabulous Code</title>
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-            background: #fafafa;
-            color: #1a1a1a;
-        }
-        .container {
-            background: #fff;
-            padding: 2.5rem;
-            border-radius: 6px;
-            border: 1px solid #e5e5e5;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-            text-align: center;
-            max-width: 400px;
-            width: 90%%;
-        }
-        .icon {
-            font-size: 3rem;
-            color: %s;
-            margin-bottom: 0.75rem;
-        }
-        h1 {
-            margin: 0 0 0.5rem 0;
-            font-size: 1.25rem;
-            font-weight: 600;
-            color: #1a1a1a;
-        }
-        p {
-            color: #666;
-            margin: 0;
-            font-size: 0.875rem;
-        }
-        .home-link {
-            display: inline-block;
-            margin-top: 1.5rem;
-            padding: 0.625rem 1rem;
-            background: #0066cc;
-            color: #fff;
-            text-decoration: none;
-            border-radius: 4px;
-            font-size: 0.875rem;
-            font-weight: 500;
-            transition: background 0.15s ease;
-        }
-        .home-link:hover {
-            background: #0052a3;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="icon">%s</div>
-        <h1>%s</h1>
-        <p>%s</p>
-        %s
-    </div>
-</body>
-</html>`, iconColor, icon, title, message, homeLink)
+// renderDeviceTemplate executes one of deviceTemplates. The templates are
+// embedded and their data is plain strings and bools, so an Execute error is a
+// programming bug (covered by device_html_test.go): it panics, and the router's
+// Recoverer turns that into a 500.
+func renderDeviceTemplate(name string, data any) string {
+	var b strings.Builder
+	if err := deviceTemplates.ExecuteTemplate(&b, name, data); err != nil {
+		panic(fmt.Sprintf("render %s: %v", name, err))
+	}
+	return b.String()
+}
+
+// writeDeviceResult writes a HandleDeviceVerify result page with the given
+// status.
+func writeDeviceResult(w http.ResponseWriter, status int, success bool, message, frontendURL string) {
+	page := generateDeviceResultHTML(success, message, frontendURL)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write([]byte(page))
 }
