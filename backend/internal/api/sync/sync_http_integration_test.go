@@ -3754,6 +3754,55 @@ func TestSyncChunk_Provider_HTTP_Integration(t *testing.T) {
 		}
 	})
 
+	// OpenCode lines carry their time as info.time.created (epoch ms), not a
+	// top-level ISO "timestamp". The decoy line has a LATER top-level timestamp
+	// and no info.time.created: if opencode chunks were dispatched to the
+	// Claude/Codex extractor, last_message_at would pick up the decoy (or stay
+	// NULL) instead of the latest created time.
+	t.Run("populates last_message_at from opencode info.time.created", func(t *testing.T) {
+		env.CleanDB(t)
+
+		user := testutil.CreateTestUser(t, env, "opencode-ts@example.com", "User")
+		apiKey := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "K")
+		sessionID := testutil.CreateTestSessionWithProvider(t, env, user.ID, "opencode-ts-ext", "opencode")
+
+		ts := setupTestServerWithEnv(t, env)
+		client := testutil.NewTestClient(t, ts).WithAPIKey(apiKey.RawToken)
+
+		const latestMs = int64(1717689600000)
+		lines := []string{
+			`{"info":{"id":"msg_00","role":"user","time":{"created":1717689500000}},"parts":[]}`,
+			`{"info":{"id":"msg_01","role":"assistant","time":{"created":1717689600000,"completed":1717689605000}},"parts":[]}`,
+			`{"timestamp":"2026-05-13T01:00:00.000Z","info":{"id":"msg_decoy","role":"assistant"},"parts":[]}`,
+		}
+
+		resp, err := client.Post("/api/v1/sync/chunk", api.SyncChunkRequest{
+			SessionID: sessionID,
+			FileName:  "opencode-ts.jsonl",
+			FileType:  "transcript",
+			FirstLine: 1,
+			Lines:     lines,
+		})
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		defer resp.Body.Close()
+		testutil.RequireStatus(t, resp, http.StatusOK)
+
+		var stored *time.Time
+		if err := env.DB.QueryRow(env.Ctx,
+			"SELECT last_message_at FROM sessions WHERE id = $1", sessionID).Scan(&stored); err != nil {
+			t.Fatalf("query last_message_at: %v", err)
+		}
+		if stored == nil {
+			t.Fatal("last_message_at is NULL; opencode timestamp extraction did not run")
+		}
+		want := time.UnixMilli(latestMs).UTC()
+		if !stored.Equal(want) {
+			t.Errorf("last_message_at = %v, want %v (the latest info.time.created, not the decoy top-level timestamp)", stored.UTC(), want)
+		}
+	})
+
 	// CF-389: codex sessions accept `file_type=agent` for subagent rollout
 	// sidechain files uploaded under the root's hosted session. The CLI
 	// (CF-387) uploads these alongside the root's transcript. This subtest
