@@ -43,7 +43,7 @@ func (s *Store) GetSessionAccessType(ctx context.Context, sessionID string, view
 	err := s.conn().QueryRowContext(ctx,
 		`SELECT user_id FROM sessions WHERE id = $1`, sessionID).Scan(&ownerUserID)
 	if err != nil {
-		if isSessionNotFound(err) {
+		if db.IsSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)
@@ -157,7 +157,7 @@ func (s *Store) GetSessionDetailWithAccess(ctx context.Context, sessionID string
 	)
 	err := s.conn().QueryRowContext(ctx, sessionQuery, sessionID).Scan(scanTargets...)
 	if err != nil {
-		if isSessionNotFound(err) {
+		if db.IsSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)

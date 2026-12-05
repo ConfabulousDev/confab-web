@@ -191,10 +191,6 @@ func HandleCreateShare(database *db.DB, frontendURL string, emailService *email.
 				respondError(w, http.StatusNotFound, "Session not found")
 				return
 			}
-			if errors.Is(err, db.ErrUnauthorized) {
-				respondError(w, http.StatusForbidden, "Unauthorized")
-				return
-			}
 			log.Error("Failed to create share", "error", err, "session_id", sessionID)
 			respondError(w, http.StatusInternalServerError, "Failed to create share")
 			return
@@ -317,10 +313,6 @@ func HandleListShares(database *db.DB) http.HandlerFunc {
 				respondError(w, http.StatusNotFound, "Session not found")
 				return
 			}
-			if errors.Is(err, db.ErrUnauthorized) {
-				respondError(w, http.StatusForbidden, "Unauthorized")
-				return
-			}
 			log.Error("Failed to list shares", "error", err, "session_id", sessionID)
 			respondError(w, http.StatusInternalServerError, "Failed to list shares")
 			return
@@ -361,7 +353,7 @@ func HandleRevokeShare(database *db.DB) http.HandlerFunc {
 		// Revoke share
 		err = accessStore.RevokeShare(ctx, shareID, userID)
 		if err != nil {
-			if errors.Is(err, db.ErrUnauthorized) {
+			if errors.Is(err, db.ErrShareNotFound) {
 				respondError(w, http.StatusNotFound, "Share not found or unauthorized")
 				return
 			}

@@ -478,7 +478,7 @@ func (s *Store) GetSessionDetail(ctx context.Context, sessionID string, userID i
 		db.SessionDetailScanTargets(&session, &gitInfoBytes)...,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows || db.IsInvalidUUIDError(err) {
+		if db.IsSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)
@@ -511,87 +511,88 @@ func (s *Store) DeleteSessionFromDB(ctx context.Context, sessionID string, userI
 	return nil
 }
 
+// sessionKeyColumn names the sessions column an owner-only method looks a
+// session up by. It is a closed set of constants, so classifyMissingSession
+// never interpolates caller input into SQL.
+type sessionKeyColumn string
+
+const (
+	sessionByID         sessionKeyColumn = "id"
+	sessionByExternalID sessionKeyColumn = "external_id"
+)
+
+// classifyMissingSession is called after an owner-scoped query matched no row
+// (or failed on a malformed id). It returns db.ErrForbidden if a session with
+// column = value exists for any user (so it belongs to someone else), and
+// db.ErrSessionNotFound if none does or value is not a valid UUID. It is the
+// one not-found vs forbidden probe behind every owner-only method here.
+func (s *Store) classifyMissingSession(ctx context.Context, column sessionKeyColumn, value string) error {
+	var exists bool
+	query := `SELECT EXISTS(SELECT 1 FROM sessions WHERE ` + string(column) + ` = $1)`
+	if err := s.conn().QueryRowContext(ctx, query, value).Scan(&exists); err != nil {
+		if db.IsSessionNotFound(err) {
+			return db.ErrSessionNotFound
+		}
+		return fmt.Errorf("failed to check session existence: %w", err)
+	}
+	if exists {
+		return db.ErrForbidden
+	}
+	return db.ErrSessionNotFound
+}
+
 // VerifySessionOwnership checks if a session exists and is owned by the user.
 // It returns the session's external_id and the canonical provider value
-// (legacy 'Claude Code' rows are normalized to 'claude-code' here).
+// (legacy 'Claude Code' rows are normalized to 'claude-code' here). Errors:
+// db.ErrForbidden when another user owns it, db.ErrSessionNotFound when it is
+// missing or sessionID is malformed.
 func (s *Store) VerifySessionOwnership(ctx context.Context, sessionID string, userID int64) (externalID string, provider string, err error) {
 	query := `SELECT external_id, session_type FROM sessions WHERE id = $1 AND user_id = $2`
 	err = s.conn().QueryRowContext(ctx, query, sessionID, userID).Scan(&externalID, &provider)
-	if err == sql.ErrNoRows {
-		var exists bool
-		checkQuery := `SELECT EXISTS(SELECT 1 FROM sessions WHERE id = $1)`
-		if checkErr := s.conn().QueryRowContext(ctx, checkQuery, sessionID).Scan(&exists); checkErr != nil {
-			return "", "", fmt.Errorf("failed to check session existence: %w", checkErr)
-		}
-		if exists {
-			return "", "", db.ErrForbidden
-		}
-		return "", "", db.ErrSessionNotFound
-	}
 	if err != nil {
-		if db.IsInvalidUUIDError(err) {
-			return "", "", db.ErrSessionNotFound
+		if db.IsSessionNotFound(err) {
+			return "", "", s.classifyMissingSession(ctx, sessionByID, sessionID)
 		}
 		return "", "", fmt.Errorf("failed to verify session ownership: %w", err)
 	}
-	provider = models.NormalizeProvider(provider)
-	return externalID, provider, nil
+	return externalID, models.NormalizeProvider(provider), nil
 }
 
-// UpdateSessionSummary updates the summary field for a session identified by external_id
+// UpdateSessionSummary updates the summary field for a session identified by
+// external_id and owned by userID. Errors: db.ErrForbidden when the
+// external_id exists only under other users (the probe is deliberately
+// cross-user; the sync API's 403 is the CLI re-auth signal),
+// db.ErrSessionNotFound when no session has it.
 func (s *Store) UpdateSessionSummary(ctx context.Context, externalID string, userID int64, summary string) error {
 	query := `UPDATE sessions SET summary = $1 WHERE external_id = $2 AND user_id = $3`
-	result, err := s.conn().ExecContext(ctx, query, summary, externalID, userID)
-	if err != nil {
-		return fmt.Errorf("failed to update session summary: %w", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-	if rowsAffected == 0 {
-		var exists bool
-		checkQuery := `SELECT EXISTS(SELECT 1 FROM sessions WHERE external_id = $1)`
-		if checkErr := s.conn().QueryRowContext(ctx, checkQuery, externalID).Scan(&exists); checkErr != nil {
-			return fmt.Errorf("failed to check session existence: %w", checkErr)
-		}
-		if exists {
-			return db.ErrForbidden
-		}
-		return db.ErrSessionNotFound
-	}
-	return nil
+	return s.updateOwned(ctx, query, sessionByExternalID, externalID, summary, externalID, userID)
 }
 
-// UpdateSessionCustomTitle updates the custom_title field for a session identified by UUID
+// UpdateSessionCustomTitle updates the custom_title field for a session
+// identified by UUID and owned by userID. Errors: db.ErrForbidden when another
+// user owns it, db.ErrSessionNotFound when it is missing or sessionID is
+// malformed.
 func (s *Store) UpdateSessionCustomTitle(ctx context.Context, sessionID string, userID int64, customTitle *string) error {
 	query := `UPDATE sessions SET custom_title = $1 WHERE id = $2 AND user_id = $3`
-	result, err := s.conn().ExecContext(ctx, query, customTitle, sessionID, userID)
-	if err != nil {
-		if db.IsInvalidUUIDError(err) {
-			return db.ErrSessionNotFound
-		}
-		return fmt.Errorf("failed to update session custom title: %w", err)
-	}
+	return s.updateOwned(ctx, query, sessionByID, sessionID, customTitle, sessionID, userID)
+}
 
+// updateOwned runs an owner-scoped UPDATE and, when it touches no row,
+// classifies why via classifyMissingSession (column = key).
+func (s *Store) updateOwned(ctx context.Context, query string, column sessionKeyColumn, key string, args ...any) error {
+	result, err := s.conn().ExecContext(ctx, query, args...)
+	if err != nil {
+		if db.IsSessionNotFound(err) {
+			return s.classifyMissingSession(ctx, column, key)
+		}
+		return fmt.Errorf("failed to update session: %w", err)
+	}
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("failed to get rows affected: %w", err)
 	}
 	if rowsAffected == 0 {
-		var exists bool
-		checkQuery := `SELECT EXISTS(SELECT 1 FROM sessions WHERE id = $1)`
-		if checkErr := s.conn().QueryRowContext(ctx, checkQuery, sessionID).Scan(&exists); checkErr != nil {
-			if db.IsInvalidUUIDError(checkErr) {
-				return db.ErrSessionNotFound
-			}
-			return fmt.Errorf("failed to check session existence: %w", checkErr)
-		}
-		if exists {
-			return db.ErrForbidden
-		}
-		return db.ErrSessionNotFound
+		return s.classifyMissingSession(ctx, column, key)
 	}
 	return nil
 }
@@ -607,7 +608,7 @@ func (s *Store) GetSessionOwnerExternalIDAndProvider(ctx context.Context, sessio
 	query := `SELECT user_id, external_id, session_type FROM sessions WHERE id = $1`
 	err = s.conn().QueryRowContext(ctx, query, sessionID).Scan(&userID, &externalID, &provider)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if db.IsSessionNotFound(err) {
 			return 0, "", "", db.ErrSessionNotFound
 		}
 		return 0, "", "", fmt.Errorf("failed to get session: %w", err)

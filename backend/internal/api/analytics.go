@@ -585,15 +585,8 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 		dbCtx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 		defer cancel()
 
-		sessionUserID, externalID, sessionProvider, err := sessionStore.GetSessionOwnerExternalIDAndProvider(dbCtx, sessionID)
-		if err != nil {
-			log.Error("Failed to get session", "error", err, "session_id", sessionID)
-			respondError(w, http.StatusNotFound, "Session not found")
-			return
-		}
-
-		if sessionUserID != userID {
-			respondError(w, http.StatusForbidden, "Only the session owner can regenerate the recap")
+		externalID, sessionProvider, ok := requireOwnedSession(dbCtx, w, sessionStore, sessionID, userID, http.StatusForbidden)
+		if !ok {
 			return
 		}
 
@@ -639,7 +632,7 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 
 		genResult, err := generateSmartRecap(r.Context(), recap, recapSession{
 			id:         sessionID,
-			userID:     sessionUserID,
+			userID:     userID,
 			provider:   sessionProvider,
 			externalID: externalID,
 			lineCount:  totalLineCount,

@@ -222,8 +222,10 @@ func TestAdminCannotWriteAnotherUsersSession_HTTP_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PATCH failed: %v", err)
 	}
-	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
-		t.Errorf("admin PATCH title on another user's session: status %d, want 403/404", resp.StatusCode)
+	// Admin gets no owner powers: same 403 as any non-owner (pinned in
+	// ownership_status_http_integration_test.go).
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("admin PATCH title on another user's session: status %d, want 403", resp.StatusCode)
 	}
 	resp.Body.Close()
 
@@ -231,8 +233,10 @@ func TestAdminCannotWriteAnotherUsersSession_HTTP_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DELETE failed: %v", err)
 	}
-	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
-		t.Errorf("admin DELETE on another user's session: status %d, want 403/404", resp.StatusCode)
+	// Admin gets no owner powers: same 403 as any non-owner (pinned in
+	// ownership_status_http_integration_test.go).
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("admin DELETE on another user's session: status %d, want 403", resp.StatusCode)
 	}
 	resp.Body.Close()
 

@@ -144,3 +144,58 @@ func respondCanonicalAccessError(ctx context.Context, w http.ResponseWriter, err
 	}
 	return true
 }
+
+// sessionOwnershipVerifier is the store call requireOwnedSession needs;
+// *dbsession.Store satisfies it.
+type sessionOwnershipVerifier interface {
+	VerifySessionOwnership(ctx context.Context, sessionID string, userID int64) (externalID, provider string, err error)
+}
+
+// requireOwnedSession verifies that userID owns sessionID and returns the
+// session's external_id and canonical provider. On failure it writes the
+// response and returns ok=false:
+//   - missing session or malformed id → 404 "Session not found"
+//   - owned by another user → notOwnedStatus: 403 "Access denied", or with
+//     http.StatusNotFound, 404 "Session not found" (existence not revealed)
+//   - any other error is logged → 500 "Failed to verify session"
+//
+// notOwnedStatus is each endpoint's existing contract, kept explicit at the
+// call site on purpose (3489 deduplicated the checks without changing any
+// status). The sync endpoints must pass 403: see respondOwnershipError.
+func requireOwnedSession(ctx context.Context, w http.ResponseWriter, store sessionOwnershipVerifier,
+	sessionID string, userID int64, notOwnedStatus int) (externalID, provider string, ok bool) {
+	externalID, provider, err := store.VerifySessionOwnership(ctx, sessionID, userID)
+	if err == nil {
+		return externalID, provider, true
+	}
+	if notOwnedStatus == http.StatusNotFound && errors.Is(err, db.ErrForbidden) {
+		err = db.ErrSessionNotFound
+	}
+	if !respondOwnershipError(w, err) {
+		logger.Ctx(ctx).Error("Failed to verify session ownership", "error", err, "session_id", sessionID)
+		respondError(w, http.StatusInternalServerError, "Failed to verify session")
+	}
+	return "", "", false
+}
+
+// respondOwnershipError writes the response for the two sentinels an owner-only
+// session lookup returns (db.ErrSessionNotFound → 404, db.ErrForbidden → 403)
+// and reports whether it wrote one. Any other error is left to the caller,
+// which logs it and picks its own 500 message.
+//
+// The 403 is a client contract on the CLI sync endpoints (sync/chunk,
+// sync/event, sessions/{external_id}/summary): the confab daemon re-reads its
+// config and re-inits on 401/403, but shuts down after 3 consecutive 404s.
+// Answering "not yours" there with 404 would stop field CLIs after an account
+// or API-key switch.
+func respondOwnershipError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, db.ErrSessionNotFound):
+		respondError(w, http.StatusNotFound, "Session not found")
+	case errors.Is(err, db.ErrForbidden):
+		respondError(w, http.StatusForbidden, "Access denied")
+	default:
+		return false
+	}
+	return true
+}

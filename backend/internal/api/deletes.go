@@ -34,15 +34,8 @@ func HandleDeleteSession(database *db.DB, store *storage.S3Storage) http.Handler
 		dbCtx, dbCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 		defer dbCancel()
 
-		externalID, provider, err := sessionStore.VerifySessionOwnership(dbCtx, sessionID, userID)
-		if err != nil {
-			if respondOwnershipError(w, err) {
-				return
-			}
-			log.Error("Failed to verify session ownership",
-				"error", err,
-				"session_id", sessionID)
-			respondError(w, http.StatusInternalServerError, "Failed to retrieve session information")
+		externalID, provider, ok := requireOwnedSession(dbCtx, w, sessionStore, sessionID, userID, http.StatusForbidden)
+		if !ok {
 			return
 		}
 

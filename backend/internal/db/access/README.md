@@ -6,7 +6,7 @@ Session access control and share management (create, list, revoke shares; check 
 
 | File | Role |
 |------|------|
-| `store.go` | `Store` struct definition and the private `isSessionNotFound` helper (no row or invalid UUID → `db.ErrSessionNotFound`) |
+| `store.go` | `Store` struct definition; session lookups map not-found via `db.IsSessionNotFound` (no row or invalid UUID → `db.ErrSessionNotFound`) |
 | `access.go` | `AdminCheck` (lazy viewer-is-admin callback), `GetSessionAccessType` (determines how a user can access a session) and `GetSessionDetailWithAccess` (returns session detail with PII redaction for non-owners) |
 | `shares.go` | Share CRUD: `CreateShare`, `CreateSystemShare`, `ListShares`, `ListAllUserShares`, `ListSystemShares`, `RevokeShare`, `CountUserSharesSince` (daily-quota counter), `DeleteExpiredShares` (periodic housekeeping), and the private `loadShareRecipients` helper |
 
@@ -18,7 +18,7 @@ Session access control and share management (create, list, revoke shares; check 
 - **`CreateShare(ctx, sessionID, userID, isPublic, expiresAt, recipientEmails)`** -- Creates a public or recipient-only share in a transaction. For recipient shares, batch-resolves email addresses to user IDs.
 - **`CreateSystemShare(ctx, sessionID, expiresAt)`** -- Creates a system-wide share (admin operation, no ownership check). Accessible to any authenticated user. **Does not verify admin status itself** — callers must enforce admin auth before invoking (the HTTP handler sits behind `admin.Middleware`).
 - **`ListShares(ctx, sessionID, userID)` / `ListAllUserShares(ctx, userID)` / `ListSystemShares(ctx)`** -- Lists shares for a session, across all of a user's sessions, or all system-wide shares (admin). Each filters out expired shares (`expires_at <= NOW()`) so owners/admins never see ghost rows for shares that no longer grant access; the owner lists also include recipient emails (CF-433 / H3).
-- **`RevokeShare(ctx, shareID, userID)`** -- Deletes a share, verified through session ownership. Returns `ErrUnauthorized` for both not-found and wrong-owner cases (security by obscurity).
+- **`RevokeShare(ctx, shareID, userID)`** -- Deletes a share, verified through session ownership. Returns `ErrShareNotFound` for both not-found and wrong-owner cases (deliberately indistinguishable; the API answers 404).
 - **`CountUserSharesSince(ctx, userID, since)`** -- Counts shares the user has created since an instant, joining `session_shares` → `sessions` on the owning `user_id` (the table has no owner column). Backs the per-user daily share-creation quota (CF-429 / H2) enforced in the `POST /sessions/{id}/share` handler.
 - **`DeleteExpiredShares(ctx, olderThan)`** -- Hard-deletes shares whose `expires_at` is older than `now - olderThan`, returning the count removed. Periodic housekeeping (reclaims storage), **not** a security control — the list/access queries already hide every expired share. A single `DELETE` on `session_shares` suffices: the join tables cascade via `ON DELETE CASCADE`. NULL `expires_at` (never-expiring) rows are excluded. Called from the background worker each cycle, gated by `WORKER_SHARE_RETENTION` (default 30 days / `720h`); see `v9mc` (deferred from 0as2 / CF-433 H3 D1).
 

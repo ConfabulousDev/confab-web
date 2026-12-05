@@ -10,10 +10,10 @@ var (
 	ErrSessionNotFound = errors.New("session not found")
 	ErrForbidden       = errors.New("forbidden")
 
-	// Share errors. ErrUnauthorized is returned by db/access RevokeShare when
+	// Share errors. ErrShareNotFound is returned by db/access RevokeShare when
 	// the share is missing or the caller doesn't own its session (deliberately
-	// not distinguished).
-	ErrUnauthorized = errors.New("unauthorized")
+	// not distinguished; the API answers 404 for both).
+	ErrShareNotFound = errors.New("share not found")
 
 	// File errors
 	ErrFileNotFound = errors.New("file not found")

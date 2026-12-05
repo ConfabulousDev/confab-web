@@ -201,6 +201,8 @@ Content-Encoding: zstd  (optional, for compressed payloads)
 - Max 30,000 chunks per file
 - Request body supports zstd compression
 
+**Ownership errors:** `403 Access denied` when the session exists but belongs to another user; `404 Session not found` when it is missing or `session_id` is not a UUID. The 403 is the CLI's re-auth signal; see [Ownership errors](#ownership-errors).
+
 #### Workflow files
 
 Claude **workflow** subagents (the `Workflow` tool) write their transcripts and a
@@ -346,6 +348,8 @@ Content-Type: application/json
 }
 ```
 
+**Ownership errors:** `403 Access denied` when the session belongs to another user; `404 Session not found` when it is missing or `session_id` is not a UUID. See [Ownership errors](#ownership-errors).
+
 ---
 
 ### Update Session Summary
@@ -369,6 +373,8 @@ Content-Type: application/json
   "status": "ok"
 }
 ```
+
+**Ownership errors:** `403 Access denied` when `external_id` exists only under other users (the existence probe is deliberately cross-user, since two users can share an `external_id`); `404 Session not found` when no session has it. See [Ownership errors](#ownership-errors).
 
 ---
 
@@ -549,7 +555,7 @@ Ordered by `last_activity_at DESC, id DESC` with a keyset cursor on that pair, s
 
 ## Web Endpoints (Session Auth)
 
-Endpoints used by the web dashboard. All require [session cookie authentication](#2-session-cookie-authentication-web) (CSRF enforced via Fetch metadata); a missing or invalid session returns `401`. "Owner" in the Auth column means the caller must own the session; non-owners get `403` or `404`, depending on the endpoint.
+Endpoints used by the web dashboard. All require [session cookie authentication](#2-session-cookie-authentication-web) (CSRF enforced via Fetch metadata); a missing or invalid session returns `401`. "Owner" in the Auth column means the caller must own the session; what a non-owner gets is fixed per endpoint, see [Ownership errors](#ownership-errors).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -565,13 +571,36 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 | `GET` | `/api/v1/shares` | Session | List shares across all sessions the caller owns. |
 | `DELETE` | `/api/v1/shares/{shareID}` | Session, owner | Revoke a share. `204`; `404` if not found or not the caller's. |
 | `DELETE` | `/api/v1/sessions/{id}/github-links/{linkID}` | Session, owner | Remove a GitHub link from a session. `204`. |
-| `POST` | `/api/v1/sessions/{id}/analytics/smart-recap/regenerate` | Session, owner | Regenerate the smart recap synchronously and return it in the [session analytics](#get-session-analytics) response shape. `404` when smart recap is disabled; `403` for non-owners or an exhausted recap quota; `409` while a generation is in progress. On success it also releases the worker's `smart_recap` precompute quarantine for the session (see [Release a Precompute Failure](#release-a-precompute-failure)). |
+| `POST` | `/api/v1/sessions/{id}/analytics/smart-recap/regenerate` | Session, owner | Regenerate the smart recap synchronously and return it in the [session analytics](#get-session-analytics) response shape. `404` when smart recap is disabled; `403` for non-owners or an exhausted recap quota; `409` while a generation is in progress; `500` if the ownership check fails unexpectedly. On success it also releases the worker's `smart_recap` precompute quarantine for the session (see [Release a Precompute Failure](#release-a-precompute-failure)). |
 | `POST` | `/api/v1/client-errors` | Session | Log frontend error reports (e.g. transcript schema drift) server-side. Body: `category`, `errors` (1-50 items, each with non-empty `details`), optional `session_id` and `context`. |
 | `GET` | `/api/v1/trends` | Session | Aggregated analytics across visible sessions. See [Trends](#trends-aggregated-analytics). |
 | `GET` | `/api/v1/org/analytics` | Session | Per-user organization analytics. Registered only when `ENABLE_ORG_ANALYTICS=true`. See [Organization Analytics](#organization-analytics). |
 | `GET` | `/api/v1/org/repos` | Session | Repo list for the organization filter. Registered only when `ENABLE_ORG_ANALYTICS=true`. See [List Organization Repos](#list-organization-repos). |
 
 Admin routes under `/api/v1/admin/` use the same session + CSRF chain plus an admin check; see [Admin Endpoints](#admin-endpoints-super-admin-only).
+
+#### Ownership errors
+
+Every owner-only endpoint answers these three cases with a fixed status. Admins get no owner powers here: they see the same statuses as any non-owner.
+
+| Endpoint | Exists, not yours | Missing | Malformed id |
+|---|---|---|---|
+| `POST /api/v1/sync/chunk` | `403` | `404` | `404` |
+| `POST /api/v1/sync/event` | `403` | `404` | `404` |
+| `PATCH /api/v1/sessions/{external_id}/summary` | `403` | `404` | n/a |
+| `DELETE /api/v1/sessions/{id}` | `403` | `404` | `404` |
+| `PATCH /api/v1/sessions/{id}/title` | `403` | `404` | `404` |
+| `POST /api/v1/sessions/{id}/analytics/smart-recap/regenerate` | `403` | `404` | `404` |
+| `POST /api/v1/sessions/{id}/github-links` | `404` | `404` | `404` |
+| `DELETE /api/v1/sessions/{id}/github-links/{linkID}` | `404` | `404` | `404` |
+| `POST /api/v1/sessions/{id}/share` | `404` | `404` | `404` |
+| `GET /api/v1/sessions/{id}/shares` | `404` | `404` | `404` |
+| `DELETE /api/v1/shares/{shareID}` | `404` | `404` | `400` |
+| `GET /api/v1/sessions/by-external-id/{external_id}` | `404` | `404` | n/a |
+
+The bodies are `403 Access denied` and `404 Session not found` (`Share not found or unauthorized` for share revoke). A database failure during the check is a `500`.
+
+The `403` on the three CLI sync endpoints is a client contract: the confab CLI daemon re-reads its config and re-initializes on `401`/`403` (how it recovers from an account or API-key switch), but shuts down after three consecutive `404`s. Don't change it to `404` without a CLI release that re-initializes on `404` first. The `404` endpoints never revealed whether another user's session exists, and still don't. Canonical reads have their own rules (see [Canonical Session Access](#canonical-session-access-optional-auth)).
 
 #### `access_type` vocabularies
 
