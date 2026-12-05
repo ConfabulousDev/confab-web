@@ -602,7 +602,7 @@ Returns aggregated analytics across sessions **visible to the authenticated user
 | start_ts | integer | No | 7 days ago (UTC) | Start of date range as epoch seconds (inclusive, typically local midnight) |
 | end_ts | integer | No | tomorrow (UTC) | End of date range as epoch seconds (exclusive, typically local midnight of day after last day) |
 | tz_offset | integer | No | 0 | Client timezone offset in minutes (from JS `getTimezoneOffset()`; positive = behind UTC, e.g. 480 for PST) |
-| repos | string | No | all | Comma-separated repo names to filter. Omitted/empty = include all repos. |
+| repos | string | No | all | Comma-separated repo names to filter. Omitted/empty = include all repos. Max 50 values. |
 | include_no_repo | boolean | No | true | Include sessions without a git repo |
 | provider | string | No | all | Comma-separated canonical AI providers (`claude-code`, `codex`). Case-insensitive; the legacy DB form `Claude Code` is rejected on the wire. Returns `400` for unknown values. Omitted/empty aggregates across all providers. |
 | owner | string | No | all | Comma-separated owner emails to narrow the visible set (CF-495). Case-insensitive. **Privacy invariant**: narrows within the visible set; cannot broaden access. `?owner=ghost@x.com` for an owner the caller can't see returns zero rows (no 403, no existence leak). Omitted/empty aggregates across all visible owners. Max 50 values. |
@@ -611,8 +611,7 @@ Returns aggregated analytics across sessions **visible to the authenticated user
 
 **Constraints:**
 - Maximum date range: 90 days
-- Maximum owner values: 50 (per `validation.MaxFilterCount`)
-- Maximum model values: 50 (per `validation.MaxFilterCount`)
+- Maximum repo, provider, owner and model values: 50 each (per `validation.MaxFilterCount`); each value at most 512 characters (`validation.FilterMaxLen`). Exceeding either returns `400`, e.g. `{"error": "repo filter exceeds maximum of 50 values"}`. The `repos` / `include_no_repo` / `provider` parsing is shared with `GET /api/v1/org/analytics`.
 
 **Response:**
 ```json
@@ -830,6 +829,7 @@ Returns per-user aggregated analytics across all sessions in the organization. R
 
 **Constraints:**
 - Maximum date range: 90 days
+- Maximum repo and provider values: 50 each, each at most 512 characters (`400` otherwise; same parsing as `GET /api/v1/trends`)
 - Route returns 404 when `ENABLE_ORG_ANALYTICS` is not enabled
 
 **Response:**

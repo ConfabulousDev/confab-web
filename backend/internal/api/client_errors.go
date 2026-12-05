@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -51,8 +50,7 @@ func HandleReportClientErrors() http.HandlerFunc {
 		userID, _ := auth.GetUserID(r.Context())
 
 		var req clientErrorReport
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "Invalid request body")
+		if !decodeJSON(w, r, &req) {
 			return
 		}
 

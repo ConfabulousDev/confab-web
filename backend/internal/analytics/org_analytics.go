@@ -217,3 +217,41 @@ func (s *Store) orgProvidersPresent(ctx context.Context, req OrgAnalyticsRequest
 	sort.Strings(out)
 	return out, nil
 }
+
+// ListOrgRepos returns every repo with a session whose first_seen falls in
+// [startTS, endTS) (epoch seconds), across all active users, sorted. It feeds
+// the Organization page's repo filter. Forks collapse to their upstream root
+// via db.RepoRootExpr (CF-510), which resolves each session's upstream from
+// its own git_info; sessions without an upstream signal keep their own repo.
+// Always returns a non-nil slice.
+func (s *Store) ListOrgRepos(ctx context.Context, startTS, endTS int64) ([]string, error) {
+	query := `
+		SELECT DISTINCT ` + db.RepoRootExpr("s") + ` AS repo
+		FROM sessions s
+		INNER JOIN users u ON s.user_id = u.id AND u.status = 'active'
+		WHERE s.first_seen >= to_timestamp($1)
+			AND s.first_seen < to_timestamp($2)
+			AND s.git_info->>'repo_url' IS NOT NULL
+			AND s.git_info->>'repo_url' <> ''
+		ORDER BY repo ASC
+	`
+
+	rows, err := s.db.QueryContext(ctx, query, startTS, endTS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	repos := []string{}
+	for rows.Next() {
+		var repo string
+		if err := rows.Scan(&repo); err != nil {
+			return nil, err
+		}
+		repos = append(repos, repo)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return repos, nil
+}

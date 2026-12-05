@@ -560,3 +560,40 @@ func TestHandleGetTrends_OwnerValidationBounds(t *testing.T) {
 	defer resp.Body.Close()
 	testutil.RequireStatus(t, resp, http.StatusBadRequest)
 }
+
+// TestHandleGetTrends_RepoValidationBounds — ?repos= goes through the shared
+// session filter parser, so trends enforces the same 50-value cap as org
+// analytics (p0gh). 50 repos is still accepted.
+func TestHandleGetTrends_RepoValidationBounds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping HTTP integration test in short mode")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "repobounds@vis.test", "RepoBounds")
+	sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+	ts := setupTestServerWithEnv(t, env)
+	client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
+
+	repoList := func(n int) string {
+		vals := make([]string, n)
+		for i := range vals {
+			vals[i] = "org/r" + strconv.Itoa(i)
+		}
+		return strings.Join(vals, ",")
+	}
+
+	for _, tc := range []struct {
+		n    int
+		want int
+	}{{51, http.StatusBadRequest}, {50, http.StatusOK}} {
+		resp, err := client.Get("/api/v1/trends?repos=" + repoList(tc.n))
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		testutil.RequireStatus(t, resp, tc.want)
+		resp.Body.Close()
+	}
+}

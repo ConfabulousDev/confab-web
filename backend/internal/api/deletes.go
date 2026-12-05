@@ -9,7 +9,6 @@ import (
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
-	"github.com/go-chi/chi/v5"
 )
 
 // HandleDeleteSession deletes an entire session and all associated S3 chunks
@@ -26,9 +25,8 @@ func HandleDeleteSession(database *db.DB, store *storage.S3Storage) http.Handler
 		}
 
 		// Get session ID from URL (UUID)
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 

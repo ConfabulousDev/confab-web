@@ -31,6 +31,8 @@ type OrgReposResponse struct {
 //   - end_ts: End of date range as epoch seconds (exclusive)
 //   - tz_offset: Client timezone offset in minutes (from JS getTimezoneOffset)
 func HandleGetOrgRepos(database *db.DB) http.HandlerFunc {
+	analyticsStore := analytics.NewStore(database.Conn())
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 
@@ -48,40 +50,9 @@ func HandleGetOrgRepos(database *db.DB) http.HandlerFunc {
 		startLocal := time.Unix(dr.StartTS, 0).UTC().Add(-tzDuration)
 		endLocal := time.Unix(dr.EndTS, 0).UTC().Add(-tzDuration).Add(-24 * time.Hour) // EndTS is exclusive
 
-		// CF-510: collapse forks to their upstream root via db.RepoRootExpr,
-		// which resolves each session's upstream live from its own git_info.
-		// Sessions without an upstream signal pass through under their own repo.
-		query := `
-			SELECT DISTINCT ` + db.RepoRootExpr("s") + ` AS repo
-			FROM sessions s
-			INNER JOIN users u ON s.user_id = u.id AND u.status = 'active'
-			WHERE s.first_seen >= to_timestamp($1)
-				AND s.first_seen < to_timestamp($2)
-				AND s.git_info->>'repo_url' IS NOT NULL
-				AND s.git_info->>'repo_url' <> ''
-			ORDER BY repo ASC
-		`
-
-		rows, err := database.Conn().QueryContext(r.Context(), query, dr.StartTS, dr.EndTS)
+		repos, err := analyticsStore.ListOrgRepos(r.Context(), dr.StartTS, dr.EndTS)
 		if err != nil {
 			log.Error("Failed to list org repos", "error", err)
-			respondError(w, http.StatusInternalServerError, "Failed to list org repos")
-			return
-		}
-		defer rows.Close()
-
-		repos := []string{}
-		for rows.Next() {
-			var repo string
-			if err := rows.Scan(&repo); err != nil {
-				log.Error("Failed to scan org repo row", "error", err)
-				respondError(w, http.StatusInternalServerError, "Failed to list org repos")
-				return
-			}
-			repos = append(repos, repo)
-		}
-		if err := rows.Err(); err != nil {
-			log.Error("Failed iterating org repo rows", "error", err)
 			respondError(w, http.StatusInternalServerError, "Failed to list org repos")
 			return
 		}

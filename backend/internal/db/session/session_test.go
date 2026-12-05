@@ -2759,3 +2759,52 @@ func TestListUserSessionsPaginated_InactiveOwnerHidden(t *testing.T) {
 		t.Errorf("deactivated owner must still list their own 2 sessions, got %d", len(result.Sessions))
 	}
 }
+
+// =============================================================================
+// GetSuggestedTitle Tests
+// =============================================================================
+
+func TestGetSuggestedTitle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+	ctx := context.Background()
+
+	user := testutil.CreateTestUser(t, env, "suggested@test.com", "Suggested User")
+
+	t.Run("returns the stored title", func(t *testing.T) {
+		sessionID := testutil.CreateTestSession(t, env, user.ID, "suggested-set")
+		testutil.SetSessionSuggestedTitle(t, env, sessionID, "Fix the flaky sync test")
+
+		got, err := store.GetSuggestedTitle(ctx, sessionID)
+		if err != nil {
+			t.Fatalf("GetSuggestedTitle: %v", err)
+		}
+		if got == nil || *got != "Fix the flaky sync test" {
+			t.Errorf("GetSuggestedTitle = %v, want %q", got, "Fix the flaky sync test")
+		}
+	})
+
+	t.Run("returns nil when no title is stored", func(t *testing.T) {
+		sessionID := testutil.CreateTestSession(t, env, user.ID, "suggested-unset")
+
+		got, err := store.GetSuggestedTitle(ctx, sessionID)
+		if err != nil {
+			t.Fatalf("GetSuggestedTitle: %v", err)
+		}
+		if got != nil {
+			t.Errorf("GetSuggestedTitle = %q, want nil", *got)
+		}
+	})
+
+	t.Run("unknown session is ErrSessionNotFound", func(t *testing.T) {
+		_, err := store.GetSuggestedTitle(ctx, "00000000-0000-0000-0000-000000000000")
+		if !errors.Is(err, db.ErrSessionNotFound) {
+			t.Errorf("GetSuggestedTitle error = %v, want db.ErrSessionNotFound", err)
+		}
+	})
+}

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -223,9 +222,8 @@ func HandleListOwnedSessions(database *db.DB) http.HandlerFunc {
 // the session cookie if present, but doesn't require it.
 func HandleGetSession(database *db.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 
@@ -308,16 +306,14 @@ func HandleUpdateSessionTitle(database *db.DB) http.HandlerFunc {
 		}
 
 		// Get session ID from URL (UUID)
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 
 		// Parse request body
 		var req UpdateSessionTitleRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "Invalid request body")
+		if !decodeJSON(w, r, &req) {
 			return
 		}
 

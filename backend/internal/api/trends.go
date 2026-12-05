@@ -71,6 +71,42 @@ func parseDateRangeParams(w http.ResponseWriter, r *http.Request) *dateRangePara
 	return p
 }
 
+// sessionFilterParams holds the repo and provider filters shared by trends
+// and org analytics.
+type sessionFilterParams struct {
+	Repos         []string // nil when ?repos= is absent: no repo narrowing
+	IncludeNoRepo bool
+	Providers     []string // canonical, lowercased; nil when absent
+}
+
+// parseSessionFilterParams parses ?repos=, ?include_no_repo= and ?provider=.
+// repos and provider go through validation.ValidateFilterValues (50-value
+// cap, per-value length). include_no_repo defaults to true; any value other
+// than "true" or "1" disables it. The error text is safe to return as a 400.
+func parseSessionFilterParams(r *http.Request) (sessionFilterParams, error) {
+	q := r.URL.Query()
+	p := sessionFilterParams{IncludeNoRepo: true}
+
+	providers, err := parseProviders(q.Get("provider"))
+	if err != nil {
+		return p, err
+	}
+	if err := validation.ValidateFilterValues("provider", providers); err != nil {
+		return p, err
+	}
+	p.Providers = providers
+
+	p.Repos = parseCommaSeparated(q.Get("repos"))
+	if err := validation.ValidateFilterValues("repo", p.Repos); err != nil {
+		return p, err
+	}
+
+	if s := q.Get("include_no_repo"); s != "" {
+		p.IncludeNoRepo = s == "true" || s == "1"
+	}
+	return p, nil
+}
+
 // HandleGetTrends returns aggregated analytics across sessions visible to the
 // authenticated user. Visibility follows the same model as /api/v1/sessions:
 // owned ∪ private-share ∪ system-share (or all sessions when SHARE_ALL is on).
@@ -107,21 +143,9 @@ func HandleGetTrends(database *db.DB) http.HandlerFunc {
 			return
 		}
 
-		// Parse repos filter (use empty slice, not nil, for correct JSON serialization)
-		repos := parseCommaSeparated(r.URL.Query().Get("repos"))
-		if repos == nil {
-			repos = []string{}
-		}
-
-		// Parse include_no_repo (default: true)
-		includeNoRepo := true
-		if includeStr := r.URL.Query().Get("include_no_repo"); includeStr != "" {
-			includeNoRepo = includeStr == "true" || includeStr == "1"
-		}
-
-		providers, perr := parseProviders(r.URL.Query().Get("provider"))
-		if perr != nil {
-			respondError(w, http.StatusBadRequest, perr.Error())
+		filters, err := parseSessionFilterParams(r)
+		if err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -157,9 +181,9 @@ func HandleGetTrends(database *db.DB) http.HandlerFunc {
 			StartTS:          dr.StartTS,
 			EndTS:            dr.EndTS,
 			TZOffset:         dr.TZOffset,
-			Repos:            repos,
-			IncludeNoRepo:    includeNoRepo,
-			Providers:        providers,
+			Repos:            filters.Repos,
+			IncludeNoRepo:    filters.IncludeNoRepo,
+			Providers:        filters.Providers,
 			Owners:           owners,
 			ShareAllSessions: database.ShareAllSessions,
 			TopSessionsLimit: topN,
