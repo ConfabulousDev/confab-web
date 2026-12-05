@@ -3,18 +3,21 @@ title: Skills
 description: Bundled slash commands installed by confab setup — /retro.
 ---
 
-`confab setup` ships one **bundled skill** — a slash command that gets installed into your provider CLIs (Claude Code, Codex, OpenCode) and that you invoke from inside an active session. It's pre-wired to talk to the backend you authed against during setup, so there's no extra config.
+`confab setup` ships one **bundled skill** — a slash command installed into every detected provider, which you invoke from inside an active session. It's pre-wired to talk to the backend you authed against during setup, so there's no extra config.
 
 ## How skills are installed
 
 When you run `confab setup`, the CLI:
 
-1. Auto-detects which provider CLIs (`claude`, `codex`, `opencode`) are on your `PATH`.
+1. Auto-detects which providers are installed (see [Setup](/cli/overview/#setup)).
 2. For each detected provider, writes the skill's `SKILL.md` into the provider's skills directory:
    - Claude Code: `~/.claude/skills/<skill>/SKILL.md`
    - Codex: `~/.codex/skills/<skill>/SKILL.md`
    - OpenCode: `~/.config/opencode/skills/<skill>/SKILL.md`
-3. If you'd previously customized the skill, the existing file is backed up to `SKILL.md.bak` before being overwritten — so re-running setup never silently drops your edits.
+   - Cursor: `~/.cursor/skills/<skill>/SKILL.md`
+3. If the existing file differs from the bundled one, backs it up to `SKILL.md.bak` (replacing any earlier backup) before overwriting it.
+
+The installed `SKILL.md` is a short stub: it tells the agent to run `confab skills show <skill> --provider <name>` for the full instructions, so they always match your installed confab version. Every session start refreshes the stub.
 
 You can install or remove skills manually with `confab skills add` / `confab skills remove` (see [Commands](/cli/commands/#skills)).
 
@@ -28,11 +31,11 @@ Three things `/retro` is good for:
 
 - **Replay your own work.** Pull a previous session's condensed transcript into a fresh agent so you can pick up where you left off, even days later.
 - **Learn from teammates.** Load a teammate's session — even one run in a different provider — and reference how they solved a tricky problem.
-- **Synthesize a reusable skill.** When a session captures a workflow worth keeping, ask the agent to distill it into a Claude Code, Codex, or OpenCode skill on the spot.
+- **Synthesize a reusable skill.** When a session captures a workflow worth keeping, ask the agent to distill it into a skill for your provider on the spot.
 
 ### Usage
 
-Inside a fresh Claude Code, Codex, or OpenCode session:
+Inside a fresh session of any supported provider:
 
 ```
 /retro <session-id> [optional question or focus]
@@ -42,25 +45,22 @@ Inside a fresh Claude Code, Codex, or OpenCode session:
 
 The agent:
 
-1. Calls `confab retro` to fetch the condensed transcript plus structured metadata.
-2. Writes the JSON and XML output to a timestamped directory under `/tmp/retro-<timestamp>/`.
-3. Searches for the local raw transcript file (richer than the backend's condensed view) and reads relevant sections for deeper analysis.
-4. Summarizes the session conversationally — what happened, key outcomes, cost, duration, model.
-5. If you supplied a question or focus area, answers it; otherwise opens up to general discussion.
+1. Calls `confab retro` to fetch the condensed transcript plus structured metadata into a new temporary directory.
+2. On Claude Code and Codex, looks for the session's local raw transcript, which adds tool inputs and outputs the condensed view leaves out. On Cursor and OpenCode, or when no local copy exists, it downloads the raw files with `confab session download` when it needs them.
+3. Summarizes the session conversationally — what happened, key outcomes, cost, duration, model.
+4. If you supplied a question or focus area, answers it; otherwise opens up to general discussion.
 
 ### Under the hood
 
 ```bash
-RETRO_DIR="/tmp/retro-$(date +%s)"
-confab retro --output-dir "$RETRO_DIR" <session-id>
+confab skills show retro --provider <name>   # the full instructions; the installed stub runs this
+confab retro --provider <name> <session-id>
 ```
 
-This writes two files (`response.json` and `transcript.xml`) into the output directory. The skill's prompt is in `SKILL.md` and is what teaches the agent how to use them.
+`confab retro` writes two files, `response.json` (session metadata) and `transcript.xml` (the condensed transcript), to a new temporary directory, or to `--output-dir <dir>`, and prints their paths on stderr. The instructions from `confab skills show retro` teach the agent how to use them.
 
 ## Customizing or replacing skills
 
-The `SKILL.md` files are plain markdown — you can edit them in place. Your edits are preserved across `confab setup` runs (a `.bak` is written before overwrite).
+Bundled skill files are managed by confab: `confab setup`, `confab skills add`, and every session start rewrite them, so in-place edits don't stick (the previous file is kept as `SKILL.md.bak`). To change how `/retro` behaves, write your own skill under a different name, starting from the output of `confab skills show retro --provider <name>`.
 
-To pin a customized version: edit `SKILL.md`, then run `confab status` to confirm the skill is still recognized as installed. To revert: delete the file and run `confab skills add`.
-
-To author entirely new skills for your team's workflow, drop a `SKILL.md` into the provider's skills directory directly — Confabulous Code doesn't restrict what skills can live there beyond its own bundled set.
+To author entirely new skills for your team's workflow, drop a `SKILL.md` into the provider's skills directory under its own name — Confabulous Code only manages its bundled skills.

@@ -52,6 +52,10 @@ Several pages are derived from canonical docs that live at the repo root or unde
 
 When changing `CONFIGURATION.md` or `SELF-HOSTING.md`, update the corresponding docs site page in the same PR. `backend/API.md` is the canonical reference for HTTP details; the docs site overview only adds structure on top.
 
+## CLI behaviour claims
+
+The confab CLI lives in a separate repo ([ConfabulousDev/confab](https://github.com/ConfabulousDev/confab)), so the docs build cannot check claims about it. Before writing which providers a command, hook, or skill supports, or which providers get commit/PR linking, verify against that repo: `pkg/provider/provider.go` (the provider registry and `All()`), each provider's `SupportsCommitLinking()`, and the `cmd/*` help text. Name only real per-provider differences; for capabilities every provider shares, say "every supported provider" rather than listing them.
+
 ## Shared assets
 
 Screenshots and the architecture diagram live in `docs/public/` so both the repo root `README.md` and the docs site reference one copy. Root README uses `docs/public/<file>.png`; the docs site uses `/<file>.png` (Starlight serves `public/` at root).
