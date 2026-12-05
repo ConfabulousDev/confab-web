@@ -148,6 +148,55 @@ func TestDeleteAccountHelpPage_ProviderNeutral(t *testing.T) {
 	}
 }
 
+// TestDeleteAccountHelpPage_SupportEmail: the operator-configured support
+// email renders as a plain mailto link, and html/template escapes it
+// contextually, so a malformed SUPPORT_EMAIL cannot break out of the href or
+// the link text (p0gh hardening).
+func TestDeleteAccountHelpPage_SupportEmail(t *testing.T) {
+	render := func(t *testing.T, email string) string {
+		t.Helper()
+		server := NewServer(&db.DB{}, &storage.S3Storage{}, Config{OAuth: &auth.OAuthConfig{}, SupportEmail: email}, nil, BuildInfo{})
+		t.Cleanup(server.Close)
+		rr := httptest.NewRecorder()
+		server.handleDeleteAccountHelp(rr, httptest.NewRequest(http.MethodGet, "/help/delete-account", nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", rr.Code)
+		}
+		if ct := rr.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
+			t.Errorf("Content-Type = %q, want text/html; charset=utf-8", ct)
+		}
+		return rr.Body.String()
+	}
+
+	t.Run("plain email renders the mailto link unchanged", func(t *testing.T) {
+		body := render(t, "help@corp.example")
+		want := `<a href="mailto:help@corp.example?subject=Account%20Deletion%20Request" class="email-link">help@corp.example</a>`
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing exact mailto link %s", want)
+		}
+	})
+
+	t.Run("empty config falls back to the default address", func(t *testing.T) {
+		body := render(t, "")
+		if !strings.Contains(body, `href="mailto:support@example.com?subject=Account%20Deletion%20Request"`) {
+			t.Error("page should fall back to support@example.com")
+		}
+	})
+
+	t.Run("hostile email is escaped in the href and the link text", func(t *testing.T) {
+		body := render(t, `x"><script>alert(1)</script>@evil.example`)
+		if strings.Contains(body, "<script>alert(1)") {
+			t.Fatal("support email must not inject markup")
+		}
+		if !strings.Contains(body, `href="mailto:x%22%3e%3cscript%3ealert%281%29%3c/script%3e@evil.example?subject=`) {
+			t.Error("support email must be URL-normalized inside the mailto href")
+		}
+		if !strings.Contains(body, `class="email-link">x&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;@evil.example</a>`) {
+			t.Error("support email must be HTML-escaped in the link text")
+		}
+	})
+}
+
 // TestCORSPreflight_AllowsPATCH: browsers preflight PATCH (e.g. PATCH
 // /api/v1/sessions/{id}/title) in split-origin deployments, so the CORS
 // middleware must list it among the allowed methods (p0gh D1).
