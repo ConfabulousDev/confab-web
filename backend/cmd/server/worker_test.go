@@ -16,10 +16,10 @@ import (
 // ---------- loadWorkerConfig ----------
 
 func TestLoadWorkerConfig_DefaultsWhenOnlyRequiredEnvSet(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "50")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "50")
 
-	cfg := loadWorkerConfig()
+	cfg := loadWorkerConfig(env.lookup)
 
 	if cfg.PollInterval != 30*time.Minute {
 		t.Errorf("PollInterval: want 30m, got %s", cfg.PollInterval)
@@ -36,11 +36,11 @@ func TestLoadWorkerConfig_DefaultsWhenOnlyRequiredEnvSet(t *testing.T) {
 }
 
 func TestLoadWorkerConfig_ParsesCustomPollInterval(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "50")
-	t.Setenv("WORKER_POLL_INTERVAL", "5m")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "50")
+	env.Setenv("WORKER_POLL_INTERVAL", "5m")
 
-	cfg := loadWorkerConfig()
+	cfg := loadWorkerConfig(env.lookup)
 
 	if cfg.PollInterval != 5*time.Minute {
 		t.Errorf("PollInterval: want 5m, got %s", cfg.PollInterval)
@@ -48,11 +48,11 @@ func TestLoadWorkerConfig_ParsesCustomPollInterval(t *testing.T) {
 }
 
 func TestLoadWorkerConfig_KeepsDefaultPollIntervalWhenGarbage(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "50")
-	t.Setenv("WORKER_POLL_INTERVAL", "not-a-duration")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "50")
+	env.Setenv("WORKER_POLL_INTERVAL", "not-a-duration")
 
-	cfg := loadWorkerConfig()
+	cfg := loadWorkerConfig(env.lookup)
 
 	if cfg.PollInterval != 30*time.Minute {
 		t.Errorf("PollInterval: want 30m default, got %s", cfg.PollInterval)
@@ -63,10 +63,10 @@ func TestLoadWorkerConfig_KeepsDefaultPollIntervalWhenZeroOrNegative(t *testing.
 	cases := []string{"0s", "-1m"}
 	for _, v := range cases {
 		t.Run(v, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv("WORKER_MAX_SESSIONS", "50")
-			t.Setenv("WORKER_POLL_INTERVAL", v)
-			cfg := loadWorkerConfig()
+			env := testEnv{}
+			env.Setenv("WORKER_MAX_SESSIONS", "50")
+			env.Setenv("WORKER_POLL_INTERVAL", v)
+			cfg := loadWorkerConfig(env.lookup)
 			if cfg.PollInterval != 30*time.Minute {
 				t.Errorf("PollInterval for %q: want 30m default, got %s", v, cfg.PollInterval)
 			}
@@ -75,11 +75,11 @@ func TestLoadWorkerConfig_KeepsDefaultPollIntervalWhenZeroOrNegative(t *testing.
 }
 
 func TestLoadWorkerConfig_ParsesCustomMaxSearchIndexSessions(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "50")
-	t.Setenv("WORKER_MAX_SEARCH_INDEX_SESSIONS", "777")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "50")
+	env.Setenv("WORKER_MAX_SEARCH_INDEX_SESSIONS", "777")
 
-	cfg := loadWorkerConfig()
+	cfg := loadWorkerConfig(env.lookup)
 
 	if cfg.MaxSearchIndexSessions != 777 {
 		t.Errorf("MaxSearchIndexSessions: want 777, got %d", cfg.MaxSearchIndexSessions)
@@ -90,10 +90,10 @@ func TestLoadWorkerConfig_KeepsDefaultMaxSearchIndexSessionsWhenGarbageOrNonposi
 	cases := []string{"abc", "0", "-3"}
 	for _, v := range cases {
 		t.Run(v, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv("WORKER_MAX_SESSIONS", "50")
-			t.Setenv("WORKER_MAX_SEARCH_INDEX_SESSIONS", v)
-			cfg := loadWorkerConfig()
+			env := testEnv{}
+			env.Setenv("WORKER_MAX_SESSIONS", "50")
+			env.Setenv("WORKER_MAX_SEARCH_INDEX_SESSIONS", v)
+			cfg := loadWorkerConfig(env.lookup)
 			if cfg.MaxSearchIndexSessions != 200 {
 				t.Errorf("MaxSearchIndexSessions for %q: want 200 default, got %d", v, cfg.MaxSearchIndexSessions)
 			}
@@ -114,12 +114,12 @@ func TestLoadWorkerConfig_EnablesDryRunForTrueAnd1(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run("val="+c.val, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv("WORKER_MAX_SESSIONS", "50")
+			env := testEnv{}
+			env.Setenv("WORKER_MAX_SESSIONS", "50")
 			if c.val != "" {
-				t.Setenv("WORKER_DRY_RUN", c.val)
+				env.Setenv("WORKER_DRY_RUN", c.val)
 			}
-			cfg := loadWorkerConfig()
+			cfg := loadWorkerConfig(env.lookup)
 			if cfg.DryRun != c.wantTrue {
 				t.Errorf("DryRun for %q: want %v, got %v", c.val, c.wantTrue, cfg.DryRun)
 			}
@@ -128,10 +128,10 @@ func TestLoadWorkerConfig_EnablesDryRunForTrueAnd1(t *testing.T) {
 }
 
 func TestLoadWorkerConfig_DefaultsShareRetentionTo30Days(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "50")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "50")
 
-	cfg := loadWorkerConfig()
+	cfg := loadWorkerConfig(env.lookup)
 
 	if cfg.ShareRetention != 30*24*time.Hour {
 		t.Errorf("ShareRetention: want 720h (30d), got %s", cfg.ShareRetention)
@@ -139,11 +139,11 @@ func TestLoadWorkerConfig_DefaultsShareRetentionTo30Days(t *testing.T) {
 }
 
 func TestLoadWorkerConfig_ParsesCustomShareRetention(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "50")
-	t.Setenv("WORKER_SHARE_RETENTION", "1h")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "50")
+	env.Setenv("WORKER_SHARE_RETENTION", "1h")
 
-	cfg := loadWorkerConfig()
+	cfg := loadWorkerConfig(env.lookup)
 
 	if cfg.ShareRetention != time.Hour {
 		t.Errorf("ShareRetention: want 1h, got %s", cfg.ShareRetention)
@@ -155,10 +155,10 @@ func TestLoadWorkerConfig_KeepsDefaultShareRetentionWhenGarbageOrNonpositive(t *
 	cases := []string{"not-a-duration", "30d", "0s", "-1h"}
 	for _, v := range cases {
 		t.Run(v, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv("WORKER_MAX_SESSIONS", "50")
-			t.Setenv("WORKER_SHARE_RETENTION", v)
-			cfg := loadWorkerConfig()
+			env := testEnv{}
+			env.Setenv("WORKER_MAX_SESSIONS", "50")
+			env.Setenv("WORKER_SHARE_RETENTION", v)
+			cfg := loadWorkerConfig(env.lookup)
 			if cfg.ShareRetention != 30*24*time.Hour {
 				t.Errorf("ShareRetention for %q: want 720h default, got %s", v, cfg.ShareRetention)
 			}
@@ -167,9 +167,9 @@ func TestLoadWorkerConfig_KeepsDefaultShareRetentionWhenGarbageOrNonpositive(t *
 }
 
 func TestLoadWorkerConfig_FatalsWhenMaxSessionsMissing(t *testing.T) {
-	clearServerEnv(t)
+	env := testEnv{}
 
-	got := withFatalRecover(t, func() { loadWorkerConfig() })
+	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
 	requireFatalVar(t, got, "WORKER_MAX_SESSIONS")
 	if !strings.Contains(got.msg, "missing required env var") {
 		t.Errorf("fatal msg: %q", got.msg)
@@ -177,10 +177,10 @@ func TestLoadWorkerConfig_FatalsWhenMaxSessionsMissing(t *testing.T) {
 }
 
 func TestLoadWorkerConfig_FatalsWhenMaxSessionsZero(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "0")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "0")
 
-	got := withFatalRecover(t, func() { loadWorkerConfig() })
+	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
 	if got == nil {
 		t.Fatal("expected logFatal")
 	}
@@ -190,20 +190,20 @@ func TestLoadWorkerConfig_FatalsWhenMaxSessionsZero(t *testing.T) {
 }
 
 func TestLoadWorkerConfig_FatalsWhenMaxSessionsNegative(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "-5")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "-5")
 
-	got := withFatalRecover(t, func() { loadWorkerConfig() })
+	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
 	if got == nil {
 		t.Fatal("expected logFatal")
 	}
 }
 
 func TestLoadWorkerConfig_FatalsWhenMaxSessionsNotInteger(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_MAX_SESSIONS", "abc")
+	env := testEnv{}
+	env.Setenv("WORKER_MAX_SESSIONS", "abc")
 
-	got := withFatalRecover(t, func() { loadWorkerConfig() })
+	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
 	if got == nil {
 		t.Fatal("expected logFatal")
 	}
@@ -212,13 +212,13 @@ func TestLoadWorkerConfig_FatalsWhenMaxSessionsNotInteger(t *testing.T) {
 // ---------- loadS3Config ----------
 
 func TestLoadS3Config_LoadsAllFieldsWithSSLDefaultTrue(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("S3_ENDPOINT", "s3.example.com")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("BUCKET_NAME", "bucket")
+	env := testEnv{}
+	env.Setenv("S3_ENDPOINT", "s3.example.com")
+	env.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+	env.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	env.Setenv("BUCKET_NAME", "bucket")
 
-	cfg := loadS3Config()
+	cfg := loadS3Config(env.lookup)
 
 	if cfg.Endpoint != "s3.example.com" {
 		t.Errorf("Endpoint: %q", cfg.Endpoint)
@@ -238,14 +238,14 @@ func TestLoadS3Config_LoadsAllFieldsWithSSLDefaultTrue(t *testing.T) {
 }
 
 func TestLoadS3Config_DisablesSSLWhenEnvIsFalse(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("S3_ENDPOINT", "s3.example.com")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("BUCKET_NAME", "bucket")
-	t.Setenv("S3_USE_SSL", "false")
+	env := testEnv{}
+	env.Setenv("S3_ENDPOINT", "s3.example.com")
+	env.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+	env.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	env.Setenv("BUCKET_NAME", "bucket")
+	env.Setenv("S3_USE_SSL", "false")
 
-	cfg := loadS3Config()
+	cfg := loadS3Config(env.lookup)
 
 	if cfg.UseSSL {
 		t.Error("UseSSL: want false when S3_USE_SSL=false")
@@ -256,13 +256,13 @@ func TestLoadS3Config_KeepsSSLEnabledForAnyOtherString(t *testing.T) {
 	cases := []string{"no", "0", "False"} // case-sensitive: "False" != "false"
 	for _, v := range cases {
 		t.Run(v, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv("S3_ENDPOINT", "s3.example.com")
-			t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-			t.Setenv("BUCKET_NAME", "bucket")
-			t.Setenv("S3_USE_SSL", v)
-			cfg := loadS3Config()
+			env := testEnv{}
+			env.Setenv("S3_ENDPOINT", "s3.example.com")
+			env.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+			env.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+			env.Setenv("BUCKET_NAME", "bucket")
+			env.Setenv("S3_USE_SSL", v)
+			cfg := loadS3Config(env.lookup)
 			if !cfg.UseSSL {
 				t.Errorf("UseSSL for %q: want true (only literal 'false' disables)", v)
 			}
@@ -271,39 +271,39 @@ func TestLoadS3Config_KeepsSSLEnabledForAnyOtherString(t *testing.T) {
 }
 
 func TestLoadS3Config_FatalsWhenS3EndpointMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("BUCKET_NAME", "bucket")
+	env := testEnv{}
+	env.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+	env.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	env.Setenv("BUCKET_NAME", "bucket")
 
-	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "S3_ENDPOINT")
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config(env.lookup) }), "S3_ENDPOINT")
 }
 
 func TestLoadS3Config_FatalsWhenAWSAccessKeyIDMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("S3_ENDPOINT", "s3.example.com")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("BUCKET_NAME", "bucket")
+	env := testEnv{}
+	env.Setenv("S3_ENDPOINT", "s3.example.com")
+	env.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	env.Setenv("BUCKET_NAME", "bucket")
 
-	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "AWS_ACCESS_KEY_ID")
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config(env.lookup) }), "AWS_ACCESS_KEY_ID")
 }
 
 func TestLoadS3Config_FatalsWhenAWSSecretAccessKeyMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("S3_ENDPOINT", "s3.example.com")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
-	t.Setenv("BUCKET_NAME", "bucket")
+	env := testEnv{}
+	env.Setenv("S3_ENDPOINT", "s3.example.com")
+	env.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+	env.Setenv("BUCKET_NAME", "bucket")
 
-	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "AWS_SECRET_ACCESS_KEY")
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config(env.lookup) }), "AWS_SECRET_ACCESS_KEY")
 }
 
 func TestLoadS3Config_FatalsWhenBucketNameMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("S3_ENDPOINT", "s3.example.com")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	env := testEnv{}
+	env.Setenv("S3_ENDPOINT", "s3.example.com")
+	env.Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+	env.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
 
-	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config() }), "BUCKET_NAME")
+	requireFatalVar(t, withFatalRecover(t, func() { loadS3Config(env.lookup) }), "BUCKET_NAME")
 }
 
 // ---------- loadPrecomputeConfig ----------
@@ -312,9 +312,9 @@ func TestLoadS3Config_FatalsWhenBucketNameMissing(t *testing.T) {
 // the worker-only staleness thresholds.
 
 func TestLoadPrecomputeConfig_DefaultsWhenSmartRecapDisabled(t *testing.T) {
-	clearServerEnv(t)
+	env := testEnv{}
 
-	cfg := loadPrecomputeConfig()
+	cfg := loadPrecomputeConfig(env.lookup)
 
 	if cfg.SmartRecapEnabled {
 		t.Error("SmartRecapEnabled: want false by default")
@@ -331,17 +331,17 @@ func TestLoadPrecomputeConfig_DefaultsWhenSmartRecapDisabled(t *testing.T) {
 }
 
 func TestLoadPrecomputeConfig_MapsSharedSmartRecapConfig(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_ENABLED", "true")
-	t.Setenv("SMART_RECAP_LLM_PROVIDER", "openai")
-	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key")
-	t.Setenv("OPENAI_API_KEY", "openai-key")
-	t.Setenv("SMART_RECAP_MODEL", "gpt-6-luna")
-	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "500")
-	t.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", "8192")
-	t.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", "120000")
+	env := testEnv{}
+	env.Setenv("SMART_RECAP_ENABLED", "true")
+	env.Setenv("SMART_RECAP_LLM_PROVIDER", "openai")
+	env.Setenv("ANTHROPIC_API_KEY", "anthropic-key")
+	env.Setenv("OPENAI_API_KEY", "openai-key")
+	env.Setenv("SMART_RECAP_MODEL", "gpt-6-luna")
+	env.Setenv("SMART_RECAP_QUOTA_LIMIT", "500")
+	env.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", "8192")
+	env.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", "120000")
 
-	cfg := loadPrecomputeConfig()
+	cfg := loadPrecomputeConfig(env.lookup)
 
 	if !cfg.SmartRecapEnabled {
 		t.Error("SmartRecapEnabled: want true")
@@ -367,12 +367,12 @@ func TestLoadPrecomputeConfig_MapsSharedSmartRecapConfig(t *testing.T) {
 }
 
 func TestLoadPrecomputeConfig_DisablesWhenAPIKeyMissing(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("SMART_RECAP_ENABLED", "true")
-	t.Setenv("SMART_RECAP_MODEL", "claude-sonnet-4-6")
+	env := testEnv{}
+	env.Setenv("SMART_RECAP_ENABLED", "true")
+	env.Setenv("SMART_RECAP_MODEL", "claude-sonnet-4-6")
 	// ANTHROPIC_API_KEY missing
 
-	cfg := loadPrecomputeConfig()
+	cfg := loadPrecomputeConfig(env.lookup)
 
 	if cfg.SmartRecapEnabled {
 		t.Error("SmartRecapEnabled: want false when ANTHROPIC_API_KEY missing")
@@ -390,10 +390,10 @@ func TestLoadPrecomputeConfig_FatalsOnInvalidSmartRecapConfig(t *testing.T) {
 		{"non-integer quota", "SMART_RECAP_QUOTA_LIMIT", "abc"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv(tt.key, tt.val)
+			env := testEnv{}
+			env.Setenv(tt.key, tt.val)
 
-			got := withFatalRecover(t, func() { loadPrecomputeConfig() })
+			got := withFatalRecover(t, func() { loadPrecomputeConfig(env.lookup) })
 			if got == nil {
 				t.Fatalf("expected logFatal for %s=%q", tt.key, tt.val)
 			}
@@ -408,11 +408,11 @@ func TestLoadPrecomputeConfig_FatalsOnInvalidSmartRecapConfig(t *testing.T) {
 }
 
 func TestLoadPrecomputeConfig_LoadsRegularAndSmartRecapThresholdsWithCorrectPrefixes(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "42")
-	t.Setenv("WORKER_RECAP_BASE_MIN_LINES", "999")
+	env := testEnv{}
+	env.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "42")
+	env.Setenv("WORKER_RECAP_BASE_MIN_LINES", "999")
 
-	cfg := loadPrecomputeConfig()
+	cfg := loadPrecomputeConfig(env.lookup)
 
 	if cfg.RegularCardsThresholds.BaseMinLines != 42 {
 		t.Errorf("RegularCardsThresholds.BaseMinLines: want 42, got %d", cfg.RegularCardsThresholds.BaseMinLines)
@@ -425,10 +425,10 @@ func TestLoadPrecomputeConfig_LoadsRegularAndSmartRecapThresholdsWithCorrectPref
 // ---------- loadStalenessThresholds ----------
 
 func TestLoadStalenessThresholds_KeepsDefaultsWhenEnvUnset(t *testing.T) {
-	clearServerEnv(t)
+	env := testEnv{}
 	defaults := analytics.DefaultRegularCardsThresholds()
 
-	got := loadStalenessThresholds("WORKER_REGULAR", defaults)
+	got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
 
 	if got != defaults {
 		t.Errorf("want defaults %+v, got %+v", defaults, got)
@@ -436,14 +436,14 @@ func TestLoadStalenessThresholds_KeepsDefaultsWhenEnvUnset(t *testing.T) {
 }
 
 func TestLoadStalenessThresholds_ParsesAllFiveFields(t *testing.T) {
-	clearServerEnv(t)
-	t.Setenv("WORKER_REGULAR_THRESHOLD_PCT", "0.35")
-	t.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "7")
-	t.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "5m")
-	t.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "12")
-	t.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "15m")
+	env := testEnv{}
+	env.Setenv("WORKER_REGULAR_THRESHOLD_PCT", "0.35")
+	env.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "7")
+	env.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "5m")
+	env.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "12")
+	env.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "15m")
 
-	got := loadStalenessThresholds("WORKER_REGULAR", analytics.DefaultRegularCardsThresholds())
+	got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", analytics.DefaultRegularCardsThresholds())
 
 	if got.ThresholdPct != 0.35 {
 		t.Errorf("ThresholdPct: want 0.35, got %f", got.ThresholdPct)
@@ -466,9 +466,9 @@ func TestLoadStalenessThresholds_SilentlyKeepsDefaultForOutOfRangePct(t *testing
 	defaults := analytics.DefaultRegularCardsThresholds()
 	for _, v := range []string{"1.5", "-0.2"} {
 		t.Run("pct="+v, func(t *testing.T) {
-			clearServerEnv(t)
-			t.Setenv("WORKER_REGULAR_THRESHOLD_PCT", v)
-			got := loadStalenessThresholds("WORKER_REGULAR", defaults)
+			env := testEnv{}
+			env.Setenv("WORKER_REGULAR_THRESHOLD_PCT", v)
+			got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
 			if got.ThresholdPct != defaults.ThresholdPct {
 				t.Errorf("ThresholdPct for %q: want default %f, got %f", v, defaults.ThresholdPct, got.ThresholdPct)
 			}
@@ -478,13 +478,13 @@ func TestLoadStalenessThresholds_SilentlyKeepsDefaultForOutOfRangePct(t *testing
 
 func TestLoadStalenessThresholds_SilentlyKeepsDefaultForNegativeIntOrDuration(t *testing.T) {
 	defaults := analytics.DefaultRegularCardsThresholds()
-	clearServerEnv(t)
-	t.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "-3")
-	t.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "-5m")
-	t.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "-1")
-	t.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "-2m")
+	env := testEnv{}
+	env.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "-3")
+	env.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "-5m")
+	env.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "-1")
+	env.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "-2m")
 
-	got := loadStalenessThresholds("WORKER_REGULAR", defaults)
+	got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
 
 	if got.BaseMinLines != defaults.BaseMinLines {
 		t.Errorf("BaseMinLines: want default %d, got %d", defaults.BaseMinLines, got.BaseMinLines)
@@ -502,14 +502,14 @@ func TestLoadStalenessThresholds_SilentlyKeepsDefaultForNegativeIntOrDuration(t 
 
 func TestLoadStalenessThresholds_SilentlyKeepsDefaultForGarbageString(t *testing.T) {
 	defaults := analytics.DefaultRegularCardsThresholds()
-	clearServerEnv(t)
-	t.Setenv("WORKER_REGULAR_THRESHOLD_PCT", "abc")
-	t.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "xyz")
-	t.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "not-a-duration")
-	t.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "qqq")
-	t.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "garbage")
+	env := testEnv{}
+	env.Setenv("WORKER_REGULAR_THRESHOLD_PCT", "abc")
+	env.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "xyz")
+	env.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "not-a-duration")
+	env.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "qqq")
+	env.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "garbage")
 
-	got := loadStalenessThresholds("WORKER_REGULAR", defaults)
+	got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
 
 	if got != defaults {
 		t.Errorf("want defaults preserved, got %+v", got)

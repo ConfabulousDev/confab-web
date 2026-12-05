@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -168,9 +167,10 @@ func redirectWithError(w http.ResponseWriter, r *http.Request, message string) {
 	http.Redirect(w, r, loginURL, http.StatusSeeOther)
 }
 
-// BootstrapAdmin creates the initial admin user from environment variables
+// BootstrapAdmin creates the initial admin user from email and password
+// (ADMIN_BOOTSTRAP_EMAIL / ADMIN_BOOTSTRAP_PASSWORD, resolved at startup).
 // Only runs if no users exist in the database
-func BootstrapAdmin(ctx context.Context, database *db.DB, allowedDomains []string) error {
+func BootstrapAdmin(ctx context.Context, database *db.DB, allowedDomains []string, email, password string) error {
 	log := logger.Ctx(ctx)
 	userStore := &dbuser.Store{DB: database}
 	authStore := &dbauth.Store{DB: database}
@@ -185,10 +185,6 @@ func BootstrapAdmin(ctx context.Context, database *db.DB, allowedDomains []strin
 		log.Info("Users exist, skipping admin bootstrap", "user_count", count)
 		return nil
 	}
-
-	// Get bootstrap credentials from environment
-	email := os.Getenv("ADMIN_BOOTSTRAP_EMAIL")
-	password := os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")
 
 	if email == "" || password == "" {
 		return fmt.Errorf("ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD are required when no users exist")

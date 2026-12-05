@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,6 +49,15 @@ func (c *OAuthConfig) idleTimeout() time.Duration {
 		return DefaultSessionIdleTimeout
 	}
 	return c.SessionIdleTimeout
+}
+
+// userCap returns the user cap for new logins: MaxUsers when set, else
+// DefaultMaxUsers. A nil config uses the default.
+func (c *OAuthConfig) userCap() int {
+	if c == nil || c.MaxUsers == nil {
+		return DefaultMaxUsers
+	}
+	return *c.MaxUsers
 }
 
 // cookieSecure reports whether cookies get the Secure flag: always, unless the
@@ -234,13 +242,14 @@ var (
 //     fails (caller maps this to a server_error redirect),
 //   - nil if the user may proceed.
 //
-// The domain check runs first and short-circuits before any DB access.
-func checkUserEligibility(ctx context.Context, database *db.DB, email string, allowedDomains []string) error {
-	if !validation.IsAllowedEmailDomain(email, allowedDomains) {
+// The domain check (c.AllowedEmailDomains) runs first and short-circuits
+// before any DB access; the cap is c.userCap().
+func (c *OAuthConfig) checkUserEligibility(ctx context.Context, database *db.DB, email string) error {
+	if !validation.IsAllowedEmailDomain(email, c.AllowedEmailDomains) {
 		return errEmailDomainNotPermitted
 	}
 
-	allowed, err := CanUserLogin(ctx, database, email)
+	allowed, err := CanUserLogin(ctx, database, email, c.userCap())
 	if err != nil {
 		return err
 	}
@@ -454,6 +463,11 @@ type OAuthConfig struct {
 	// InsecureDevMode (INSECURE_DEV_MODE=true) drops the Secure flag from every
 	// cookie for plain-http local development. The zero value is secure.
 	InsecureDevMode bool
+
+	// MaxUsers (MAX_USERS) caps how many users may exist before new logins are
+	// refused. nil means DefaultMaxUsers; an explicit 0 (or negative) blocks
+	// new registrations. Read it through userCap().
+	MaxUsers *int
 
 	// AutoLinkEmail (OAUTH_AUTO_LINK_EMAIL, default false) controls whether a
 	// first-time OAuth login whose email matches an existing account is
@@ -986,11 +1000,13 @@ func isLocalhostURL(urlStr string) bool {
 // DefaultMaxUsers is the default maximum number of users allowed in the system
 const DefaultMaxUsers = 50
 
-// CanUserLogin checks if a user can log in based on the user cap
+// CanUserLogin checks if a user can log in based on the user cap maxUsers
+// (MAX_USERS, resolved at startup; see OAuthConfig.MaxUsers).
 // Returns true if:
 // 1. User already exists (returning users always allowed), OR
-// 2. User count is below MAX_USERS cap (new users allowed if under cap)
-func CanUserLogin(ctx context.Context, database *db.DB, email string) (bool, error) {
+// 2. User count is below maxUsers (new users allowed if under cap; a cap of
+// 0 or less blocks every new user)
+func CanUserLogin(ctx context.Context, database *db.DB, email string, maxUsers int) (bool, error) {
 	log := logger.Ctx(ctx)
 
 	if database == nil {
@@ -1015,16 +1031,6 @@ func CanUserLogin(ctx context.Context, database *db.DB, email string) (bool, err
 	}
 
 	// New user - check the user cap
-	maxUsers := DefaultMaxUsers
-	if maxUsersEnv := os.Getenv("MAX_USERS"); maxUsersEnv != "" {
-		parsed, err := strconv.Atoi(maxUsersEnv)
-		if err != nil {
-			log.Warn("Invalid MAX_USERS value, using default", "value", maxUsersEnv, "default", DefaultMaxUsers, "error", err)
-		} else {
-			maxUsers = parsed
-		}
-	}
-
 	currentUsers, err := userStore.CountUsers(ctx)
 	if err != nil {
 		log.Warn("Failed to count users", "error", err)

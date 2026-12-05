@@ -7,16 +7,19 @@ import (
 	"net/http/pprof"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/admin"
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/email"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
+	"github.com/ConfabulousDev/confab-web/internal/pricingsource"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
 	"github.com/ConfabulousDev/confab-web/internal/validation"
 )
@@ -47,7 +50,7 @@ func main() {
 	}
 
 	// Load configuration from environment
-	config := loadConfig()
+	config := loadConfig(os.LookupEnv)
 
 	if config.OAuthConfig.InsecureDevMode {
 		logger.Warn("INSECURE_DEV_MODE=true: session/CSRF cookies will not require HTTPS and HSTS is disabled — do NOT use in production")
@@ -56,7 +59,7 @@ func main() {
 	// Validate SUPER_ADMIN_EMAILS once at startup and cache the normalized set so
 	// a typo is surfaced loudly (a malformed entry silently fails to match
 	// otherwise) and the admin check avoids re-parsing on every request (g0bq).
-	superAdmins, superAdminWarnings := admin.ParseSuperAdminEmails(os.Getenv("SUPER_ADMIN_EMAILS"))
+	superAdmins, superAdminWarnings := admin.ParseSuperAdminEmails(config.SuperAdminEmails)
 	for _, w := range superAdminWarnings {
 		logger.Warn(w)
 	}
@@ -67,7 +70,7 @@ func main() {
 	// Note: Migrations are run separately via CLI before starting the server
 	// See: migrate -database "$DATABASE_URL" -path internal/db/migrations up
 	dbCtx, dbCancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	database, err := db.ConnectWithRetry(dbCtx, config.DatabaseURL)
+	database, err := db.ConnectWithRetry(dbCtx, config.DatabaseURL, config.DB)
 	dbCancel()
 	if err != nil {
 		logFatal("failed to connect to database after retries", "error", err)
@@ -75,22 +78,23 @@ func main() {
 	defer database.Close()
 
 	// Enable share-all-sessions mode for on-prem deployments
-	if os.Getenv("SHARE_ALL_SESSIONS_TO_AUTHENTICATED") == "true" {
+	if config.ShareAllSessions {
 		database.ShareAllSessions = true
 		logger.Info("share-all-sessions mode enabled: all sessions visible to authenticated users")
 	}
 
-	if os.Getenv("ENABLE_SHARE_CREATION") == "true" {
+	if config.API.SharesEnabled {
 		logger.Info("share creation enabled: ENABLE_SHARE_CREATION=true")
 	}
-	if os.Getenv("ENABLE_SAAS_FOOTER") == "true" {
+	if config.API.SaaSFooter {
 		logger.Info("SaaS footer enabled: ENABLE_SAAS_FOOTER=true")
 	}
 
 	// Bootstrap admin user if password auth is enabled and no users exist
 	if config.OAuthConfig.PasswordEnabled {
 		ctx := context.Background()
-		if err := auth.BootstrapAdmin(ctx, database, config.OAuthConfig.AllowedEmailDomains); err != nil {
+		if err := auth.BootstrapAdmin(ctx, database, config.OAuthConfig.AllowedEmailDomains,
+			config.AdminBootstrapEmail, config.AdminBootstrapPassword); err != nil {
 			logFatal("failed to bootstrap admin user", "error", err)
 		}
 	}
@@ -127,7 +131,7 @@ func main() {
 	}
 
 	// Create API server
-	server := api.NewServer(database, store, config.OAuthConfig, emailService, api.BuildInfo{
+	server := api.NewServer(database, store, config.API, emailService, api.BuildInfo{
 		Version:   version,
 		Commit:    commit,
 		BuildTime: buildTime,
@@ -168,14 +172,29 @@ func main() {
 	logger.Info("server stopped")
 }
 
+// Config is the server configuration, read once from the environment by
+// loadConfig and handed to every package as typed values.
 type Config struct {
 	Port         int
 	DatabaseURL  string
+	DB           db.Options
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 	S3Config     storage.S3Config
 	OAuthConfig  *auth.OAuthConfig
 	EmailConfig  EmailConfig
+	// API is api.NewServer's config; API.OAuth is OAuthConfig.
+	API api.Config
+	// SuperAdminEmails is the raw SUPER_ADMIN_EMAILS list; main validates and
+	// caches it via admin.SetSuperAdmins.
+	SuperAdminEmails string
+	// ShareAllSessions (SHARE_ALL_SESSIONS_TO_AUTHENTICATED) makes every session
+	// visible to every authenticated user (on-prem).
+	ShareAllSessions bool
+	// AdminBootstrapEmail/Password seed the first user when password auth is
+	// on and no users exist (auth.BootstrapAdmin).
+	AdminBootstrapEmail    string
+	AdminBootstrapPassword string
 }
 
 type EmailConfig struct {
@@ -186,22 +205,47 @@ type EmailConfig struct {
 	RateLimitPerHour int
 }
 
-func loadConfig() Config {
+// lookupFunc reads one env var: os.LookupEnv in production, a map in tests.
+// cmd/server is the only place that reads the environment; packages under
+// internal/ take typed config (caxj, enforced by internal/envguard_test.go).
+type lookupFunc func(string) (string, bool)
+
+// get returns key's value, or "" when unset.
+func (l lookupFunc) get(key string) string {
+	v, _ := l(key)
+	return v
+}
+
+// loadDBOptions resolves the connection-pool options shared by the server and
+// the worker. An unset or unparseable DB_CONN_MAX_IDLE_TIME leaves the pool
+// default (idle connections are never closed).
+func loadDBOptions(lookup lookupFunc) db.Options {
+	var opts db.Options
+	if v := lookup.get("DB_CONN_MAX_IDLE_TIME"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			opts.ConnMaxIdleTime = d
+		}
+	}
+	return opts
+}
+
+// loadConfig reads the server configuration through lookup.
+func loadConfig(lookup lookupFunc) Config {
 	port := 8080
-	if p := os.Getenv("PORT"); p != "" {
+	if p := lookup.get("PORT"); p != "" {
 		fmt.Sscanf(p, "%d", &port)
 	}
 
 	// HTTP timeout configuration (defaults to 30s)
 	readTimeout := 30 * time.Second
-	if rt := os.Getenv("HTTP_READ_TIMEOUT"); rt != "" {
+	if rt := lookup.get("HTTP_READ_TIMEOUT"); rt != "" {
 		if parsed, err := time.ParseDuration(rt); err == nil {
 			readTimeout = parsed
 		}
 	}
 
 	writeTimeout := 30 * time.Second
-	if wt := os.Getenv("HTTP_WRITE_TIMEOUT"); wt != "" {
+	if wt := lookup.get("HTTP_WRITE_TIMEOUT"); wt != "" {
 		if parsed, err := time.ParseDuration(wt); err == nil {
 			writeTimeout = parsed
 		}
@@ -213,9 +257,9 @@ func loadConfig() Config {
 
 	// Resolved once here and carried on the auth config: nothing downstream
 	// reads these env vars per request.
-	oauthConfig.InsecureDevMode = os.Getenv("INSECURE_DEV_MODE") == "true"
+	oauthConfig.InsecureDevMode = lookup.get("INSECURE_DEV_MODE") == "true"
 	oauthConfig.SessionIdleTimeout = auth.DefaultSessionIdleTimeout
-	if raw := os.Getenv("SESSION_IDLE_TIMEOUT"); raw != "" {
+	if raw := lookup.get("SESSION_IDLE_TIMEOUT"); raw != "" {
 		if parsed, err := time.ParseDuration(raw); err != nil || parsed <= 0 {
 			logger.Warn("invalid env var, using default",
 				"var", "SESSION_IDLE_TIMEOUT", "value", raw, "default", auth.DefaultSessionIdleTimeout, "error", err)
@@ -226,11 +270,11 @@ func loadConfig() Config {
 	// Normalize FRONTEND_URL once so every "<FRONTEND_URL>/path" join (email
 	// links, share URLs, login redirects) avoids a "//path". Required; checked
 	// below with the other required vars.
-	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_URL"), "/")
+	frontendURL := strings.TrimRight(lookup.get("FRONTEND_URL"), "/")
 	oauthConfig.FrontendURL = frontendURL
 
 	// Password authentication (optional)
-	oauthConfig.PasswordEnabled = os.Getenv("AUTH_PASSWORD_ENABLED") == "true"
+	oauthConfig.PasswordEnabled = lookup.get("AUTH_PASSWORD_ENABLED") == "true"
 	if oauthConfig.PasswordEnabled {
 		logger.Info("password authentication enabled")
 	}
@@ -239,15 +283,15 @@ func loadConfig() Config {
 	// first-time OAuth login whose email matches an existing account is NOT
 	// auto-linked unless explicitly enabled, preventing account takeover when an
 	// attacker controls a matching IdP email.
-	oauthConfig.AutoLinkEmail = os.Getenv("OAUTH_AUTO_LINK_EMAIL") == "true"
+	oauthConfig.AutoLinkEmail = lookup.get("OAUTH_AUTO_LINK_EMAIL") == "true"
 	if oauthConfig.AutoLinkEmail {
 		logger.Info("OAuth email auto-linking enabled (OAUTH_AUTO_LINK_EMAIL=true)")
 	}
 
 	// GitHub OAuth (optional)
-	githubClientID := os.Getenv("GITHUB_CLIENT_ID")
-	githubClientSecret := os.Getenv("GITHUB_CLIENT_SECRET")
-	githubRedirectURL := os.Getenv("GITHUB_REDIRECT_URL")
+	githubClientID := lookup.get("GITHUB_CLIENT_ID")
+	githubClientSecret := lookup.get("GITHUB_CLIENT_SECRET")
+	githubRedirectURL := lookup.get("GITHUB_REDIRECT_URL")
 	if githubClientID != "" && githubClientSecret != "" && githubRedirectURL != "" {
 		oauthConfig.GitHubEnabled = true
 		oauthConfig.GitHubClientID = githubClientID
@@ -257,9 +301,9 @@ func loadConfig() Config {
 	}
 
 	// Google OAuth (optional)
-	googleClientID := os.Getenv("GOOGLE_CLIENT_ID")
-	googleClientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
-	googleRedirectURL := os.Getenv("GOOGLE_REDIRECT_URL")
+	googleClientID := lookup.get("GOOGLE_CLIENT_ID")
+	googleClientSecret := lookup.get("GOOGLE_CLIENT_SECRET")
+	googleRedirectURL := lookup.get("GOOGLE_REDIRECT_URL")
 	if googleClientID != "" && googleClientSecret != "" && googleRedirectURL != "" {
 		oauthConfig.GoogleEnabled = true
 		oauthConfig.GoogleClientID = googleClientID
@@ -269,17 +313,17 @@ func loadConfig() Config {
 	}
 
 	// Generic OIDC (optional) — works with Okta, Auth0, Azure AD, Keycloak, etc.
-	oidcIssuerURL := os.Getenv("OIDC_ISSUER_URL")
-	oidcClientID := os.Getenv("OIDC_CLIENT_ID")
-	oidcClientSecret := os.Getenv("OIDC_CLIENT_SECRET")
-	oidcRedirectURL := os.Getenv("OIDC_REDIRECT_URL")
+	oidcIssuerURL := lookup.get("OIDC_ISSUER_URL")
+	oidcClientID := lookup.get("OIDC_CLIENT_ID")
+	oidcClientSecret := lookup.get("OIDC_CLIENT_SECRET")
+	oidcRedirectURL := lookup.get("OIDC_REDIRECT_URL")
 	if oidcIssuerURL != "" && oidcClientID != "" && oidcClientSecret != "" && oidcRedirectURL != "" {
 		oauthConfig.OIDCEnabled = true
 		oauthConfig.OIDCIssuerURL = oidcIssuerURL
 		oauthConfig.OIDCClientID = oidcClientID
 		oauthConfig.OIDCClientSecret = oidcClientSecret
 		oauthConfig.OIDCRedirectURL = oidcRedirectURL
-		oauthConfig.OIDCDisplayName = os.Getenv("OIDC_DISPLAY_NAME")
+		oauthConfig.OIDCDisplayName = lookup.get("OIDC_DISPLAY_NAME")
 		if oauthConfig.OIDCDisplayName == "" {
 			oauthConfig.OIDCDisplayName = "SSO"
 		}
@@ -287,7 +331,7 @@ func loadConfig() Config {
 	}
 
 	// Parse allowed email domains (optional, for on-prem deployments)
-	if allowedDomainsEnv := os.Getenv("ALLOWED_EMAIL_DOMAINS"); allowedDomainsEnv != "" {
+	if allowedDomainsEnv := lookup.get("ALLOWED_EMAIL_DOMAINS"); allowedDomainsEnv != "" {
 		var domains []string
 		for d := range strings.SplitSeq(allowedDomainsEnv, ",") {
 			d = strings.ToLower(strings.TrimSpace(d))
@@ -313,8 +357,18 @@ func loadConfig() Config {
 			"hint", "set AUTH_PASSWORD_ENABLED=true, or configure GitHub OAuth (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_REDIRECT_URL), or configure Google OAuth, or configure OIDC (OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_REDIRECT_URL)")
 	}
 
+	// MAX_USERS: nil keeps auth.DefaultMaxUsers; 0 blocks new registrations.
+	if raw := lookup.get("MAX_USERS"); raw != "" {
+		if n, err := strconv.Atoi(raw); err != nil {
+			logger.Warn("invalid env var, using default",
+				"var", "MAX_USERS", "value", raw, "default", auth.DefaultMaxUsers, "error", err)
+		} else {
+			oauthConfig.MaxUsers = &n
+		}
+	}
+
 	// Validate required security configuration
-	csrfSecretKey := os.Getenv("CSRF_SECRET_KEY")
+	csrfSecretKey := lookup.get("CSRF_SECRET_KEY")
 	if csrfSecretKey == "" {
 		logFatal("missing required env var", "var", "CSRF_SECRET_KEY", "hint", "must be at least 32 characters")
 	}
@@ -325,7 +379,8 @@ func loadConfig() Config {
 	// docker-compose.yml / .env.example defaults are fine for `docker compose up`
 	// (INSECURE_DEV_MODE=true), but become a serious hole the moment the instance
 	// is exposed. See security_guard.go.
-	if reason := insecureDefaultReason(oauthConfig.InsecureDevMode, frontendURL, csrfSecretKey, os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")); reason != "" {
+	adminBootstrapPassword := lookup.get("ADMIN_BOOTSTRAP_PASSWORD")
+	if reason := insecureDefaultReason(oauthConfig.InsecureDevMode, frontendURL, csrfSecretKey, adminBootstrapPassword); reason != "" {
 		logFatal("refusing to start: insecure default in production mode",
 			"error", reason,
 			"hint", "set a unique CSRF_SECRET_KEY (openssl rand -base64 32) and ADMIN_BOOTSTRAP_PASSWORD, or set INSECURE_DEV_MODE=true for local evaluation only")
@@ -335,7 +390,7 @@ func loadConfig() Config {
 	// CF-483: optional demo identity. When set, the named user is the
 	// per-user read-only "demo identity"; anonymous web visitors are
 	// auto-impersonated as them. Unset = zero behavior change.
-	if demoEmail := strings.TrimSpace(os.Getenv("DEMO_IDENTITY_EMAIL")); demoEmail != "" {
+	if demoEmail := strings.TrimSpace(lookup.get("DEMO_IDENTITY_EMAIL")); demoEmail != "" {
 		demoEmail = validation.NormalizeEmail(demoEmail)
 		if !validation.IsValidEmail(demoEmail) {
 			logFatal("invalid env var", "var", "DEMO_IDENTITY_EMAIL", "error", "must be a valid email address")
@@ -345,7 +400,7 @@ func loadConfig() Config {
 	}
 
 	// Validate required database configuration
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL := lookup.get("DATABASE_URL")
 	if databaseURL == "" {
 		logFatal("missing required env var", "var", "DATABASE_URL")
 	}
@@ -355,30 +410,51 @@ func loadConfig() Config {
 	if frontendURL == "" {
 		logFatal("missing required env var", "var", "FRONTEND_URL")
 	}
-	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
-	if allowedOrigins == "" {
+	rawAllowedOrigins := lookup.get("ALLOWED_ORIGINS")
+	if rawAllowedOrigins == "" {
 		logFatal("missing required env var", "var", "ALLOWED_ORIGINS", "hint", "comma-separated list of allowed origins")
 	}
 	// CORS spec forbids wildcard origin with AllowCredentials=true (which we use
 	// for cookie-based sessions). Browsers should refuse this combination, but
 	// some lenient clients honor it — fail loudly at startup so an operator
 	// can't silently expose authenticated endpoints to every origin.
-	for o := range strings.SplitSeq(allowedOrigins, ",") {
+	for o := range strings.SplitSeq(rawAllowedOrigins, ",") {
 		if strings.TrimSpace(o) == "*" {
 			logFatal("invalid env var", "var", "ALLOWED_ORIGINS", "error", "wildcard '*' is not allowed: AllowCredentials=true requires an explicit origin list")
 		}
 	}
 
+	// Parse once into normalized origins for CORS, CSRF and crossOriginGuard.
+	allowedOrigins := api.ParseAllowedOrigins(rawAllowedOrigins)
+
+	smartRecap, err := analytics.LoadSmartRecapConfig(lookup.get)
+	if err != nil {
+		logFatal("invalid smart recap configuration", "error", err)
+	}
+
+	// SHARE_DAILY_QUOTA: 0 disables the cap; a negative or non-numeric value
+	// fails startup so a typo can't silently disable the guard.
+	shareDailyQuota := api.DefaultShareDailyQuota
+	if raw := lookup.get("SHARE_DAILY_QUOTA"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			logFatal("invalid env var", "var", "SHARE_DAILY_QUOTA", "value", raw, "error", "must be an integer >= 0")
+		}
+		shareDailyQuota = n
+	}
+
+	saasFooter := lookup.get("ENABLE_SAAS_FOOTER") == "true"
+
 	// Email configuration (optional)
-	resendAPIKey := os.Getenv("RESEND_API_KEY")
-	emailFromAddress := os.Getenv("EMAIL_FROM_ADDRESS")
-	emailFromName := os.Getenv("EMAIL_FROM_NAME")
+	resendAPIKey := lookup.get("RESEND_API_KEY")
+	emailFromAddress := lookup.get("EMAIL_FROM_ADDRESS")
+	emailFromName := lookup.get("EMAIL_FROM_NAME")
 	if emailFromName == "" {
 		emailFromName = "Confabulous Code"
 	}
 
 	emailRateLimitPerHour := 100 // Default: 100 emails per hour per user
-	if rateLimit := os.Getenv("EMAIL_RATE_LIMIT_PER_HOUR"); rateLimit != "" {
+	if rateLimit := lookup.get("EMAIL_RATE_LIMIT_PER_HOUR"); rateLimit != "" {
 		fmt.Sscanf(rateLimit, "%d", &emailRateLimitPerHour)
 	}
 
@@ -388,10 +464,32 @@ func loadConfig() Config {
 	return Config{
 		Port:         port,
 		DatabaseURL:  databaseURL,
+		DB:           loadDBOptions(lookup),
 		ReadTimeout:  readTimeout,
 		WriteTimeout: writeTimeout,
-		S3Config:     loadS3Config(),
+		S3Config:     loadS3Config(lookup),
 		OAuthConfig:  &oauthConfig,
+		API: api.Config{
+			OAuth:               &oauthConfig,
+			SmartRecap:          smartRecap,
+			SupportEmail:        lookup.get("SUPPORT_EMAIL"),
+			SharesEnabled:       lookup.get("ENABLE_SHARE_CREATION") == "true",
+			ShareDailyQuota:     shareDailyQuota,
+			SaaSFooter:          saasFooter,
+			OrgAnalytics:        lookup.get("ENABLE_ORG_ANALYTICS") == "true",
+			UpdateCheckDisabled: lookup.get("DISABLE_UPDATE_CHECK") == "true",
+			InsecureDevMode:     oauthConfig.InsecureDevMode,
+			AllowedOrigins:      allowedOrigins,
+			TrustedProxyHeaders: api.ParseTrustedProxyHeaders(lookup.get("TRUSTED_PROXY_HEADERS")),
+			StaticFilesDir:      lookup.get("STATIC_FILES_DIR"),
+			BackendURL:          lookup.get("BACKEND_URL"),
+			// SaaS serves its embedded table; self-host fetches updates.
+			Pricing: pricingsource.LoadConfig(lookup, saasFooter),
+		},
+		SuperAdminEmails:       lookup.get("SUPER_ADMIN_EMAILS"),
+		ShareAllSessions:       lookup.get("SHARE_ALL_SESSIONS_TO_AUTHENTICATED") == "true",
+		AdminBootstrapEmail:    lookup.get("ADMIN_BOOTSTRAP_EMAIL"),
+		AdminBootstrapPassword: adminBootstrapPassword,
 		EmailConfig: EmailConfig{
 			Enabled:          emailEnabled,
 			APIKey:           resendAPIKey,

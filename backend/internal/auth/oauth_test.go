@@ -33,6 +33,32 @@ func TestOAuthConfigIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestOAuthConfigUserCap: MaxUsers is resolved at startup (MAX_USERS). nil
+// means the default cap; an explicit 0 keeps its documented meaning of "block
+// new registrations"; nothing is read from the environment per login.
+func TestOAuthConfigUserCap(t *testing.T) {
+	zero, ten, neg := 0, 10, -5
+	cases := []struct {
+		name string
+		cfg  *OAuthConfig
+		want int
+	}{
+		{"nil config → default", nil, DefaultMaxUsers},
+		{"unset → default", &OAuthConfig{}, DefaultMaxUsers},
+		{"explicit 0 blocks new users", &OAuthConfig{MaxUsers: &zero}, 0},
+		{"explicit 10", &OAuthConfig{MaxUsers: &ten}, 10},
+		{"negative kept (blocks new users)", &OAuthConfig{MaxUsers: &neg}, -5},
+	}
+	t.Setenv("MAX_USERS", "1") // ignored: config is the only source
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.cfg.userCap(); got != c.want {
+				t.Errorf("userCap() = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
 // TestSessionIdleTimeoutIgnoresEnv: the idle window comes from the config
 // built at startup, never from a per-request SESSION_IDLE_TIMEOUT read.
 func TestSessionIdleTimeoutIgnoresEnv(t *testing.T) {

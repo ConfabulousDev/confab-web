@@ -54,12 +54,12 @@ func TestInsecureDefaultReason(t *testing.T) {
 
 // loadConfig must fatal when production-intent meets a known default CSRF key.
 func TestLoadConfig_RefusesDefaultCSRFInProduction(t *testing.T) {
-	clearServerEnv(t)
-	setRequiredServerEnv(t)
-	t.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
-	// INSECURE_DEV_MODE cleared by clearServerEnv => production intent.
+	env := testEnv{}
+	env.setRequired()
+	env.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
+	// INSECURE_DEV_MODE unset in the fresh testEnv => production intent.
 
-	got := withFatalRecover(t, func() { loadConfig() })
+	got := withFatalRecover(t, func() { loadConfig(env.lookup) })
 	if got == nil {
 		t.Fatal("expected loadConfig to fatal on default CSRF key in production mode")
 	}
@@ -70,23 +70,23 @@ func TestLoadConfig_RefusesDefaultCSRFInProduction(t *testing.T) {
 
 // The same default CSRF key is allowed in local eval (INSECURE_DEV_MODE=true).
 func TestLoadConfig_AllowsDefaultCSRFInDevMode(t *testing.T) {
-	clearServerEnv(t)
-	setRequiredServerEnv(t)
-	t.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
-	t.Setenv("INSECURE_DEV_MODE", "true")
+	env := testEnv{}
+	env.setRequired()
+	env.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
+	env.Setenv("INSECURE_DEV_MODE", "true")
 
-	if got := withFatalRecover(t, func() { loadConfig() }); got != nil {
+	if got := withFatalRecover(t, func() { loadConfig(env.lookup) }); got != nil {
 		t.Fatalf("expected no fatal in dev mode, got %q", got.msg)
 	}
 }
 
 // loadConfig must fatal when production-intent meets the default admin password.
 func TestLoadConfig_RefusesDefaultAdminPasswordInProduction(t *testing.T) {
-	clearServerEnv(t)
-	setRequiredServerEnv(t) // sets a unique CSRF key
-	t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "localdevpassword")
+	env := testEnv{}
+	env.setRequired() // sets a unique CSRF key
+	env.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "localdevpassword")
 
-	got := withFatalRecover(t, func() { loadConfig() })
+	got := withFatalRecover(t, func() { loadConfig(env.lookup) })
 	if got == nil {
 		t.Fatal("expected loadConfig to fatal on default admin password in production mode")
 	}
@@ -98,13 +98,13 @@ func TestLoadConfig_RefusesDefaultAdminPasswordInProduction(t *testing.T) {
 // loadConfig feeds FRONTEND_URL to the guard: an https URL signals production
 // intent even with INSECURE_DEV_MODE=true.
 func TestLoadConfig_RefusesDefaultCSRFWithHTTPSFrontendDespiteDevMode(t *testing.T) {
-	clearServerEnv(t)
-	setRequiredServerEnv(t)
-	t.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
-	t.Setenv("INSECURE_DEV_MODE", "true")
-	t.Setenv("FRONTEND_URL", "https://confab.example.com")
+	env := testEnv{}
+	env.setRequired()
+	env.Setenv("CSRF_SECRET_KEY", "local-dev-csrf-secret-change-me-32chars")
+	env.Setenv("INSECURE_DEV_MODE", "true")
+	env.Setenv("FRONTEND_URL", "https://confab.example.com")
 
-	got := withFatalRecover(t, func() { loadConfig() })
+	got := withFatalRecover(t, func() { loadConfig(env.lookup) })
 	if got == nil {
 		t.Fatal("expected loadConfig to fatal on default CSRF key with an https FRONTEND_URL")
 	}

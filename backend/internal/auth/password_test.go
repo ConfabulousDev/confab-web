@@ -415,10 +415,8 @@ func TestBootstrapAdmin(t *testing.T) {
 		ctx := context.Background()
 
 		// Set bootstrap credentials
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "admin@example.com", "adminpassword123")
 		if err != nil {
 			t.Fatalf("BootstrapAdmin failed: %v", err)
 		}
@@ -463,10 +461,8 @@ func TestBootstrapAdmin(t *testing.T) {
 		}
 
 		// Set bootstrap credentials
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
 
-		err = auth.BootstrapAdmin(ctx, env.DB, nil)
+		err = auth.BootstrapAdmin(ctx, env.DB, nil, "admin@example.com", "adminpassword123")
 		if err != nil {
 			t.Fatalf("BootstrapAdmin should not fail when users exist: %v", err)
 		}
@@ -483,10 +479,7 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "", "adminpassword123")
 		if err == nil {
 			t.Error("BootstrapAdmin should fail with missing email")
 		}
@@ -498,10 +491,7 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "admin@example.com", "")
 		if err == nil {
 			t.Error("BootstrapAdmin should fail with missing password")
 		}
@@ -513,10 +503,7 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "not-an-email")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "not-an-email", "adminpassword123")
 		if err == nil {
 			t.Error("BootstrapAdmin should fail with invalid email")
 		}
@@ -528,10 +515,7 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "short") // < 8 chars
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "admin@example.com", "short")
 		if err == nil {
 			t.Error("BootstrapAdmin should fail with short password")
 		}
@@ -544,10 +528,7 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", strings.Repeat("a", 73))
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "admin@example.com", strings.Repeat("a", 73))
 		if err == nil {
 			t.Fatal("BootstrapAdmin should fail with a 73-byte password")
 		}
@@ -570,10 +551,7 @@ func TestBootstrapAdmin(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "ADMIN@EXAMPLE.COM")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "ADMIN@EXAMPLE.COM", "adminpassword123")
 		if err != nil {
 			t.Fatalf("BootstrapAdmin failed: %v", err)
 		}
@@ -602,9 +580,6 @@ func TestBootstrapAdminConcurrent(t *testing.T) {
 	defer env.Cleanup(t)
 	userStore := &user.Store{DB: env.DB}
 
-	t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
-	t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
 	const goroutines = 8
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
@@ -615,7 +590,7 @@ func TestBootstrapAdminConcurrent(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-start // line all goroutines up to maximize contention
-			errs[idx] = auth.BootstrapAdmin(context.Background(), env.DB, nil)
+			errs[idx] = auth.BootstrapAdmin(context.Background(), env.DB, nil, "admin@example.com", "adminpassword123")
 		}(i)
 	}
 	close(start)

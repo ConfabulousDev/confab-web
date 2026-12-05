@@ -25,7 +25,7 @@ func TestCompressionMiddleware(t *testing.T) {
 	mockStorage := &storage.S3Storage{}
 	mockOAuth := &auth.OAuthConfig{}
 
-	server := NewServer(mockDB, mockStorage, mockOAuth, nil, BuildInfo{})
+	server := NewServer(mockDB, mockStorage, Config{OAuth: mockOAuth}, nil, BuildInfo{})
 	t.Cleanup(server.Close)
 	handler := server.SetupRoutes()
 
@@ -156,7 +156,7 @@ func TestCompressionSavings(t *testing.T) {
 	mockStorage := &storage.S3Storage{}
 	mockOAuth := &auth.OAuthConfig{}
 
-	server := NewServer(mockDB, mockStorage, mockOAuth, nil, BuildInfo{})
+	server := NewServer(mockDB, mockStorage, Config{OAuth: mockOAuth}, nil, BuildInfo{})
 	t.Cleanup(server.Close)
 	handler := server.SetupRoutes()
 
@@ -211,7 +211,7 @@ func TestBrotliCompression(t *testing.T) {
 	mockStorage := &storage.S3Storage{}
 	mockOAuth := &auth.OAuthConfig{}
 
-	server := NewServer(mockDB, mockStorage, mockOAuth, nil, BuildInfo{})
+	server := NewServer(mockDB, mockStorage, Config{OAuth: mockOAuth}, nil, BuildInfo{})
 	t.Cleanup(server.Close)
 	handler := server.SetupRoutes()
 

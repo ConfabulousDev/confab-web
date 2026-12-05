@@ -53,22 +53,20 @@ func TestParseAllowedOrigins(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("ALLOWED_ORIGINS", tc.env)
-			if got := parseAllowedOrigins(); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("parseAllowedOrigins() = %v, want %v", got, tc.want)
+			if got := ParseAllowedOrigins(tc.env); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ParseAllowedOrigins(%q) = %v, want %v", tc.env, got, tc.want)
 			}
 		})
 	}
 }
 
-// TestCrossOriginGuard_TrustsParsedAllowedOrigins wires parseAllowedOrigins
+// TestCrossOriginGuard_TrustsParsedAllowedOrigins wires ParseAllowedOrigins
 // straight into crossOriginGuard, the way SetupRoutes does, and exercises the
 // no-Sec-Fetch-Site Origin fallback (h25b). The trusted list used to be
 // scheme-stripped, so a trusted origin could never match the Origin header.
 func TestCrossOriginGuard_TrustsParsedAllowedOrigins(t *testing.T) {
-	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com")
 	next := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
-	guard := crossOriginGuard(parseAllowedOrigins(), next)
+	guard := crossOriginGuard(ParseAllowedOrigins("https://app.example.com"), next)
 
 	cases := []struct {
 		name   string
@@ -93,13 +91,12 @@ func TestCrossOriginGuard_TrustsParsedAllowedOrigins(t *testing.T) {
 	}
 }
 
-// TestCSRFProtect_TrustsParsedHTTPOrigin wires parseAllowedOrigins into the
+// TestCSRFProtect_TrustsParsedHTTPOrigin wires ParseAllowedOrigins into the
 // CSRF library the way SetupRoutes does. The gorilla shim re-prefixes any
 // schemeless entry with "https://", so the old scheme-stripped list silently
 // turned an http:// ALLOWED_ORIGINS entry into an https:// one (h25b).
 func TestCSRFProtect_TrustsParsedHTTPOrigin(t *testing.T) {
-	t.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
-	protect := csrf.Protect([]byte("0123456789abcdef0123456789abcdef"), csrf.TrustedOrigins(parseAllowedOrigins()))
+	protect := csrf.Protect([]byte("0123456789abcdef0123456789abcdef"), csrf.TrustedOrigins(ParseAllowedOrigins("http://localhost:5173")))
 	handler := protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 
 	cases := []struct {
@@ -131,7 +128,7 @@ func TestCSRFProtect_TrustsParsedHTTPOrigin(t *testing.T) {
 // Claude Code sessions, Codex sessions, or both; the bullet list must not
 // claim it only deletes "Claude Code session transcripts".
 func TestDeleteAccountHelpPage_ProviderNeutral(t *testing.T) {
-	server := NewServer(&db.DB{}, &storage.S3Storage{}, &auth.OAuthConfig{}, nil, BuildInfo{})
+	server := NewServer(&db.DB{}, &storage.S3Storage{}, Config{OAuth: &auth.OAuthConfig{}}, nil, BuildInfo{})
 	t.Cleanup(server.Close)
 
 	req := httptest.NewRequest(http.MethodGet, "/help/delete-account", nil)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -23,8 +24,7 @@ const DefaultCSRFSecret = "test-csrf-secret-key-32-bytes!!"
 // "sync-style" baseline: GitHub+Google OAuth client IDs filled in, demo mode
 // off, share creation off, no email-domain restrictions.
 type Options struct {
-	// DemoEmail enables CF-483 demo mode. When set, DEMO_IDENTITY_EMAIL is
-	// exported and OAuthConfig.DemoIdentityEmail / CSRFSecretKey are filled in.
+	// DemoEmail enables CF-483 demo mode (OAuthConfig.DemoIdentityEmail).
 	DemoEmail string
 
 	// BootstrapDemo runs auth.BootstrapDemoIdentity before the server starts.
@@ -34,8 +34,14 @@ type Options struct {
 	// PasswordEnabled toggles OAuthConfig.PasswordEnabled.
 	PasswordEnabled bool
 
-	// EnableShareCreation sets ENABLE_SHARE_CREATION=true.
+	// EnableShareCreation sets api.Config.SharesEnabled.
 	EnableShareCreation bool
+
+	// OrgAnalytics sets api.Config.OrgAnalytics.
+	OrgAnalytics bool
+
+	// SmartRecap is passed through as api.Config.SmartRecap (zero = disabled).
+	SmartRecap analytics.SmartRecapConfig
 
 	// AllowedEmailDomains restricts the device-code email-domain whitelist.
 	AllowedEmailDomains []string
@@ -51,13 +57,6 @@ type Options struct {
 // TestEnvironment supplies the DB and storage handles.
 func NewServer(t *testing.T, env *testutil.TestEnvironment, opts Options) *testutil.TestServer {
 	t.Helper()
-
-	t.Setenv("CSRF_SECRET_KEY", DefaultCSRFSecret)
-	t.Setenv("ALLOWED_ORIGINS", "http://localhost:3000")
-	t.Setenv("DEMO_IDENTITY_EMAIL", opts.DemoEmail)
-	if opts.EnableShareCreation {
-		t.Setenv("ENABLE_SHARE_CREATION", "true")
-	}
 
 	cfg := auth.OAuthConfig{
 		PasswordEnabled:     opts.PasswordEnabled,
@@ -83,7 +82,15 @@ func NewServer(t *testing.T, env *testutil.TestEnvironment, opts Options) *testu
 		}
 	}
 
-	srv := api.NewServer(env.DB, env.Storage, &cfg, nil, api.BuildInfo{})
+	srv := api.NewServer(env.DB, env.Storage, api.Config{
+		OAuth:           &cfg,
+		SmartRecap:      opts.SmartRecap,
+		SharesEnabled:   opts.EnableShareCreation,
+		ShareDailyQuota: api.DefaultShareDailyQuota,
+		OrgAnalytics:    opts.OrgAnalytics,
+		InsecureDevMode: true,
+		AllowedOrigins:  []string{"http://localhost:3000"},
+	}, nil, api.BuildInfo{})
 	t.Cleanup(srv.Close)
 	return testutil.StartTestServer(t, env, srv.SetupRoutes())
 }

@@ -39,7 +39,7 @@ func TestServerClose_StopsEveryLimiter(t *testing.T) {
 }
 
 func TestServerClose_SafeToCallTwice(t *testing.T) {
-	s := NewServer(&db.DB{}, &storage.S3Storage{}, &auth.OAuthConfig{}, nil, BuildInfo{})
+	s := NewServer(&db.DB{}, &storage.S3Storage{}, Config{OAuth: &auth.OAuthConfig{}}, nil, BuildInfo{})
 	s.Close()
 	defer func() {
 		if r := recover(); r != nil {

@@ -255,11 +255,12 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 	for _, p := range callbackProviders {
 		t.Run(p.name, func(t *testing.T) {
 			// prepare cleans the DB, sets the callback env, and starts a fake IdP.
-			prepare := func(t *testing.T, idp *fakeIdP, maxUsers string) *auth.OAuthConfig {
+			prepare := func(t *testing.T, idp *fakeIdP, maxUsers *int) *auth.OAuthConfig {
 				t.Helper()
 				env.CleanDB(t)
-				t.Setenv("MAX_USERS", maxUsers)
-				return p.setup(t, idp)
+				config := p.setup(t, idp)
+				config.MaxUsers = maxUsers
+				return config
 			}
 			serve := func(config *auth.OAuthConfig, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 				rec := httptest.NewRecorder()
@@ -273,7 +274,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			t.Run("token exchange failure redirects with provider error", func(t *testing.T) {
 				idp := alice()
 				idp.tokenFails = true
-				rec := serve(prepare(t, idp, ""))
+				rec := serve(prepare(t, idp, nil))
 				if got := parseLoginRedirect(t, rec).Get("error"); got != p.errorCode {
 					t.Errorf("error = %q, want %q", got, p.errorCode)
 				}
@@ -283,7 +284,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			t.Run("user fetch failure redirects with provider error", func(t *testing.T) {
 				idp := alice()
 				idp.userFails = true
-				rec := serve(prepare(t, idp, ""))
+				rec := serve(prepare(t, idp, nil))
 				if got := parseLoginRedirect(t, rec).Get("error"); got != p.errorCode {
 					t.Errorf("error = %q, want %q", got, p.errorCode)
 				}
@@ -294,7 +295,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				t.Run("unverified email is rejected", func(t *testing.T) {
 					idp := alice()
 					idp.identity.verified = false
-					rec := serve(prepare(t, idp, ""))
+					rec := serve(prepare(t, idp, nil))
 					if got := parseLoginRedirect(t, rec).Get("error"); got != "email_unverified" {
 						t.Errorf("error = %q, want email_unverified", got)
 					}
@@ -306,7 +307,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			}
 
 			t.Run("demo identity email is rejected", func(t *testing.T) {
-				config := prepare(t, alice(), "")
+				config := prepare(t, alice(), nil)
 				config.DemoIdentityEmail = "Alice@Example.com"
 				rec := serve(config)
 				if got := parseLoginRedirect(t, rec).Get("error"); got != "access_denied" {
@@ -319,7 +320,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			})
 
 			t.Run("email domain not permitted is denied", func(t *testing.T) {
-				config := prepare(t, alice(), "")
+				config := prepare(t, alice(), nil)
 				config.AllowedEmailDomains = []string{"corp.test"}
 				rec := serve(config)
 				q := parseLoginRedirect(t, rec)
@@ -333,7 +334,8 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			})
 
 			t.Run("user cap reached denies a new user", func(t *testing.T) {
-				config := prepare(t, alice(), "1")
+				one := 1
+				config := prepare(t, alice(), &one)
 				testutil.CreateTestUser(t, env, "existing@example.com", "Existing")
 				rec := serve(config)
 				q := parseLoginRedirect(t, rec)
@@ -353,7 +355,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				idp := alice()
 				idp.identity.id = "9999"
 				idp.identity.name = "Attacker"
-				config := prepare(t, idp, "")
+				config := prepare(t, idp, nil)
 				// An existing user with the same email but a different identity.
 				existing := testutil.CreateTestUser(t, env, "alice@example.com", "Existing Alice")
 				config.AutoLinkEmail = false
@@ -368,7 +370,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			})
 
 			t.Run("inactive user is rejected before a session is minted", func(t *testing.T) {
-				config := prepare(t, alice(), "")
+				config := prepare(t, alice(), nil)
 				// First login creates the user + identity.
 				if first := serve(config); findCookie(first, auth.SessionCookieName) == nil {
 					t.Fatalf("setup login did not mint a session; Location=%q", first.Header().Get("Location"))
@@ -393,7 +395,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			})
 
 			t.Run("happy path mints a session and redirects to the frontend", func(t *testing.T) {
-				rec := serve(prepare(t, alice(), ""))
+				rec := serve(prepare(t, alice(), nil))
 				if rec.Code != http.StatusTemporaryRedirect {
 					t.Fatalf("status = %d, want 307", rec.Code)
 				}
@@ -430,7 +432,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			})
 
 			t.Run("email mismatch is reported on the post-login redirect", func(t *testing.T) {
-				rec := serve(prepare(t, alice(), ""),
+				rec := serve(prepare(t, alice(), nil),
 					&http.Cookie{Name: "expected_email", Value: "bob@example.com"},
 					&http.Cookie{Name: "post_login_redirect", Value: "/sessions/42"},
 				)

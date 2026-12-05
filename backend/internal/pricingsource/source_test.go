@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -359,50 +358,72 @@ func TestValidateAcceptsZeroCacheWrite1h(t *testing.T) {
 }
 
 // --------------------------------------------------------------------------
-// NewFromEnv (white-box — reads s.url / s.refresh)
+// LoadConfig + New (white-box — reads s.url / s.refresh). cmd/server passes
+// os.LookupEnv; these tests pass a map so the process env is never read.
 // --------------------------------------------------------------------------
 
-func TestNewFromEnvDefaultURL(t *testing.T) {
-	// With no env override the constructor must fall back to the canonical URL.
-	// (Guarded: only meaningful when the var is absent from the environment.)
-	if _, present := os.LookupEnv("PRICING_SOURCE_URL"); present {
-		t.Skip("PRICING_SOURCE_URL set in environment")
-	}
-	s := NewFromEnv(false)
-	if s.url != defaultSourceURL {
-		t.Errorf("default url = %q, want %q", s.url, defaultSourceURL)
+// mapLookup is an os.LookupEnv-shaped reader over m: a present key with an
+// empty value is "set but empty", distinct from a missing key.
+func mapLookup(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) {
+		v, ok := m[k]
+		return v, ok
 	}
 }
 
-func TestNewFromEnvExplicitEmptyDisables(t *testing.T) {
-	t.Setenv("PRICING_SOURCE_URL", "")
-	s := NewFromEnv(false)
-	if s.url != "" {
-		t.Errorf("explicit-empty url = %q, want empty (disabled)", s.url)
+func TestLoadConfigUnsetURLUsesDefault(t *testing.T) {
+	t.Setenv("PRICING_SOURCE_URL", "") // ignored: only the lookup is read
+	cfg := LoadConfig(mapLookup(nil), false)
+	if cfg.URL != defaultSourceURL {
+		t.Errorf("unset url = %q, want default %q", cfg.URL, defaultSourceURL)
+	}
+	if s := New(cfg); s.url != defaultSourceURL || s.refresh != successTTL {
+		t.Errorf("New(default) url=%q refresh=%v, want %q / %v", s.url, s.refresh, defaultSourceURL, successTTL)
 	}
 }
 
-func TestNewFromEnvForceDisabledBlanksURL(t *testing.T) {
-	t.Setenv("PRICING_SOURCE_URL", "https://example.test/pricing")
-	s := NewFromEnv(true)
-	if s.url != "" {
-		t.Errorf("forceDisabled url = %q, want empty", s.url)
+func TestLoadConfigSetButEmptyURLDisables(t *testing.T) {
+	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_SOURCE_URL": ""}), false)
+	if cfg.URL != "" {
+		t.Errorf("set-but-empty url = %q, want empty (disabled)", cfg.URL)
 	}
 }
 
-func TestNewFromEnvParsesRefreshInterval(t *testing.T) {
-	t.Setenv("PRICING_REFRESH_INTERVAL", "30m")
-	s := NewFromEnv(false)
-	if s.refresh != 30*time.Minute {
+func TestLoadConfigExplicitURL(t *testing.T) {
+	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_SOURCE_URL": "https://example.test/pricing"}), false)
+	if cfg.URL != "https://example.test/pricing" {
+		t.Errorf("url = %q, want the explicit value", cfg.URL)
+	}
+}
+
+func TestLoadConfigForceDisabledBlanksURL(t *testing.T) {
+	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_SOURCE_URL": "https://example.test/pricing"}), true)
+	if cfg.URL != "" {
+		t.Errorf("forceDisabled url = %q, want empty", cfg.URL)
+	}
+}
+
+func TestLoadConfigParsesRefreshInterval(t *testing.T) {
+	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_REFRESH_INTERVAL": "30m"}), false)
+	if s := New(cfg); s.refresh != 30*time.Minute {
 		t.Errorf("refresh = %v, want 30m", s.refresh)
 	}
 }
 
-func TestNewFromEnvInvalidRefreshFallsBack(t *testing.T) {
-	t.Setenv("PRICING_REFRESH_INTERVAL", "not-a-duration")
-	s := NewFromEnv(false)
-	if s.refresh != successTTL {
-		t.Errorf("invalid refresh = %v, want successTTL %v", s.refresh, successTTL)
+func TestLoadConfigInvalidRefreshFallsBack(t *testing.T) {
+	for _, v := range []string{"not-a-duration", "0s", "-5m"} {
+		cfg := LoadConfig(mapLookup(map[string]string{"PRICING_REFRESH_INTERVAL": v}), false)
+		if s := New(cfg); s.refresh != successTTL {
+			t.Errorf("PRICING_REFRESH_INTERVAL=%q: refresh = %v, want successTTL %v", v, s.refresh, successTTL)
+		}
+	}
+}
+
+// The zero Config is a disabled source on the success TTL: no egress.
+func TestNewZeroConfigIsDisabled(t *testing.T) {
+	s := New(Config{})
+	if s.url != "" || s.refresh != successTTL {
+		t.Errorf("New(Config{}) url=%q refresh=%v, want disabled on %v", s.url, s.refresh, successTTL)
 	}
 }
 

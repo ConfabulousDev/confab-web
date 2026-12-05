@@ -45,17 +45,15 @@ func newOGServer(t *testing.T, demoEmail, frontendURL string) http.Handler {
 // newSPAServerWithConfig builds the SPA router over a static dir holding files.
 func newSPAServerWithConfig(t *testing.T, cfg *auth.OAuthConfig, files map[string]string) http.Handler {
 	t.Helper()
-	// Keep NewServer offline: SaaS mode blanks the pricing fetch URL, and the
-	// update check is disabled.
-	t.Setenv("ENABLE_SAAS_FOOTER", "true")
-	t.Setenv("DISABLE_UPDATE_CHECK", "true")
 	dir := t.TempDir()
 	for name, contents := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s := NewServer(nil, nil, cfg, nil, BuildInfo{})
+	// Keep NewServer offline: the zero pricing config never fetches, and the
+	// update check is disabled.
+	s := NewServer(nil, nil, Config{OAuth: cfg, StaticFilesDir: dir, UpdateCheckDisabled: true}, nil, BuildInfo{})
 	t.Cleanup(s.Close)
 	return s.serveSPA(dir)
 }
