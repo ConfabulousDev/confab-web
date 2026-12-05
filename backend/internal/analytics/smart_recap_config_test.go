@@ -72,13 +72,8 @@ func TestLoadSmartRecapConfig(t *testing.T) {
 			want: SmartRecapConfig{Provider: LLMProviderAnthropic, MaxOutputTokens: 8192, MaxTranscriptTokens: 120000, LockTimeoutSeconds: SmartRecapLockTimeoutSecs},
 		},
 		{
-			name: "non-integer token caps are ignored",
-			env:  map[string]string{"SMART_RECAP_MAX_OUTPUT_TOKENS": "abc", "SMART_RECAP_MAX_TRANSCRIPT_TOKENS": "abc"},
-			want: SmartRecapConfig{Provider: LLMProviderAnthropic, LockTimeoutSeconds: SmartRecapLockTimeoutSecs},
-		},
-		{
-			name: "zero and negative token caps are ignored",
-			env:  map[string]string{"SMART_RECAP_MAX_OUTPUT_TOKENS": "0", "SMART_RECAP_MAX_TRANSCRIPT_TOKENS": "-5"},
+			name: "zero token caps mean the defaults",
+			env:  map[string]string{"SMART_RECAP_MAX_OUTPUT_TOKENS": "0", "SMART_RECAP_MAX_TRANSCRIPT_TOKENS": "0"},
 			want: SmartRecapConfig{Provider: LLMProviderAnthropic, LockTimeoutSeconds: SmartRecapLockTimeoutSecs},
 		},
 		{
@@ -110,6 +105,10 @@ func TestLoadSmartRecapConfigRejectsInvalidValues(t *testing.T) {
 		{"invalid provider errors when enabled", map[string]string{"SMART_RECAP_ENABLED": "true", "SMART_RECAP_LLM_PROVIDER": "gemini", "ANTHROPIC_API_KEY": "ak", "SMART_RECAP_MODEL": "m"}, "SMART_RECAP_LLM_PROVIDER"},
 		{"negative quota errors", map[string]string{"SMART_RECAP_QUOTA_LIMIT": "-1"}, "SMART_RECAP_QUOTA_LIMIT"},
 		{"non-integer quota errors", map[string]string{"SMART_RECAP_QUOTA_LIMIT": "abc"}, "SMART_RECAP_QUOTA_LIMIT"},
+		{"non-integer output token cap errors", map[string]string{"SMART_RECAP_MAX_OUTPUT_TOKENS": "abc"}, "SMART_RECAP_MAX_OUTPUT_TOKENS"},
+		{"negative output token cap errors", map[string]string{"SMART_RECAP_MAX_OUTPUT_TOKENS": "-1"}, "SMART_RECAP_MAX_OUTPUT_TOKENS"},
+		{"non-integer transcript token cap errors", map[string]string{"SMART_RECAP_MAX_TRANSCRIPT_TOKENS": "abc"}, "SMART_RECAP_MAX_TRANSCRIPT_TOKENS"},
+		{"negative transcript token cap errors", map[string]string{"SMART_RECAP_MAX_TRANSCRIPT_TOKENS": "-5"}, "SMART_RECAP_MAX_TRANSCRIPT_TOKENS"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

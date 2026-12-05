@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"reflect"
@@ -371,44 +372,27 @@ func TestLoadConfig_TrimsFrontendURLTrailingSlash(t *testing.T) {
 	}
 }
 
-// SESSION_IDLE_TIMEOUT is resolved once at startup into the auth config. An
-// unset, invalid, zero or negative value keeps the 48h default, and an invalid
-// value logs exactly one WARN at load (never per request).
+// SESSION_IDLE_TIMEOUT is resolved once at startup into the auth config:
+// unset keeps the 48h default; an invalid, zero or negative value is fatal
+// (see TestLoadConfig_FatalsOnInvalidNumbersAndDurations).
 func TestLoadConfig_ResolvesSessionIdleTimeoutOnce(t *testing.T) {
-	cases := []struct {
-		name     string
-		val      string
-		want     time.Duration
-		wantWarn bool
-	}{
-		{"unset → default", "", auth.DefaultSessionIdleTimeout, false},
-		{"valid 1h", "1h", time.Hour, false},
-		{"valid 30m", "30m", 30 * time.Minute, false},
-		{"unparseable → default + warn", "soon", auth.DefaultSessionIdleTimeout, true},
-		{"zero → default + warn", "0s", auth.DefaultSessionIdleTimeout, true},
-		{"negative → default + warn", "-5m", auth.DefaultSessionIdleTimeout, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+	for _, c := range []struct {
+		val  string
+		want time.Duration
+	}{{"", auth.DefaultSessionIdleTimeout}, {"1h", time.Hour}, {"30m", 30 * time.Minute}} {
+		t.Run(c.val, func(t *testing.T) {
 			env := testEnv{}
 			env.setRequired()
 			env.Setenv("SESSION_IDLE_TIMEOUT", c.val)
-
-			var cfg Config
-			logs := captureLogs(t, func() { cfg = loadConfig(env.lookup) })
-
-			if got := cfg.OAuthConfig.SessionIdleTimeout; got != c.want {
+			if got := loadConfig(env.lookup).OAuthConfig.SessionIdleTimeout; got != c.want {
 				t.Errorf("SessionIdleTimeout = %v, want %v", got, c.want)
-			}
-			warns := strings.Count(logs, `"SESSION_IDLE_TIMEOUT"`)
-			if c.wantWarn && warns != 1 {
-				t.Errorf("want exactly one WARN naming SESSION_IDLE_TIMEOUT, got %d in %s", warns, logs)
-			}
-			if !c.wantWarn && warns != 0 {
-				t.Errorf("want no SESSION_IDLE_TIMEOUT WARN, got %d in %s", warns, logs)
 			}
 		})
 	}
+	env := testEnv{}
+	env.setRequired()
+	env.Setenv("SESSION_IDLE_TIMEOUT", "-5m")
+	requireFatalVar(t, withFatalRecover(t, func() { loadConfig(env.lookup) }), "SESSION_IDLE_TIMEOUT")
 }
 
 // INSECURE_DEV_MODE is resolved once into the auth config; anything but "true"
@@ -491,27 +475,62 @@ func TestLoadConfig_PopulatesCSRFKeyAndS3Config(t *testing.T) {
 	}
 }
 
-// PORT and EMAIL_RATE_LIMIT_PER_HOUR are parsed with fmt.Sscanf and the HTTP
-// timeouts with time.ParseDuration; an unparseable value silently keeps the
-// default rather than failing startup.
-func TestLoadConfig_KeepsDefaultsForUnparseableNumbers(t *testing.T) {
+// One strict parse rule (caxj D1): a set-but-invalid numeric or duration value
+// is fatal at startup and the fatal names the variable. Durations need a unit.
+func TestLoadConfig_FatalsOnInvalidNumbersAndDurations(t *testing.T) {
+	for _, c := range []struct{ key, val string }{
+		{"PORT", "not-a-port"},
+		{"PORT", "80abc"},
+		{"PORT", "0"},
+		{"HTTP_READ_TIMEOUT", "soon"},
+		{"HTTP_READ_TIMEOUT", "0s"},
+		{"HTTP_WRITE_TIMEOUT", "30"},
+		{"HTTP_WRITE_TIMEOUT", "-5s"},
+		{"EMAIL_RATE_LIMIT_PER_HOUR", "lots"},
+		{"EMAIL_RATE_LIMIT_PER_HOUR", "-1"},
+		{"SESSION_IDLE_TIMEOUT", "soon"},
+		{"SESSION_IDLE_TIMEOUT", "0s"},
+		{"MAX_USERS", "many"},
+		{"MAX_USERS", "-5"},
+		{"DB_CONN_MAX_IDLE_TIME", "soon"},
+		{"DB_CONN_MAX_IDLE_TIME", "-1m"},
+		{"PRICING_REFRESH_INTERVAL", "soon"},
+		{"PRICING_REFRESH_INTERVAL", "0s"},
+		{"SHARE_DAILY_QUOTA", "-1"},
+	} {
+		t.Run(c.key+"="+c.val, func(t *testing.T) {
+			env := testEnv{}
+			env.setRequired()
+			env.Setenv(c.key, c.val)
+			fc := withFatalRecover(t, func() { loadConfig(env.lookup) })
+			requireFatalVar(t, fc, c.key)
+			if fc != nil && (fc.arg("value") != c.val || fc.arg("want") == nil) {
+				t.Errorf("fatal must carry value=%q and the expected form; args %v", c.val, fc.args)
+			}
+		})
+	}
+}
+
+// Valid values parse; unset values keep their defaults.
+func TestLoadConfig_ParsesValidNumbersAndDurations(t *testing.T) {
 	env := testEnv{}
 	env.setRequired()
-	env.Setenv("PORT", "not-a-port")
-	env.Setenv("HTTP_READ_TIMEOUT", "soon")
-	env.Setenv("HTTP_WRITE_TIMEOUT", "30")
-	env.Setenv("EMAIL_RATE_LIMIT_PER_HOUR", "lots")
+	env.Setenv("PORT", "9090")
+	env.Setenv("HTTP_READ_TIMEOUT", "45s")
+	env.Setenv("HTTP_WRITE_TIMEOUT", "2m")
+	env.Setenv("EMAIL_RATE_LIMIT_PER_HOUR", "0")
+	env.Setenv("DB_CONN_MAX_IDLE_TIME", "0s")
 
 	cfg := loadConfig(env.lookup)
 
-	if cfg.Port != 8080 {
-		t.Errorf("Port: want default 8080, got %d", cfg.Port)
+	if cfg.Port != 9090 || cfg.ReadTimeout != 45*time.Second || cfg.WriteTimeout != 2*time.Minute {
+		t.Errorf("Port/timeouts = %d/%s/%s, want 9090/45s/2m", cfg.Port, cfg.ReadTimeout, cfg.WriteTimeout)
 	}
-	if cfg.ReadTimeout != 30*time.Second || cfg.WriteTimeout != 30*time.Second {
-		t.Errorf("timeouts: want 30s/30s defaults, got %s/%s", cfg.ReadTimeout, cfg.WriteTimeout)
+	if cfg.EmailConfig.RateLimitPerHour != 0 {
+		t.Errorf("RateLimitPerHour = %d, want 0", cfg.EmailConfig.RateLimitPerHour)
 	}
-	if cfg.EmailConfig.RateLimitPerHour != 100 {
-		t.Errorf("RateLimitPerHour: want default 100, got %d", cfg.EmailConfig.RateLimitPerHour)
+	if cfg.DB.ConnMaxIdleTime != 0 {
+		t.Errorf("DB.ConnMaxIdleTime = %s, want 0", cfg.DB.ConnMaxIdleTime)
 	}
 }
 
@@ -734,20 +753,17 @@ func TestLoadConfig_SmartRecap(t *testing.T) {
 	}
 }
 
-// MAX_USERS is resolved once: unset means the default cap (nil), 0 keeps its
-// documented "block new registrations" meaning, and an unparseable value keeps
-// the default with one startup WARN.
+// MAX_USERS is resolved once: unset means the default cap (nil), and 0 keeps
+// its documented "block new registrations" meaning. Negative or non-numeric
+// values are fatal (TestLoadConfig_FatalsOnInvalidNumbersAndDurations).
 func TestLoadConfig_MaxUsers(t *testing.T) {
 	cases := []struct {
-		val      string
-		want     *int
-		wantWarn bool
+		val  string
+		want *int
 	}{
-		{"", nil, false},
-		{"10", new(10), false},
-		{"0", new(0), false},
-		{"-5", new(-5), false},
-		{"many", nil, true},
+		{"", nil},
+		{"10", new(10)},
+		{"0", new(0)},
 	}
 	for _, c := range cases {
 		t.Run(c.val, func(t *testing.T) {
@@ -756,14 +772,9 @@ func TestLoadConfig_MaxUsers(t *testing.T) {
 			if c.val != "" {
 				env.Setenv("MAX_USERS", c.val)
 			}
-			var cfg Config
-			logs := captureLogs(t, func() { cfg = loadConfig(env.lookup) })
-			got := cfg.OAuthConfig.MaxUsers
+			got := loadConfig(env.lookup).OAuthConfig.MaxUsers
 			if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
 				t.Errorf("MaxUsers = %v, want %v", deref(got), deref(c.want))
-			}
-			if warns := strings.Count(logs, `"MAX_USERS"`); warns != map[bool]int{true: 1, false: 0}[c.wantWarn] {
-				t.Errorf("MAX_USERS WARN count = %d, wantWarn=%v; logs: %s", warns, c.wantWarn, logs)
 			}
 		})
 	}
@@ -783,13 +794,9 @@ func TestLoadConfig_DBOptionsAndBootstrapCredentials(t *testing.T) {
 		t.Errorf("bootstrap credentials = %q/%q", cfg.AdminBootstrapEmail, cfg.AdminBootstrapPassword)
 	}
 
-	for _, v := range []string{"", "soon"} {
-		env := testEnv{}
-		env.setRequired()
-		env.Setenv("DB_CONN_MAX_IDLE_TIME", v)
-		if got := loadDBOptions(env.lookup).ConnMaxIdleTime; got != 0 {
-			t.Errorf("DB_CONN_MAX_IDLE_TIME=%q: ConnMaxIdleTime = %v, want 0 (pool default)", v, got)
-		}
+	unset := testEnv{}
+	if got := loadDBOptions(unset.lookup).ConnMaxIdleTime; got != 0 {
+		t.Errorf("unset DB_CONN_MAX_IDLE_TIME: ConnMaxIdleTime = %v, want 0 (pool default)", got)
 	}
 }
 
@@ -812,4 +819,68 @@ func deref(p *int) any {
 		return "nil"
 	}
 	return *p
+}
+
+// 0gz5: a provider with some but not all of its vars set logs one startup WARN
+// naming the provider and the missing vars, and stays disabled. A complete or
+// empty set logs nothing.
+func TestLoadConfig_WarnsOnPartiallyConfiguredOAuthProvider(t *testing.T) {
+	cases := []struct {
+		name        string
+		set         map[string]string
+		wantWarn    map[string]string // provider -> missing (comma-joined); nil = no WARN
+		wantEnabled func(*auth.OAuthConfig) bool
+	}{
+		{"github id only", map[string]string{"GITHUB_CLIENT_ID": "id"},
+			map[string]string{"github": "GITHUB_CLIENT_SECRET,GITHUB_REDIRECT_URL"},
+			func(c *auth.OAuthConfig) bool { return c.GitHubEnabled }},
+		{"github complete", map[string]string{"GITHUB_CLIENT_ID": "id", "GITHUB_CLIENT_SECRET": "s", "GITHUB_REDIRECT_URL": "https://x/cb"},
+			nil, func(c *auth.OAuthConfig) bool { return !c.GitHubEnabled }},
+		{"google missing redirect", map[string]string{"GOOGLE_CLIENT_ID": "id", "GOOGLE_CLIENT_SECRET": "s"},
+			map[string]string{"google": "GOOGLE_REDIRECT_URL"},
+			func(c *auth.OAuthConfig) bool { return c.GoogleEnabled }},
+		{"oidc issuer only", map[string]string{"OIDC_ISSUER_URL": "https://idp"},
+			map[string]string{"oidc": "OIDC_CLIENT_ID,OIDC_CLIENT_SECRET,OIDC_REDIRECT_URL"},
+			func(c *auth.OAuthConfig) bool { return c.OIDCEnabled }},
+		{"oidc missing secret", map[string]string{"OIDC_ISSUER_URL": "https://idp", "OIDC_CLIENT_ID": "id", "OIDC_REDIRECT_URL": "https://x/cb"},
+			map[string]string{"oidc": "OIDC_CLIENT_SECRET"},
+			func(c *auth.OAuthConfig) bool { return c.OIDCEnabled }},
+		{"oidc display name alone is not a partial set", map[string]string{"OIDC_DISPLAY_NAME": "Okta"},
+			nil, func(c *auth.OAuthConfig) bool { return c.OIDCEnabled }},
+		{"no provider vars", nil, nil, func(*auth.OAuthConfig) bool { return false }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env := testEnv{}
+			env.setRequired() // password auth keeps startup valid
+			for k, v := range c.set {
+				env.Setenv(k, v)
+			}
+			var cfg Config
+			logs := captureLogs(t, func() { cfg = loadConfig(env.lookup) })
+
+			got := map[string]string{}
+			for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
+				var rec map[string]any
+				if json.Unmarshal([]byte(line), &rec) != nil || rec["msg"] != "oauth provider partially configured" {
+					continue
+				}
+				if rec["level"] != "WARN" {
+					t.Errorf("partial-provider log level = %v, want WARN", rec["level"])
+				}
+				got[fmt.Sprint(rec["provider"])] = fmt.Sprint(rec["missing"])
+			}
+			if len(got) != len(c.wantWarn) {
+				t.Fatalf("partial-provider WARNs = %v, want %v", got, c.wantWarn)
+			}
+			for p, missing := range c.wantWarn {
+				if got[p] != missing {
+					t.Errorf("provider %s: missing = %q, want %q", p, got[p], missing)
+				}
+			}
+			if c.wantEnabled(cfg.OAuthConfig) {
+				t.Errorf("provider enabled state wrong for %v: %+v", c.set, cfg.OAuthConfig)
+			}
+		})
+	}
 }

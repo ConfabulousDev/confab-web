@@ -7,13 +7,11 @@ import (
 	"net/http/pprof"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/admin"
-	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -217,39 +215,30 @@ func (l lookupFunc) get(key string) string {
 }
 
 // loadDBOptions resolves the connection-pool options shared by the server and
-// the worker. An unset or unparseable DB_CONN_MAX_IDLE_TIME leaves the pool
-// default (idle connections are never closed).
+// the worker. An unset or zero DB_CONN_MAX_IDLE_TIME leaves the pool default
+// (idle connections are never closed); a negative or unparseable one is fatal.
 func loadDBOptions(lookup lookupFunc) db.Options {
-	var opts db.Options
-	if v := lookup.get("DB_CONN_MAX_IDLE_TIME"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			opts.ConnMaxIdleTime = d
-		}
+	return db.Options{ConnMaxIdleTime: envDuration(lookup, "DB_CONN_MAX_IDLE_TIME", 0, 0)}
+}
+
+// loadPricingConfig resolves the pricing source config shared by the server and
+// the worker; SaaS (ENABLE_SAAS_FOOTER) serves its embedded table and never
+// fetches. An invalid PRICING_REFRESH_INTERVAL is fatal.
+func loadPricingConfig(lookup lookupFunc) pricingsource.Config {
+	cfg, err := pricingsource.LoadConfig(lookup, lookup.get("ENABLE_SAAS_FOOTER") == "true")
+	if err != nil {
+		fatalInvalidEnv(err)
 	}
-	return opts
+	return cfg
 }
 
 // loadConfig reads the server configuration through lookup.
 func loadConfig(lookup lookupFunc) Config {
-	port := 8080
-	if p := lookup.get("PORT"); p != "" {
-		fmt.Sscanf(p, "%d", &port)
-	}
-
-	// HTTP timeout configuration (defaults to 30s)
-	readTimeout := 30 * time.Second
-	if rt := lookup.get("HTTP_READ_TIMEOUT"); rt != "" {
-		if parsed, err := time.ParseDuration(rt); err == nil {
-			readTimeout = parsed
-		}
-	}
-
-	writeTimeout := 30 * time.Second
-	if wt := lookup.get("HTTP_WRITE_TIMEOUT"); wt != "" {
-		if parsed, err := time.ParseDuration(wt); err == nil {
-			writeTimeout = parsed
-		}
-	}
+	// Every numeric/duration var follows one rule (env.go): unset keeps the
+	// default, a set-but-invalid value is fatal. Durations need a unit.
+	port := envInt(lookup, "PORT", 8080, 1)
+	readTimeout := envPositiveDuration(lookup, "HTTP_READ_TIMEOUT", 30*time.Second)
+	writeTimeout := envPositiveDuration(lookup, "HTTP_WRITE_TIMEOUT", 30*time.Second)
 
 	// Authentication configuration
 	// At least one auth method must be enabled: password, GitHub OAuth, Google OAuth, or OIDC
@@ -258,15 +247,7 @@ func loadConfig(lookup lookupFunc) Config {
 	// Resolved once here and carried on the auth config: nothing downstream
 	// reads these env vars per request.
 	oauthConfig.InsecureDevMode = lookup.get("INSECURE_DEV_MODE") == "true"
-	oauthConfig.SessionIdleTimeout = auth.DefaultSessionIdleTimeout
-	if raw := lookup.get("SESSION_IDLE_TIMEOUT"); raw != "" {
-		if parsed, err := time.ParseDuration(raw); err != nil || parsed <= 0 {
-			logger.Warn("invalid env var, using default",
-				"var", "SESSION_IDLE_TIMEOUT", "value", raw, "default", auth.DefaultSessionIdleTimeout, "error", err)
-		} else {
-			oauthConfig.SessionIdleTimeout = parsed
-		}
-	}
+	oauthConfig.SessionIdleTimeout = envPositiveDuration(lookup, "SESSION_IDLE_TIMEOUT", auth.DefaultSessionIdleTimeout)
 	// Normalize FRONTEND_URL once so every "<FRONTEND_URL>/path" join (email
 	// links, share URLs, login redirects) avoids a "//path". Required; checked
 	// below with the other required vars.
@@ -288,7 +269,8 @@ func loadConfig(lookup lookupFunc) Config {
 		logger.Info("OAuth email auto-linking enabled (OAUTH_AUTO_LINK_EMAIL=true)")
 	}
 
-	// GitHub OAuth (optional)
+	// GitHub OAuth (optional). A partial set is skipped with a WARN (0gz5).
+	warnPartialProvider(lookup, "github", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_REDIRECT_URL")
 	githubClientID := lookup.get("GITHUB_CLIENT_ID")
 	githubClientSecret := lookup.get("GITHUB_CLIENT_SECRET")
 	githubRedirectURL := lookup.get("GITHUB_REDIRECT_URL")
@@ -301,6 +283,7 @@ func loadConfig(lookup lookupFunc) Config {
 	}
 
 	// Google OAuth (optional)
+	warnPartialProvider(lookup, "google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL")
 	googleClientID := lookup.get("GOOGLE_CLIENT_ID")
 	googleClientSecret := lookup.get("GOOGLE_CLIENT_SECRET")
 	googleRedirectURL := lookup.get("GOOGLE_REDIRECT_URL")
@@ -313,6 +296,7 @@ func loadConfig(lookup lookupFunc) Config {
 	}
 
 	// Generic OIDC (optional) — works with Okta, Auth0, Azure AD, Keycloak, etc.
+	warnPartialProvider(lookup, "oidc", "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL")
 	oidcIssuerURL := lookup.get("OIDC_ISSUER_URL")
 	oidcClientID := lookup.get("OIDC_CLIENT_ID")
 	oidcClientSecret := lookup.get("OIDC_CLIENT_SECRET")
@@ -357,14 +341,10 @@ func loadConfig(lookup lookupFunc) Config {
 			"hint", "set AUTH_PASSWORD_ENABLED=true, or configure GitHub OAuth (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_REDIRECT_URL), or configure Google OAuth, or configure OIDC (OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_REDIRECT_URL)")
 	}
 
-	// MAX_USERS: nil keeps auth.DefaultMaxUsers; 0 blocks new registrations.
-	if raw := lookup.get("MAX_USERS"); raw != "" {
-		if n, err := strconv.Atoi(raw); err != nil {
-			logger.Warn("invalid env var, using default",
-				"var", "MAX_USERS", "value", raw, "default", auth.DefaultMaxUsers, "error", err)
-		} else {
-			oauthConfig.MaxUsers = &n
-		}
+	// MAX_USERS: unset (nil) keeps auth.DefaultMaxUsers; 0 blocks new
+	// registrations.
+	if lookup.get("MAX_USERS") != "" {
+		oauthConfig.MaxUsers = new(envInt(lookup, "MAX_USERS", 0, 0))
 	}
 
 	// Validate required security configuration
@@ -427,23 +407,10 @@ func loadConfig(lookup lookupFunc) Config {
 	// Parse once into normalized origins for CORS, CSRF and crossOriginGuard.
 	allowedOrigins := api.ParseAllowedOrigins(rawAllowedOrigins)
 
-	smartRecap, err := analytics.LoadSmartRecapConfig(lookup.get)
-	if err != nil {
-		logFatal("invalid smart recap configuration", "error", err)
-	}
+	smartRecap := loadSmartRecapConfig(lookup)
 
-	// SHARE_DAILY_QUOTA: 0 disables the cap; a negative or non-numeric value
-	// fails startup so a typo can't silently disable the guard.
-	shareDailyQuota := api.DefaultShareDailyQuota
-	if raw := lookup.get("SHARE_DAILY_QUOTA"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
-			logFatal("invalid env var", "var", "SHARE_DAILY_QUOTA", "value", raw, "error", "must be an integer >= 0")
-		}
-		shareDailyQuota = n
-	}
-
-	saasFooter := lookup.get("ENABLE_SAAS_FOOTER") == "true"
+	// SHARE_DAILY_QUOTA: 0 disables the cap.
+	shareDailyQuota := envInt(lookup, "SHARE_DAILY_QUOTA", api.DefaultShareDailyQuota, 0)
 
 	// Email configuration (optional)
 	resendAPIKey := lookup.get("RESEND_API_KEY")
@@ -453,10 +420,7 @@ func loadConfig(lookup lookupFunc) Config {
 		emailFromName = "Confabulous Code"
 	}
 
-	emailRateLimitPerHour := 100 // Default: 100 emails per hour per user
-	if rateLimit := lookup.get("EMAIL_RATE_LIMIT_PER_HOUR"); rateLimit != "" {
-		fmt.Sscanf(rateLimit, "%d", &emailRateLimitPerHour)
-	}
+	emailRateLimitPerHour := envInt(lookup, "EMAIL_RATE_LIMIT_PER_HOUR", 100, 0) // per user
 
 	// Email is enabled only if both API key and from address are set
 	emailEnabled := resendAPIKey != "" && emailFromAddress != ""
@@ -475,7 +439,7 @@ func loadConfig(lookup lookupFunc) Config {
 			SupportEmail:        lookup.get("SUPPORT_EMAIL"),
 			SharesEnabled:       lookup.get("ENABLE_SHARE_CREATION") == "true",
 			ShareDailyQuota:     shareDailyQuota,
-			SaaSFooter:          saasFooter,
+			SaaSFooter:          lookup.get("ENABLE_SAAS_FOOTER") == "true",
 			OrgAnalytics:        lookup.get("ENABLE_ORG_ANALYTICS") == "true",
 			UpdateCheckDisabled: lookup.get("DISABLE_UPDATE_CHECK") == "true",
 			InsecureDevMode:     oauthConfig.InsecureDevMode,
@@ -483,8 +447,7 @@ func loadConfig(lookup lookupFunc) Config {
 			TrustedProxyHeaders: api.ParseTrustedProxyHeaders(lookup.get("TRUSTED_PROXY_HEADERS")),
 			StaticFilesDir:      lookup.get("STATIC_FILES_DIR"),
 			BackendURL:          lookup.get("BACKEND_URL"),
-			// SaaS serves its embedded table; self-host fetches updates.
-			Pricing: pricingsource.LoadConfig(lookup, saasFooter),
+			Pricing:             loadPricingConfig(lookup),
 		},
 		SuperAdminEmails:       lookup.get("SUPER_ADMIN_EMAILS"),
 		ShareAllSessions:       lookup.get("SHARE_ALL_SESSIONS_TO_AUTHENTICATED") == "true",

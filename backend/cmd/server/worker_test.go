@@ -47,29 +47,30 @@ func TestLoadWorkerConfig_ParsesCustomPollInterval(t *testing.T) {
 	}
 }
 
-func TestLoadWorkerConfig_KeepsDefaultPollIntervalWhenGarbage(t *testing.T) {
-	env := testEnv{}
-	env.Setenv("WORKER_MAX_SESSIONS", "50")
-	env.Setenv("WORKER_POLL_INTERVAL", "not-a-duration")
-
-	cfg := loadWorkerConfig(env.lookup)
-
-	if cfg.PollInterval != 30*time.Minute {
-		t.Errorf("PollInterval: want 30m default, got %s", cfg.PollInterval)
-	}
-}
-
-func TestLoadWorkerConfig_KeepsDefaultPollIntervalWhenZeroOrNegative(t *testing.T) {
-	cases := []string{"0s", "-1m"}
-	for _, v := range cases {
-		t.Run(v, func(t *testing.T) {
+// One strict parse rule (caxj D1): every set-but-invalid worker number or
+// duration is fatal at startup, naming the variable. Durations need a unit
+// (Go has no "d", so 30 days is "720h").
+func TestLoadWorkerConfig_FatalsOnInvalidValues(t *testing.T) {
+	for _, c := range []struct{ key, val string }{
+		{"WORKER_POLL_INTERVAL", "not-a-duration"},
+		{"WORKER_POLL_INTERVAL", "0s"},
+		{"WORKER_POLL_INTERVAL", "-1m"},
+		{"WORKER_MAX_SEARCH_INDEX_SESSIONS", "abc"},
+		{"WORKER_MAX_SEARCH_INDEX_SESSIONS", "0"},
+		{"WORKER_MAX_SEARCH_INDEX_SESSIONS", "-3"},
+		{"WORKER_SHARE_RETENTION", "not-a-duration"},
+		{"WORKER_SHARE_RETENTION", "30d"},
+		{"WORKER_SHARE_RETENTION", "0s"},
+		{"WORKER_SHARE_RETENTION", "-1h"},
+		{"WORKER_MAX_SESSIONS", "0"},
+		{"WORKER_MAX_SESSIONS", "-5"},
+		{"WORKER_MAX_SESSIONS", "abc"},
+	} {
+		t.Run(c.key+"="+c.val, func(t *testing.T) {
 			env := testEnv{}
 			env.Setenv("WORKER_MAX_SESSIONS", "50")
-			env.Setenv("WORKER_POLL_INTERVAL", v)
-			cfg := loadWorkerConfig(env.lookup)
-			if cfg.PollInterval != 30*time.Minute {
-				t.Errorf("PollInterval for %q: want 30m default, got %s", v, cfg.PollInterval)
-			}
+			env.Setenv(c.key, c.val)
+			requireFatalVar(t, withFatalRecover(t, func() { loadWorkerConfig(env.lookup) }), c.key)
 		})
 	}
 }
@@ -83,21 +84,6 @@ func TestLoadWorkerConfig_ParsesCustomMaxSearchIndexSessions(t *testing.T) {
 
 	if cfg.MaxSearchIndexSessions != 777 {
 		t.Errorf("MaxSearchIndexSessions: want 777, got %d", cfg.MaxSearchIndexSessions)
-	}
-}
-
-func TestLoadWorkerConfig_KeepsDefaultMaxSearchIndexSessionsWhenGarbageOrNonpositive(t *testing.T) {
-	cases := []string{"abc", "0", "-3"}
-	for _, v := range cases {
-		t.Run(v, func(t *testing.T) {
-			env := testEnv{}
-			env.Setenv("WORKER_MAX_SESSIONS", "50")
-			env.Setenv("WORKER_MAX_SEARCH_INDEX_SESSIONS", v)
-			cfg := loadWorkerConfig(env.lookup)
-			if cfg.MaxSearchIndexSessions != 200 {
-				t.Errorf("MaxSearchIndexSessions for %q: want 200 default, got %d", v, cfg.MaxSearchIndexSessions)
-			}
-		})
 	}
 }
 
@@ -150,22 +136,6 @@ func TestLoadWorkerConfig_ParsesCustomShareRetention(t *testing.T) {
 	}
 }
 
-func TestLoadWorkerConfig_KeepsDefaultShareRetentionWhenGarbageOrNonpositive(t *testing.T) {
-	// time.ParseDuration rejects "30d"; non-positive values are ignored too.
-	cases := []string{"not-a-duration", "30d", "0s", "-1h"}
-	for _, v := range cases {
-		t.Run(v, func(t *testing.T) {
-			env := testEnv{}
-			env.Setenv("WORKER_MAX_SESSIONS", "50")
-			env.Setenv("WORKER_SHARE_RETENTION", v)
-			cfg := loadWorkerConfig(env.lookup)
-			if cfg.ShareRetention != 30*24*time.Hour {
-				t.Errorf("ShareRetention for %q: want 720h default, got %s", v, cfg.ShareRetention)
-			}
-		})
-	}
-}
-
 func TestLoadWorkerConfig_FatalsWhenMaxSessionsMissing(t *testing.T) {
 	env := testEnv{}
 
@@ -173,39 +143,6 @@ func TestLoadWorkerConfig_FatalsWhenMaxSessionsMissing(t *testing.T) {
 	requireFatalVar(t, got, "WORKER_MAX_SESSIONS")
 	if !strings.Contains(got.msg, "missing required env var") {
 		t.Errorf("fatal msg: %q", got.msg)
-	}
-}
-
-func TestLoadWorkerConfig_FatalsWhenMaxSessionsZero(t *testing.T) {
-	env := testEnv{}
-	env.Setenv("WORKER_MAX_SESSIONS", "0")
-
-	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
-	if !strings.Contains(got.msg, "invalid WORKER_MAX_SESSIONS") {
-		t.Errorf("fatal msg: %q", got.msg)
-	}
-}
-
-func TestLoadWorkerConfig_FatalsWhenMaxSessionsNegative(t *testing.T) {
-	env := testEnv{}
-	env.Setenv("WORKER_MAX_SESSIONS", "-5")
-
-	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
-	if got == nil {
-		t.Fatal("expected logFatal")
-	}
-}
-
-func TestLoadWorkerConfig_FatalsWhenMaxSessionsNotInteger(t *testing.T) {
-	env := testEnv{}
-	env.Setenv("WORKER_MAX_SESSIONS", "abc")
-
-	got := withFatalRecover(t, func() { loadWorkerConfig(env.lookup) })
-	if got == nil {
-		t.Fatal("expected logFatal")
 	}
 }
 
@@ -388,6 +325,9 @@ func TestLoadPrecomputeConfig_FatalsOnInvalidSmartRecapConfig(t *testing.T) {
 		{"invalid provider even when disabled", "SMART_RECAP_LLM_PROVIDER", "gemini"},
 		{"negative quota", "SMART_RECAP_QUOTA_LIMIT", "-1"},
 		{"non-integer quota", "SMART_RECAP_QUOTA_LIMIT", "abc"},
+		{"negative output token cap", "SMART_RECAP_MAX_OUTPUT_TOKENS", "-1"},
+		{"non-integer output token cap", "SMART_RECAP_MAX_OUTPUT_TOKENS", "lots"},
+		{"non-integer transcript token cap", "SMART_RECAP_MAX_TRANSCRIPT_TOKENS", "50k"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			env := testEnv{}
@@ -462,57 +402,29 @@ func TestLoadStalenessThresholds_ParsesAllFiveFields(t *testing.T) {
 	}
 }
 
-func TestLoadStalenessThresholds_SilentlyKeepsDefaultForOutOfRangePct(t *testing.T) {
+// Staleness thresholds follow the same strict rule: out-of-range, negative or
+// unparseable values are fatal and name the prefixed variable.
+func TestLoadStalenessThresholds_FatalsOnInvalidValues(t *testing.T) {
 	defaults := analytics.DefaultRegularCardsThresholds()
-	for _, v := range []string{"1.5", "-0.2"} {
-		t.Run("pct="+v, func(t *testing.T) {
+	for _, c := range []struct{ suffix, val string }{
+		{"_THRESHOLD_PCT", "1.5"},
+		{"_THRESHOLD_PCT", "-0.2"},
+		{"_THRESHOLD_PCT", "abc"},
+		{"_BASE_MIN_LINES", "-3"},
+		{"_BASE_MIN_LINES", "xyz"},
+		{"_BASE_MIN_TIME", "-5m"},
+		{"_BASE_MIN_TIME", "5"},
+		{"_MIN_INITIAL_LINES", "-1"},
+		{"_MIN_INITIAL_LINES", "qqq"},
+		{"_MIN_SESSION_AGE", "-2m"},
+		{"_MIN_SESSION_AGE", "garbage"},
+	} {
+		key := "WORKER_RECAP" + c.suffix
+		t.Run(key+"="+c.val, func(t *testing.T) {
 			env := testEnv{}
-			env.Setenv("WORKER_REGULAR_THRESHOLD_PCT", v)
-			got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
-			if got.ThresholdPct != defaults.ThresholdPct {
-				t.Errorf("ThresholdPct for %q: want default %f, got %f", v, defaults.ThresholdPct, got.ThresholdPct)
-			}
+			env.Setenv(key, c.val)
+			requireFatalVar(t, withFatalRecover(t, func() { loadStalenessThresholds(env.lookup, "WORKER_RECAP", defaults) }), key)
 		})
-	}
-}
-
-func TestLoadStalenessThresholds_SilentlyKeepsDefaultForNegativeIntOrDuration(t *testing.T) {
-	defaults := analytics.DefaultRegularCardsThresholds()
-	env := testEnv{}
-	env.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "-3")
-	env.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "-5m")
-	env.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "-1")
-	env.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "-2m")
-
-	got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
-
-	if got.BaseMinLines != defaults.BaseMinLines {
-		t.Errorf("BaseMinLines: want default %d, got %d", defaults.BaseMinLines, got.BaseMinLines)
-	}
-	if got.BaseMinTime != defaults.BaseMinTime {
-		t.Errorf("BaseMinTime: want default %s, got %s", defaults.BaseMinTime, got.BaseMinTime)
-	}
-	if got.MinInitialLines != defaults.MinInitialLines {
-		t.Errorf("MinInitialLines: want default %d, got %d", defaults.MinInitialLines, got.MinInitialLines)
-	}
-	if got.MinSessionAge != defaults.MinSessionAge {
-		t.Errorf("MinSessionAge: want default %s, got %s", defaults.MinSessionAge, got.MinSessionAge)
-	}
-}
-
-func TestLoadStalenessThresholds_SilentlyKeepsDefaultForGarbageString(t *testing.T) {
-	defaults := analytics.DefaultRegularCardsThresholds()
-	env := testEnv{}
-	env.Setenv("WORKER_REGULAR_THRESHOLD_PCT", "abc")
-	env.Setenv("WORKER_REGULAR_BASE_MIN_LINES", "xyz")
-	env.Setenv("WORKER_REGULAR_BASE_MIN_TIME", "not-a-duration")
-	env.Setenv("WORKER_REGULAR_MIN_INITIAL_LINES", "qqq")
-	env.Setenv("WORKER_REGULAR_MIN_SESSION_AGE", "garbage")
-
-	got := loadStalenessThresholds(env.lookup, "WORKER_REGULAR", defaults)
-
-	if got != defaults {
-		t.Errorf("want defaults preserved, got %+v", got)
 	}
 }
 

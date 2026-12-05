@@ -1,9 +1,7 @@
 package analytics
 
 import (
-	"fmt"
-	"strconv"
-
+	"github.com/ConfabulousDev/confab-web/internal/envparse"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
 
@@ -34,33 +32,42 @@ type SmartRecapConfig struct {
 // SMART_RECAP_QUOTA_LIMIT, SMART_RECAP_MAX_OUTPUT_TOKENS,
 // SMART_RECAP_MAX_TRANSCRIPT_TOKENS and TEST_SMART_RECAP_BASE_URL.
 //
-// An invalid SMART_RECAP_LLM_PROVIDER (even with recap disabled) or an invalid
-// SMART_RECAP_QUOTA_LIMIT returns an error; the caller decides how to exit.
-// A missing key or model is not an error: it logs a warning (when recap was
-// requested) and returns Enabled=false. Invalid token caps are ignored.
+// An invalid SMART_RECAP_LLM_PROVIDER (even with recap disabled), or a
+// SMART_RECAP_QUOTA_LIMIT / SMART_RECAP_MAX_*_TOKENS value that is not an
+// integer >= 0 (envparse.Int, the shared startup parse rule), returns an
+// error; the caller decides how to exit. A missing key or model is not an
+// error: it logs a warning (when recap was requested) and returns
+// Enabled=false. Token caps of 0 or unset mean the defaults.
 func LoadSmartRecapConfig(getenv func(string) string) (SmartRecapConfig, error) {
 	llmConfig, err := ResolveSmartRecapLLMConfig(getenv)
 	if err != nil {
 		return SmartRecapConfig{}, err
 	}
 	config := SmartRecapConfig{
-		Enabled:             getenv("SMART_RECAP_ENABLED") == "true",
-		Provider:            llmConfig.Provider,
-		APIKey:              llmConfig.APIKey,
-		Model:               llmConfig.Model,
-		LockTimeoutSeconds:  SmartRecapLockTimeoutSecs,
-		MaxOutputTokens:     positiveIntOrZero(getenv("SMART_RECAP_MAX_OUTPUT_TOKENS")),
-		MaxTranscriptTokens: positiveIntOrZero(getenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS")),
-		BaseURL:             getenv("TEST_SMART_RECAP_BASE_URL"),
+		Enabled:            getenv("SMART_RECAP_ENABLED") == "true",
+		Provider:           llmConfig.Provider,
+		APIKey:             llmConfig.APIKey,
+		Model:              llmConfig.Model,
+		LockTimeoutSeconds: SmartRecapLockTimeoutSecs,
+		BaseURL:            getenv("TEST_SMART_RECAP_BASE_URL"),
 	}
 
-	// Positive integer = cap, 0 or unset = unlimited.
-	if quotaStr := getenv("SMART_RECAP_QUOTA_LIMIT"); quotaStr != "" {
-		quota, err := strconv.Atoi(quotaStr)
-		if err != nil || quota < 0 {
-			return SmartRecapConfig{}, fmt.Errorf("invalid SMART_RECAP_QUOTA_LIMIT %q: must be a non-negative integer", quotaStr)
+	// Each is an integer >= 0 or unset (0). Quota: positive = cap, 0 =
+	// unlimited. Token caps: 0 = DefaultMaxOutputTokens /
+	// DefaultMaxTranscriptTokens.
+	for _, v := range []struct {
+		key string
+		dst *int
+	}{
+		{"SMART_RECAP_QUOTA_LIMIT", &config.QuotaLimit},
+		{"SMART_RECAP_MAX_OUTPUT_TOKENS", &config.MaxOutputTokens},
+		{"SMART_RECAP_MAX_TRANSCRIPT_TOKENS", &config.MaxTranscriptTokens},
+	} {
+		n, err := envparse.Int(v.key, getenv(v.key), 0, 0)
+		if err != nil {
+			return SmartRecapConfig{}, err
 		}
-		config.QuotaLimit = quota
+		*v.dst = n
 	}
 
 	if llmConfig.MissingVar != "" {
@@ -71,15 +78,6 @@ func LoadSmartRecapConfig(getenv func(string) string) (SmartRecapConfig, error) 
 		config.Enabled = false
 	}
 	return config, nil
-}
-
-// positiveIntOrZero parses s as a positive integer, returning 0 when s is
-// empty, unparseable or not positive.
-func positiveIntOrZero(s string) int {
-	if n, err := strconv.Atoi(s); err == nil && n > 0 {
-		return n
-	}
-	return 0
 }
 
 // GeneratorConfig returns the SmartRecapGeneratorConfig for this config.

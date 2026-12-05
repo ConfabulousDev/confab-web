@@ -273,6 +273,8 @@ docker compose up -d
 
 Migrations are idempotent — safe to run multiple times. The `migrate` service exits after completion. If you run with HTTPS, keep `--profile caddy` on the `up` command.
 
+**Invalid numbers and durations now stop startup.** Since the release that introduced strict config parsing, a numeric or duration environment variable that is set but invalid stops the server and worker at startup with an error naming the variable. Previously most such values were silently replaced by the default. Before upgrading, check `PORT`, `HTTP_READ_TIMEOUT` / `HTTP_WRITE_TIMEOUT` (durations need a unit, e.g. `30s`), `SESSION_IDLE_TIMEOUT`, `MAX_USERS`, `EMAIL_RATE_LIMIT_PER_HOUR`, `DB_CONN_MAX_IDLE_TIME`, `PRICING_REFRESH_INTERVAL`, the `WORKER_*` intervals and thresholds, and `SMART_RECAP_MAX_*_TOKENS`. See the [configuration reference](/self-hosting/configuration/) for the rule.
+
 ## 10. Security checklist
 
 Before exposing your instance to the internet:
