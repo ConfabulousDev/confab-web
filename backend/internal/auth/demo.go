@@ -115,11 +115,13 @@ func BootstrapDemoIdentity(ctx context.Context, database *db.DB, email, csrfSecr
 
 // AutoImpersonateIfDemo is the fallback called by RequireSession /
 // RequireSessionOrAPIKey / OptionalAuth after real auth fails. When
-// demoEmail is set, looks up the demo user, sets the shared cookie if
-// the incoming request didn't carry it, and returns the resolved auth.
-// Returns nil when demoEmail is empty (zero-behavior-change guard) or
-// when the lookup fails.
-func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.DB, demoEmail, csrfSecret string) *sessionAuthResult {
+// config.DemoIdentityEmail is set, looks up the demo user, sets the shared
+// cookie if the incoming request didn't carry it, and returns the resolved auth.
+// Returns nil when config.DemoIdentityEmail is empty (zero-behavior-change
+// guard) or when the lookup fails. The shared session ID is keyed by
+// config.CSRFSecretKey; the cookie's Secure flag follows config.InsecureDevMode.
+func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.DB, config *OAuthConfig) *sessionAuthResult {
+	demoEmail := config.DemoIdentityEmail
 	if demoEmail == "" {
 		return nil
 	}
@@ -127,7 +129,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 	ctx := r.Context()
 	log := logger.Ctx(ctx)
 	authStore := &dbauth.Store{DB: database}
-	sharedID := DemoSessionCookieID(csrfSecret, demoEmail)
+	sharedID := DemoSessionCookieID(config.CSRFSecretKey, demoEmail)
 
 	// The demo shared session is EXEMPT from the idle gate (60j6): it sits idle
 	// between anonymous visitors and would otherwise be force-rejected, and the
@@ -166,7 +168,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 			Path:     "/",
 			Expires:  time.Now().UTC().Add(demoSessionExpiry),
 			HttpOnly: true,
-			Secure:   cookieSecure(),
+			Secure:   config.cookieSecure(),
 			SameSite: http.SameSiteLaxMode,
 		})
 	}

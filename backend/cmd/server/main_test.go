@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ConfabulousDev/confab-web/internal/auth"
 )
 
 func TestLoadConfig_DefaultsWhenOnlyRequiredEnvSet(t *testing.T) {
@@ -358,11 +360,75 @@ func TestLoadConfig_TrimsFrontendURLTrailingSlash(t *testing.T) {
 			setRequiredServerEnv(t)
 			t.Setenv("FRONTEND_URL", tt.in)
 
-			if got := withFatalRecover(t, func() { loadConfig() }); got != nil {
+			var cfg Config
+			if got := withFatalRecover(t, func() { cfg = loadConfig() }); got != nil {
 				t.Fatalf("FRONTEND_URL=%q must be accepted, got fatal %q", tt.in, got.msg)
 			}
-			if got := os.Getenv("FRONTEND_URL"); got != tt.want {
-				t.Errorf("FRONTEND_URL after loadConfig: want %q, got %q", tt.want, got)
+			if got := cfg.OAuthConfig.FrontendURL; got != tt.want {
+				t.Errorf("OAuthConfig.FrontendURL: want %q, got %q", tt.want, got)
+			}
+			// The trimmed value lives on the config only: loadConfig no longer
+			// writes it back into the process environment (caxj).
+			if got := os.Getenv("FRONTEND_URL"); got != tt.in {
+				t.Errorf("FRONTEND_URL env after loadConfig: want the raw %q, got %q", tt.in, got)
+			}
+		})
+	}
+}
+
+// SESSION_IDLE_TIMEOUT is resolved once at startup into the auth config. An
+// unset, invalid, zero or negative value keeps the 48h default, and an invalid
+// value logs exactly one WARN at load (never per request).
+func TestLoadConfig_ResolvesSessionIdleTimeoutOnce(t *testing.T) {
+	cases := []struct {
+		name     string
+		val      string
+		want     time.Duration
+		wantWarn bool
+	}{
+		{"unset → default", "", auth.DefaultSessionIdleTimeout, false},
+		{"valid 1h", "1h", time.Hour, false},
+		{"valid 30m", "30m", 30 * time.Minute, false},
+		{"unparseable → default + warn", "soon", auth.DefaultSessionIdleTimeout, true},
+		{"zero → default + warn", "0s", auth.DefaultSessionIdleTimeout, true},
+		{"negative → default + warn", "-5m", auth.DefaultSessionIdleTimeout, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("SESSION_IDLE_TIMEOUT", c.val)
+
+			var cfg Config
+			logs := captureLogs(t, func() { cfg = loadConfig() })
+
+			if got := cfg.OAuthConfig.SessionIdleTimeout; got != c.want {
+				t.Errorf("SessionIdleTimeout = %v, want %v", got, c.want)
+			}
+			warns := strings.Count(logs, `"SESSION_IDLE_TIMEOUT"`)
+			if c.wantWarn && warns != 1 {
+				t.Errorf("want exactly one WARN naming SESSION_IDLE_TIMEOUT, got %d in %s", warns, logs)
+			}
+			if !c.wantWarn && warns != 0 {
+				t.Errorf("want no SESSION_IDLE_TIMEOUT WARN, got %d in %s", warns, logs)
+			}
+		})
+	}
+}
+
+// INSECURE_DEV_MODE is resolved once into the auth config; anything but "true"
+// keeps the secure default.
+func TestLoadConfig_ResolvesInsecureDevMode(t *testing.T) {
+	for _, c := range []struct {
+		val  string
+		want bool
+	}{{"", false}, {"false", false}, {"1", false}, {"true", true}} {
+		t.Run(c.val, func(t *testing.T) {
+			clearServerEnv(t)
+			setRequiredServerEnv(t)
+			t.Setenv("INSECURE_DEV_MODE", c.val)
+			if got := loadConfig().OAuthConfig.InsecureDevMode; got != c.want {
+				t.Errorf("InsecureDevMode = %v, want %v (INSECURE_DEV_MODE=%q)", got, c.want, c.val)
 			}
 		})
 	}

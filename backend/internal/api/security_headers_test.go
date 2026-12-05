@@ -10,7 +10,7 @@ import (
 func cspFor(t *testing.T, staticDir string) string {
 	t.Helper()
 	t.Setenv("STATIC_FILES_DIR", staticDir)
-	h := securityHeadersMiddleware()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := securityHeadersMiddleware(false)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	csp := rec.Header().Get("Content-Security-Policy")
@@ -97,5 +97,67 @@ func TestCSPScriptSrcAllowsNoInlineOrEvalInAnyMode(t *testing.T) {
 				t.Errorf("STATIC_FILES_DIR=%q: script-src must not contain %s; got %q", staticDir, bad, scriptSrc)
 			}
 		}
+	}
+}
+
+// HSTS follows the startup dev-mode flag, not a per-request env read: present
+// unless InsecureDevMode (caxj).
+func TestSecurityHeaders_HSTSFollowsDevMode(t *testing.T) {
+	t.Setenv("INSECURE_DEV_MODE", "true") // ignored: the parameter decides
+	cases := []struct {
+		name     string
+		devMode  bool
+		wantHSTS string
+	}{
+		{"production sends HSTS", false, "max-age=31536000; includeSubDomains"},
+		{"dev mode omits HSTS", true, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := securityHeadersMiddleware(c.devMode)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			if got := rec.Header().Get("Strict-Transport-Security"); got != c.wantHSTS {
+				t.Errorf("Strict-Transport-Security = %q, want %q", got, c.wantHSTS)
+			}
+		})
+	}
+}
+
+// The www → apex redirect keeps plain http only in dev mode for a non-TLS
+// request; production always redirects to https. Non-www hosts pass through.
+func TestWWWRedirect_SchemeFollowsDevMode(t *testing.T) {
+	t.Setenv("INSECURE_DEV_MODE", "true") // ignored: the parameter decides
+	cases := []struct {
+		name         string
+		devMode      bool
+		host         string
+		wantLocation string // "" means pass through
+	}{
+		{"production redirects to https", false, "www.example.com", "https://example.com/p?q=1"},
+		{"dev mode keeps http", true, "www.example.com:8080", "http://example.com:8080/p?q=1"},
+		{"apex host passes through", false, "example.com", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			called := false
+			h := wwwRedirectMiddleware(c.devMode)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+			req := httptest.NewRequest(http.MethodGet, "/p?q=1", nil)
+			req.Host = c.host
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if c.wantLocation == "" {
+				if !called || rec.Code != http.StatusOK {
+					t.Errorf("non-www host must pass through; called=%v status=%d", called, rec.Code)
+				}
+				return
+			}
+			if rec.Code != http.StatusMovedPermanently {
+				t.Fatalf("status = %d, want 301", rec.Code)
+			}
+			if loc := rec.Header().Get("Location"); loc != c.wantLocation {
+				t.Errorf("Location = %q, want %q", loc, c.wantLocation)
+			}
+		})
 	}
 }

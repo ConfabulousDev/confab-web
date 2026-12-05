@@ -8,7 +8,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -280,14 +279,14 @@ func HandleDeviceToken(database *db.DB, allowedDomains []string) http.HandlerFun
 
 // HandleDevicePage serves the device verification page
 // GET /auth/device
-func HandleDevicePage(database *db.DB) http.HandlerFunc {
+func HandleDevicePage(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Get pre-filled code from query param
 		prefilledCode := r.URL.Query().Get("code")
 
 		// If not logged in (no, expired, idle or inactive session), redirect
 		// directly to login selector
-		if trySessionAuth(r, database) == nil {
+		if trySessionAuth(r, database, config) == nil {
 			redirectURL := "/auth/device"
 			if prefilledCode != "" {
 				redirectURL = "/auth/device?code=" + url.QueryEscape(prefilledCode)
@@ -307,7 +306,7 @@ func HandleDevicePage(database *db.DB) http.HandlerFunc {
 
 // HandleDeviceVerify handles the form submission to verify a device code
 // POST /auth/device/verify
-func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFunc {
+func HandleDeviceVerify(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 	authStore := &dbauth.Store{DB: database}
 	// Per-verifier failed-attempt lockout (in-memory, no migration). Keyed by
 	// the verifier's user ID so a logged-in attacker can't brute-force
@@ -334,7 +333,7 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 
 		// Must be logged in with an active account: a missing, expired, idle or
 		// inactive session is sent to login (dxys).
-		session := trySessionAuth(r, database)
+		session := trySessionAuth(r, database, config)
 		if session == nil {
 			http.Redirect(w, r, loginRedirect, http.StatusTemporaryRedirect)
 			return
@@ -345,7 +344,7 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 		// the shared demo cookie could otherwise mint a CLI device.
 		if session.userReadOnly {
 			log.Warn("Device verify blocked for read-only user", "user_id", session.userID)
-			html := generateDeviceResultHTML(false, "This identity cannot authorize devices. Log in with your own account.")
+			html := generateDeviceResultHTML(false, "This identity cannot authorize devices. Log in with your own account.", config.FrontendURL)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
 			w.Write([]byte(html))
@@ -353,9 +352,9 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 		}
 
 		// Check email domain restriction before authorizing device code
-		if !validation.IsAllowedEmailDomain(session.userEmail, allowedDomains) {
+		if !validation.IsAllowedEmailDomain(session.userEmail, config.AllowedEmailDomains) {
 			log.Warn("Email domain not permitted in device verify", "email", session.userEmail)
-			html := generateDeviceResultHTML(false, "Your email domain is not permitted. Contact your administrator.")
+			html := generateDeviceResultHTML(false, "Your email domain is not permitted. Contact your administrator.", config.FrontendURL)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
 			w.Write([]byte(html))
@@ -367,7 +366,7 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 		limiterKey := strconv.FormatInt(session.userID, 10)
 		if verifyLimiter.Locked(limiterKey) {
 			log.Warn("Device verify locked out after repeated failures", "user_id", session.userID)
-			html := generateDeviceResultHTML(false, "Too many attempts. Please wait a few minutes and try again.")
+			html := generateDeviceResultHTML(false, "Too many attempts. Please wait a few minutes and try again.", config.FrontendURL)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusTooManyRequests)
 			w.Write([]byte(html))
@@ -388,7 +387,7 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 			verifyLimiter.RecordFailure(limiterKey)
 			log.Warn("Device code authorization failed", "error", err, "user_code", userCode)
 			// Show error page
-			html := generateDeviceResultHTML(false, "Invalid or expired code. Please try again.")
+			html := generateDeviceResultHTML(false, "Invalid or expired code. Please try again.", config.FrontendURL)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(html))
@@ -399,7 +398,7 @@ func HandleDeviceVerify(database *db.DB, allowedDomains []string) http.HandlerFu
 		log.Info("Device code authorized", "user_code", userCode, "user_id", session.userID)
 
 		// Show success page
-		html := generateDeviceResultHTML(true, "Device authorized! You can close this window and return to your terminal.")
+		html := generateDeviceResultHTML(true, "Device authorized! You can close this window and return to your terminal.", config.FrontendURL)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(html))
@@ -508,14 +507,15 @@ func generateDevicePageHTML(prefilledCode string) string {
 }
 
 // generateDeviceResultHTML generates the HTML for the device authorization result page.
+// On success it links home to frontendURL (omitted when empty).
 // NOTE: Inline HTML is intentional - see comment on generateDevicePageHTML.
-func generateDeviceResultHTML(success bool, message string) string {
+func generateDeviceResultHTML(success bool, message, frontendURL string) string {
 	var icon, iconColor, title, homeLink string
 	if success {
 		icon = "✓"
 		iconColor = "#16a34a"
 		title = "Success!"
-		if frontendURL := os.Getenv("FRONTEND_URL"); frontendURL != "" {
+		if frontendURL != "" {
 			homeLink = fmt.Sprintf(`<a href="%s" class="home-link">Go to Confabulous Code</a>`, frontendURL)
 		}
 	} else {

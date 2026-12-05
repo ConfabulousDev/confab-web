@@ -29,8 +29,7 @@ func TestGenerateDevicePageHTML(t *testing.T) {
 
 func TestGenerateDeviceResultHTML(t *testing.T) {
 	t.Run("success path", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "https://app.example.com")
-		html := generateDeviceResultHTML(true, "all good")
+		html := generateDeviceResultHTML(true, "all good", "https://app.example.com")
 		if !strings.Contains(html, "Success!") {
 			t.Error("missing success title")
 		}
@@ -38,20 +37,27 @@ func TestGenerateDeviceResultHTML(t *testing.T) {
 			t.Error("missing message")
 		}
 		if !strings.Contains(html, "https://app.example.com") {
-			t.Error("home link should be rendered when FRONTEND_URL set")
+			t.Error("home link should be rendered when the frontend URL is set")
 		}
 	})
 
-	t.Run("success path without FRONTEND_URL", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "")
-		html := generateDeviceResultHTML(true, "ok")
+	t.Run("success path without a frontend URL", func(t *testing.T) {
+		html := generateDeviceResultHTML(true, "ok", "")
 		if strings.Contains(html, `class="home-link"`) {
-			t.Error("home link should be omitted when FRONTEND_URL unset")
+			t.Error("home link should be omitted when the frontend URL is empty")
+		}
+	})
+
+	t.Run("home link ignores FRONTEND_URL in the environment", func(t *testing.T) {
+		t.Setenv("FRONTEND_URL", "https://env.example.com")
+		html := generateDeviceResultHTML(true, "ok", "https://cfg.example.com")
+		if strings.Contains(html, "env.example.com") || !strings.Contains(html, "https://cfg.example.com") {
+			t.Error("home link must come from the frontend URL argument, not the environment")
 		}
 	})
 
 	t.Run("failure path", func(t *testing.T) {
-		html := generateDeviceResultHTML(false, "something broke")
+		html := generateDeviceResultHTML(false, "something broke", "https://app.example.com")
 		if !strings.Contains(html, "Error") {
 			t.Error("missing error title")
 		}

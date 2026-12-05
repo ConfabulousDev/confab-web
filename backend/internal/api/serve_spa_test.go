@@ -31,6 +31,20 @@ func newSPAServerWithIndex(t *testing.T, demoEmail, indexHTML string) http.Handl
 // files (name relative to the dir → contents).
 func newSPAServerWithFiles(t *testing.T, demoEmail string, files map[string]string) http.Handler {
 	t.Helper()
+	return newSPAServerWithConfig(t, &auth.OAuthConfig{DemoIdentityEmail: demoEmail}, files)
+}
+
+// newOGServer is newSPAServerWithIndex over testOGIndexHTML with the given
+// startup frontend URL (OAuthConfig.FrontendURL, already trimmed by loadConfig).
+func newOGServer(t *testing.T, demoEmail, frontendURL string) http.Handler {
+	t.Helper()
+	return newSPAServerWithConfig(t, &auth.OAuthConfig{DemoIdentityEmail: demoEmail, FrontendURL: frontendURL},
+		map[string]string{"index.html": testOGIndexHTML})
+}
+
+// newSPAServerWithConfig builds the SPA router over a static dir holding files.
+func newSPAServerWithConfig(t *testing.T, cfg *auth.OAuthConfig, files map[string]string) http.Handler {
+	t.Helper()
 	// Keep NewServer offline: SaaS mode blanks the pricing fetch URL, and the
 	// update check is disabled.
 	t.Setenv("ENABLE_SAAS_FOOTER", "true")
@@ -41,7 +55,7 @@ func newSPAServerWithFiles(t *testing.T, demoEmail string, files map[string]stri
 			t.Fatal(err)
 		}
 	}
-	s := NewServer(nil, nil, &auth.OAuthConfig{DemoIdentityEmail: demoEmail}, nil, BuildInfo{})
+	s := NewServer(nil, nil, cfg, nil, BuildInfo{})
 	t.Cleanup(s.Close)
 	return s.serveSPA(dir)
 }
@@ -206,8 +220,7 @@ const wantAbsoluteOGImage = `content="https://x.example/og-image.png"`
 // serveSPA rewrites the relative /og-image.png to FRONTEND_URL + /og-image.png
 // at startup. A trailing slash is stripped earlier, by loadConfig.
 func TestServeSPAInjectsAbsoluteOGImageURL(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "https://x.example")
-	h := newSPAServerWithIndex(t, "", testOGIndexHTML)
+	h := newOGServer(t, "", "https://x.example")
 	for _, path := range []string{"/", "/sessions/abc"} {
 		body := getBody(t, h, path)
 		if n := strings.Count(body, wantAbsoluteOGImage); n != 2 {
@@ -223,8 +236,7 @@ func TestServeSPAInjectsAbsoluteOGImageURL(t *testing.T) {
 }
 
 func TestServeSPAOGImageURLWithoutTrailingSlash(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "https://x.example")
-	body := getBody(t, newSPAServerWithIndex(t, "", testOGIndexHTML), "/")
+	body := getBody(t, newOGServer(t, "", "https://x.example"), "/")
 	if n := strings.Count(body, wantAbsoluteOGImage); n != 2 {
 		t.Errorf("og image URLs must be absolute; found %d in %q", n, body)
 	}
@@ -233,8 +245,8 @@ func TestServeSPAOGImageURLWithoutTrailingSlash(t *testing.T) {
 // Without FRONTEND_URL there is no origin to build from, so the relative
 // path is left alone rather than rewritten to a bare "/og-image.png" host.
 func TestServeSPALeavesOGImageRelativeWithoutFrontendURL(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "")
-	if body := getBody(t, newSPAServerWithIndex(t, "", testOGIndexHTML), "/"); body != testOGIndexHTML {
+	t.Setenv("FRONTEND_URL", "https://env.example") // ignored: config is the only source
+	if body := getBody(t, newOGServer(t, "", ""), "/"); body != testOGIndexHTML {
 		t.Errorf("index.html must be unchanged without FRONTEND_URL; got %q", body)
 	}
 }
@@ -242,8 +254,7 @@ func TestServeSPALeavesOGImageRelativeWithoutFrontendURL(t *testing.T) {
 // The OG rewrite composes with the demo identity meta: both apply, and the
 // meta is still injected exactly once before </head>.
 func TestServeSPAOGImageInjectionKeepsDemoIdentityMeta(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "https://x.example")
-	body := getBody(t, newSPAServerWithIndex(t, "demo@confabulous.dev", testOGIndexHTML), "/")
+	body := getBody(t, newOGServer(t, "demo@confabulous.dev", "https://x.example"), "/")
 	if n := strings.Count(body, wantDemoMeta); n != 1 {
 		t.Fatalf("demo identity meta must be injected exactly once; found %d in %q", n, body)
 	}
@@ -259,8 +270,7 @@ func TestServeSPAOGImageInjectionKeepsDemoIdentityMeta(t *testing.T) {
 // FRONTEND_URL is operator config, but it lands inside an HTML attribute, so
 // it is attribute-escaped: a stray quote cannot break out of content="...".
 func TestServeSPAEscapesFrontendURLInOGImage(t *testing.T) {
-	t.Setenv("FRONTEND_URL", `https://x.example/"><script>`)
-	body := getBody(t, newSPAServerWithIndex(t, "", testOGIndexHTML), "/")
+	body := getBody(t, newOGServer(t, "", `https://x.example/"><script>`), "/")
 	if strings.Contains(body, `"><script>`) {
 		t.Fatalf("FRONTEND_URL must be HTML-escaped in the og image URL; got %q", body)
 	}

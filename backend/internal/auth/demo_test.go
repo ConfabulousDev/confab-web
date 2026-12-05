@@ -186,7 +186,7 @@ func TestAutoImpersonateIfDemo_NilWhenDemoEmailEmpty(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 	rr := httptest.NewRecorder()
 
-	res := AutoImpersonateIfDemo(rr, req, nil, "", "secret")
+	res := AutoImpersonateIfDemo(rr, req, nil, &OAuthConfig{CSRFSecretKey: "secret"})
 	if res != nil {
 		t.Errorf("AutoImpersonateIfDemo returned non-nil with empty demoEmail: %+v", res)
 	}

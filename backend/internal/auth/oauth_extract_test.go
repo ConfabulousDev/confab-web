@@ -65,7 +65,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "oauth_verifier", Value: "v"})
 		rec := httptest.NewRecorder()
 
-		_, _, err := validateOAuthCallback(rec, req)
+		_, _, err := (&OAuthConfig{}).validateOAuthCallback(rec, req)
 		if err == nil {
 			t.Fatal("expected error for missing state cookie")
 		}
@@ -77,7 +77,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "oauth_verifier", Value: "v"})
 		rec := httptest.NewRecorder()
 
-		_, _, err := validateOAuthCallback(rec, req)
+		_, _, err := (&OAuthConfig{}).validateOAuthCallback(rec, req)
 		if err == nil {
 			t.Fatal("expected error for state mismatch")
 		}
@@ -89,7 +89,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 		// no oauth_verifier
 		rec := httptest.NewRecorder()
 
-		_, _, err := validateOAuthCallback(rec, req)
+		_, _, err := (&OAuthConfig{}).validateOAuthCallback(rec, req)
 		if err == nil {
 			t.Fatal("expected error for missing verifier cookie")
 		}
@@ -101,7 +101,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "oauth_verifier", Value: ""})
 		rec := httptest.NewRecorder()
 
-		_, _, err := validateOAuthCallback(rec, req)
+		_, _, err := (&OAuthConfig{}).validateOAuthCallback(rec, req)
 		if err == nil {
 			t.Fatal("expected error for empty verifier cookie")
 		}
@@ -113,7 +113,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "oauth_verifier", Value: "v"})
 		rec := httptest.NewRecorder()
 
-		_, _, err := validateOAuthCallback(rec, req)
+		_, _, err := (&OAuthConfig{}).validateOAuthCallback(rec, req)
 		if err == nil {
 			t.Fatal("expected error for missing code")
 		}
@@ -125,7 +125,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "oauth_verifier", Value: "the_verifier"})
 		rec := httptest.NewRecorder()
 
-		code, verifier, err := validateOAuthCallback(rec, req)
+		code, verifier, err := (&OAuthConfig{}).validateOAuthCallback(rec, req)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

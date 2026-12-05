@@ -370,9 +370,8 @@ func TestHandleOIDCLogin_EmailHint(t *testing.T) {
 
 // TestHandleOIDCLogin_DiscoveryFailure tests graceful error when IdP is unreachable
 func TestHandleOIDCLogin_DiscoveryFailure(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
 	config := &OAuthConfig{
+		FrontendURL:     "http://localhost:3000",
 		OIDCEnabled:     true,
 		OIDCClientID:    "test_client_id",
 		OIDCRedirectURL: "http://localhost:8080/auth/oidc/callback",

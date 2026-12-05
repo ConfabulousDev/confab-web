@@ -25,14 +25,12 @@ type TestServer struct {
 // Usage:
 //
 //	env := testutil.SetupTestEnvironment(t)
+//	oauthConfig := auth.OAuthConfig{InsecureDevMode: true} // plain-http cookies
 //	apiServer := api.NewServer(env.DB, env.Storage, &oauthConfig, nil, api.BuildInfo{})
 //	t.Cleanup(apiServer.Close) // stops the rate limiters' cleanup goroutines
 //	ts := testutil.StartTestServer(t, env, apiServer.SetupRoutes())
 func StartTestServer(t *testing.T, env *TestEnvironment, handler http.Handler) *TestServer {
 	t.Helper()
-
-	// Set up required environment variables for the server
-	t.Setenv("INSECURE_DEV_MODE", "true") // Allow non-HTTPS cookies in tests
 
 	// Listen on a random available port
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

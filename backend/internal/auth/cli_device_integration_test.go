@@ -84,9 +84,7 @@ func TestHandleCLIAuthorize_Integration(t *testing.T) {
 	}
 	env := testutil.SetupTestEnvironment(t)
 	defer env.Cleanup(t)
-	t.Setenv("FRONTEND_URL", callbackFrontendURL)
-
-	handler := auth.HandleCLIAuthorize(env.DB, nil)
+	handler := auth.HandleCLIAuthorize(env.DB, &auth.OAuthConfig{FrontendURL: callbackFrontendURL})
 	const query = "callback=http%3A%2F%2Flocalhost%3A9876%2Fcb&name=laptop"
 
 	newUserSession := func(t *testing.T, email string) (int64, string) {
@@ -156,7 +154,7 @@ func TestHandleCLIAuthorize_Integration(t *testing.T) {
 
 	t.Run("user outside allowed domains is denied with access_denied and mints no key", func(t *testing.T) {
 		userID, sid := newUserSession(t, "outsider-cli@example.com")
-		domainHandler := auth.HandleCLIAuthorize(env.DB, []string{"corp.test"})
+		domainHandler := auth.HandleCLIAuthorize(env.DB, &auth.OAuthConfig{FrontendURL: callbackFrontendURL, AllowedEmailDomains: []string{"corp.test"}})
 
 		rec := serveCLIAuthorize(domainHandler, query+"&confirmed=1", sid)
 
@@ -177,7 +175,7 @@ func TestHandleCLIAuthorize_Integration(t *testing.T) {
 
 	t.Run("user inside allowed domains mints a key", func(t *testing.T) {
 		userID, sid := newUserSession(t, "insider-cli@corp.test")
-		domainHandler := auth.HandleCLIAuthorize(env.DB, []string{"corp.test"})
+		domainHandler := auth.HandleCLIAuthorize(env.DB, &auth.OAuthConfig{FrontendURL: callbackFrontendURL, AllowedEmailDomains: []string{"corp.test"}})
 
 		rec := serveCLIAuthorize(domainHandler, query+"&confirmed=1", sid)
 
@@ -340,7 +338,7 @@ func TestHandleDevicePage_Integration(t *testing.T) {
 	}
 	env := testutil.SetupTestEnvironment(t)
 	defer env.Cleanup(t)
-	handler := auth.HandleDevicePage(env.DB)
+	handler := auth.HandleDevicePage(env.DB, &auth.OAuthConfig{})
 
 	t.Run("logged out redirects to login preserving the escaped code", func(t *testing.T) {
 		rec := httptest.NewRecorder()
@@ -532,4 +530,102 @@ func TestHandleDeviceToken_RemainingBranches(t *testing.T) {
 			t.Error("access token issued despite key limit")
 		}
 	})
+}
+
+// setLastActivity backdates a web session's last_activity_at so a test can put
+// it on either side of the idle window.
+func setLastActivity(t *testing.T, env *testutil.TestEnvironment, sessionID string, at time.Time) {
+	t.Helper()
+	if _, err := env.DB.Conn().ExecContext(context.Background(),
+		`UPDATE web_sessions SET last_activity_at = $1 WHERE id = $2`, at, db.HashToken(sessionID)); err != nil {
+		t.Fatalf("setLastActivity: %v", err)
+	}
+}
+
+// TestSessionIdleTimeout_CLIAndDevicePaths: the idle window resolved at startup
+// (OAuthConfig.SessionIdleTimeout) also gates the trySessionAuth callers outside
+// the middlewares: CLI authorize, the device page and device verify. A zero
+// config value means the 48h default; it never disables the idle check.
+func TestSessionIdleTimeout_CLIAndDevicePaths(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+
+	const cliQuery = "callback=http%3A%2F%2Flocalhost%3A9876%2Fcb&name=laptop&confirmed=1"
+	newIdleSession := func(t *testing.T, idleFor time.Duration) (int64, string) {
+		t.Helper()
+		env.CleanDB(t)
+		user := testutil.CreateTestUser(t, env, "idle-cli@example.com", "Idle User")
+		sid := "idle-cli-session"
+		// UTC: web_sessions timestamps are timezone-naive and compared to NOW().
+		testutil.CreateTestWebSession(t, env, sid, user.ID, time.Now().UTC().Add(72*time.Hour))
+		setLastActivity(t, env, sid, time.Now().UTC().Add(-idleFor))
+		return user.ID, sid
+	}
+	devicePage := func(cfg *auth.OAuthConfig, sid string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/auth/device", nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sid})
+		rec := httptest.NewRecorder()
+		auth.HandleDevicePage(env.DB, cfg).ServeHTTP(rec, req)
+		return rec
+	}
+	loginRedirect := "/login?redirect=" + url.QueryEscape("/auth/device?code=WXYZ-2345")
+
+	cases := []struct {
+		name     string
+		cfg      *auth.OAuthConfig
+		idleFor  time.Duration
+		accepted bool
+	}{
+		{"1h window rejects a session idle 2h", &auth.OAuthConfig{FrontendURL: callbackFrontendURL, SessionIdleTimeout: time.Hour}, 2 * time.Hour, false},
+		{"1h window accepts a session idle 10m", &auth.OAuthConfig{FrontendURL: callbackFrontendURL, SessionIdleTimeout: time.Hour}, 10 * time.Minute, true},
+		{"zero config defaults to 48h: idle 2h accepted", &auth.OAuthConfig{FrontendURL: callbackFrontendURL}, 2 * time.Hour, true},
+		{"zero config defaults to 48h: idle 49h rejected", &auth.OAuthConfig{FrontendURL: callbackFrontendURL}, 49 * time.Hour, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name+"/cli authorize", func(t *testing.T) {
+			userID, sid := newIdleSession(t, c.idleFor)
+			rec := serveCLIAuthorize(auth.HandleCLIAuthorize(env.DB, c.cfg), cliQuery, sid)
+			if c.accepted {
+				assertRedirect(t, rec, http.StatusTemporaryRedirect, "http://localhost:9876/cb")
+				if n := countAPIKeys(t, env, userID); n != 1 {
+					t.Errorf("key count = %d, want 1", n)
+				}
+				return
+			}
+			assertCLIRedirectToLogin(t, rec, cliQuery)
+			if n := countAPIKeys(t, env, userID); n != 0 {
+				t.Errorf("idle session minted %d API keys, want 0", n)
+			}
+		})
+		t.Run(c.name+"/device page", func(t *testing.T) {
+			_, sid := newIdleSession(t, c.idleFor)
+			rec := devicePage(c.cfg, sid)
+			if c.accepted {
+				if rec.Code != http.StatusOK {
+					t.Errorf("status = %d, want 200 for an active session", rec.Code)
+				}
+				return
+			}
+			if rec.Code != http.StatusTemporaryRedirect {
+				t.Fatalf("status = %d, want 307 to login for an idle session", rec.Code)
+			}
+		})
+		t.Run(c.name+"/device verify", func(t *testing.T) {
+			_, sid := newIdleSession(t, c.idleFor)
+			testutil.CreateTestDeviceCode(t, env, "idle-device-code", "WXYZ-2345", "cli", time.Now().UTC().Add(time.Minute))
+			rec := postDeviceVerify(t, auth.HandleDeviceVerify(env.DB, c.cfg), sid, "WXYZ-2345")
+			if c.accepted {
+				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Device authorized") {
+					t.Errorf("status = %d, want 200 with the success page for an active session", rec.Code)
+				}
+				return
+			}
+			if loc := rec.Header().Get("Location"); rec.Code != http.StatusTemporaryRedirect || loc != loginRedirect {
+				t.Errorf("idle session: status = %d Location = %q, want 307 to %q", rec.Code, loc, loginRedirect)
+			}
+		})
+	}
 }

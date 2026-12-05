@@ -164,15 +164,3 @@ func TestOptionalAuth_DomainRestriction(t *testing.T) {
 		}
 	})
 }
-
-// TestCookieSecure tests the cookie security flag logic
-func TestCookieSecure(t *testing.T) {
-	// Note: This test doesn't modify env vars since that could affect
-	// parallel tests. We just verify the function exists and returns bool.
-	result := cookieSecure()
-	// Default should be true (secure) when INSECURE_DEV_MODE is not set
-	if !result {
-		// This might be running in a dev environment
-		t.Log("cookieSecure() returned false - possibly INSECURE_DEV_MODE=true is set")
-	}
-}

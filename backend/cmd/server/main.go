@@ -49,7 +49,7 @@ func main() {
 	// Load configuration from environment
 	config := loadConfig()
 
-	if os.Getenv("INSECURE_DEV_MODE") == "true" {
+	if config.OAuthConfig.InsecureDevMode {
 		logger.Warn("INSECURE_DEV_MODE=true: session/CSRF cookies will not require HTTPS and HSTS is disabled — do NOT use in production")
 	}
 
@@ -118,7 +118,7 @@ func main() {
 			config.EmailConfig.APIKey,
 			config.EmailConfig.FromAddress,
 			config.EmailConfig.FromName,
-			os.Getenv("FRONTEND_URL"),
+			config.OAuthConfig.FrontendURL,
 		)
 		emailService = email.NewRateLimitedService(resendService, config.EmailConfig.RateLimitPerHour)
 		logger.Info("email service configured", "provider", "resend", "rate_limit_per_hour", config.EmailConfig.RateLimitPerHour)
@@ -210,6 +210,24 @@ func loadConfig() Config {
 	// Authentication configuration
 	// At least one auth method must be enabled: password, GitHub OAuth, Google OAuth, or OIDC
 	var oauthConfig auth.OAuthConfig
+
+	// Resolved once here and carried on the auth config: nothing downstream
+	// reads these env vars per request.
+	oauthConfig.InsecureDevMode = os.Getenv("INSECURE_DEV_MODE") == "true"
+	oauthConfig.SessionIdleTimeout = auth.DefaultSessionIdleTimeout
+	if raw := os.Getenv("SESSION_IDLE_TIMEOUT"); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err != nil || parsed <= 0 {
+			logger.Warn("invalid env var, using default",
+				"var", "SESSION_IDLE_TIMEOUT", "value", raw, "default", auth.DefaultSessionIdleTimeout, "error", err)
+		} else {
+			oauthConfig.SessionIdleTimeout = parsed
+		}
+	}
+	// Normalize FRONTEND_URL once so every "<FRONTEND_URL>/path" join (email
+	// links, share URLs, login redirects) avoids a "//path". Required; checked
+	// below with the other required vars.
+	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_URL"), "/")
+	oauthConfig.FrontendURL = frontendURL
 
 	// Password authentication (optional)
 	oauthConfig.PasswordEnabled = os.Getenv("AUTH_PASSWORD_ENABLED") == "true"
@@ -307,7 +325,7 @@ func loadConfig() Config {
 	// docker-compose.yml / .env.example defaults are fine for `docker compose up`
 	// (INSECURE_DEV_MODE=true), but become a serious hole the moment the instance
 	// is exposed. See security_guard.go.
-	if reason := insecureDefaultReason(os.Getenv("INSECURE_DEV_MODE") == "true", os.Getenv("FRONTEND_URL"), csrfSecretKey, os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")); reason != "" {
+	if reason := insecureDefaultReason(oauthConfig.InsecureDevMode, frontendURL, csrfSecretKey, os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")); reason != "" {
 		logFatal("refusing to start: insecure default in production mode",
 			"error", reason,
 			"hint", "set a unique CSRF_SECRET_KEY (openssl rand -base64 32) and ADMIN_BOOTSTRAP_PASSWORD, or set INSECURE_DEV_MODE=true for local evaluation only")
@@ -332,15 +350,10 @@ func loadConfig() Config {
 		logFatal("missing required env var", "var", "DATABASE_URL")
 	}
 
-	// Validate required frontend configuration. Normalize once so every
-	// FRONTEND_URL join (email links, share URLs, login redirects) can append
-	// "/path" without producing "//path". All readers run after loadConfig.
-	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_URL"), "/")
+	// Validate required frontend configuration (normalized above; "/" alone
+	// trims to empty).
 	if frontendURL == "" {
 		logFatal("missing required env var", "var", "FRONTEND_URL")
-	}
-	if err := os.Setenv("FRONTEND_URL", frontendURL); err != nil {
-		logFatal("failed to normalize FRONTEND_URL", "error", err)
 	}
 	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
 	if allowedOrigins == "" {

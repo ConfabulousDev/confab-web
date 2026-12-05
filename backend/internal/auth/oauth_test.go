@@ -3,42 +3,42 @@ package auth
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"io"
-	"log/slog"
 	"testing"
 	"time"
 )
 
-// TestResolveSessionIdleTimeout covers the SESSION_IDLE_TIMEOUT env parsing
-// (60j6): valid values are honored; empty / unparseable / non-positive fall
-// back to the 48h default (mirrors MAX_USERS).
-func TestResolveSessionIdleTimeout(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+// TestOAuthConfigIdleTimeout pins the idle window resolved once at startup
+// (60j6, caxj): a positive SessionIdleTimeout is honored, and a zero or
+// negative one (including a hand-built OAuthConfig{} or a nil config) falls
+// back to the 48h default. It must never reach GetWebSession as <= 0, which
+// would disable the idle gate.
+func TestOAuthConfigIdleTimeout(t *testing.T) {
 	cases := []struct {
 		name string
-		set  bool
-		val  string
+		cfg  *OAuthConfig
 		want time.Duration
 	}{
-		{"unset → default", false, "", DefaultSessionIdleTimeout},
-		{"empty → default", true, "", DefaultSessionIdleTimeout},
-		{"valid 1h", true, "1h", time.Hour},
-		{"valid 30m", true, "30m", 30 * time.Minute},
-		{"unparseable → default", true, "not-a-duration", DefaultSessionIdleTimeout},
-		{"zero → default", true, "0s", DefaultSessionIdleTimeout},
-		{"negative → default", true, "-5m", DefaultSessionIdleTimeout},
+		{"nil config → default", nil, DefaultSessionIdleTimeout},
+		{"zero → default", &OAuthConfig{}, DefaultSessionIdleTimeout},
+		{"negative → default", &OAuthConfig{SessionIdleTimeout: -5 * time.Minute}, DefaultSessionIdleTimeout},
+		{"1h honored", &OAuthConfig{SessionIdleTimeout: time.Hour}, time.Hour},
+		{"30m honored", &OAuthConfig{SessionIdleTimeout: 30 * time.Minute}, 30 * time.Minute},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if c.set {
-				t.Setenv("SESSION_IDLE_TIMEOUT", c.val)
-			} else {
-				t.Setenv("SESSION_IDLE_TIMEOUT", "")
-			}
-			if got := resolveSessionIdleTimeout(log); got != c.want {
-				t.Errorf("resolveSessionIdleTimeout() = %v, want %v", got, c.want)
+			if got := c.cfg.idleTimeout(); got != c.want {
+				t.Errorf("idleTimeout() = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// TestSessionIdleTimeoutIgnoresEnv: the idle window comes from the config
+// built at startup, never from a per-request SESSION_IDLE_TIMEOUT read.
+func TestSessionIdleTimeoutIgnoresEnv(t *testing.T) {
+	t.Setenv("SESSION_IDLE_TIMEOUT", "1m")
+	if got := (&OAuthConfig{}).idleTimeout(); got != DefaultSessionIdleTimeout {
+		t.Errorf("idleTimeout() = %v with SESSION_IDLE_TIMEOUT=1m set, want config-driven default %v", got, DefaultSessionIdleTimeout)
 	}
 }
 

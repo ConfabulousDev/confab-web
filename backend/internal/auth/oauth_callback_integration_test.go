@@ -99,7 +99,7 @@ var callbackProviders = []callbackProvider{
 			srv := httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
 			auth.SetGitHubEndpointsForTest(t, srv.URL+"/token", srv.URL+"/user", srv.URL+"/user/emails")
-			return &auth.OAuthConfig{GitHubClientID: "cid", GitHubClientSecret: "sec", GitHubRedirectURL: "http://localhost/cb"}
+			return &auth.OAuthConfig{FrontendURL: callbackFrontendURL, GitHubClientID: "cid", GitHubClientSecret: "sec", GitHubRedirectURL: "http://localhost/cb"}
 		},
 	},
 	{
@@ -122,7 +122,7 @@ var callbackProviders = []callbackProvider{
 			srv := httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
 			auth.SetGoogleEndpointsForTest(t, srv.URL+"/token", srv.URL+"/userinfo")
-			return &auth.OAuthConfig{GoogleClientID: "cid", GoogleClientSecret: "sec", GoogleRedirectURL: "http://localhost/cb"}
+			return &auth.OAuthConfig{FrontendURL: callbackFrontendURL, GoogleClientID: "cid", GoogleClientSecret: "sec", GoogleRedirectURL: "http://localhost/cb"}
 		},
 	},
 	{
@@ -154,7 +154,7 @@ var callbackProviders = []callbackProvider{
 			srv = httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
 			// Fresh config per test: getOIDCEndpoints caches discovery on the config.
-			return &auth.OAuthConfig{OIDCClientID: "cid", OIDCClientSecret: "sec", OIDCRedirectURL: "http://localhost/cb", OIDCIssuerURL: srv.URL}
+			return &auth.OAuthConfig{FrontendURL: callbackFrontendURL, OIDCClientID: "cid", OIDCClientSecret: "sec", OIDCRedirectURL: "http://localhost/cb", OIDCIssuerURL: srv.URL}
 		},
 	},
 }
@@ -258,8 +258,6 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 			prepare := func(t *testing.T, idp *fakeIdP, maxUsers string) *auth.OAuthConfig {
 				t.Helper()
 				env.CleanDB(t)
-				t.Setenv("FRONTEND_URL", callbackFrontendURL)
-				t.Setenv("INSECURE_DEV_MODE", "")
 				t.Setenv("MAX_USERS", maxUsers)
 				return p.setup(t, idp)
 			}
@@ -451,13 +449,12 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 // TestHandleOIDCCallback_DiscoveryFailure: an IdP whose discovery document is
 // unavailable yields oidc_error, not a 500 or a session.
 func TestHandleOIDCCallback_DiscoveryFailure(t *testing.T) {
-	t.Setenv("FRONTEND_URL", callbackFrontendURL)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(srv.Close)
 
-	config := &auth.OAuthConfig{OIDCClientID: "cid", OIDCIssuerURL: srv.URL}
+	config := &auth.OAuthConfig{FrontendURL: callbackFrontendURL, OIDCClientID: "cid", OIDCIssuerURL: srv.URL}
 	rec := httptest.NewRecorder()
 	auth.HandleOIDCCallback(config, nil).ServeHTTP(rec, callbackRequest("/auth/oidc/callback"))
 
@@ -472,7 +469,6 @@ func TestHandleOIDCCallback_DiscoveryFailure(t *testing.T) {
 // TestHandleOIDCCallback_InvalidEmailRejected: a verified but malformed email
 // from the IdP is rejected before any DB access (nil DB proves it).
 func TestHandleOIDCCallback_InvalidEmailRejected(t *testing.T) {
-	t.Setenv("FRONTEND_URL", callbackFrontendURL)
 	oidc := callbackProviderNamed(t, "oidc")
 	config := oidc.setup(t, &fakeIdP{identity: fakeIdentity{id: "sub-1", email: "not-an-email", verified: true}})
 	rec := httptest.NewRecorder()

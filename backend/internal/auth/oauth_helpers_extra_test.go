@@ -9,29 +9,60 @@ import (
 	"testing"
 )
 
-func TestCookieSecure_HonorsInsecureDevMode(t *testing.T) {
+// Cookies are Secure unless the startup config sets InsecureDevMode. The zero
+// value and a nil config are the secure default; the env var is never read
+// per request (caxj).
+func TestCookieSecure_FollowsConfigDevMode(t *testing.T) {
 	cases := []struct {
 		name string
-		env  string
+		cfg  *OAuthConfig
 		want bool
 	}{
-		{"unset defaults to secure", "", true},
-		{"true disables secure", "true", false},
-		{"false keeps secure", "false", true},
+		{"nil config defaults to secure", nil, true},
+		{"zero config defaults to secure", &OAuthConfig{}, true},
+		{"InsecureDevMode disables secure", &OAuthConfig{InsecureDevMode: true}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("INSECURE_DEV_MODE", c.env)
-			if got := cookieSecure(); got != c.want {
-				t.Errorf("cookieSecure() = %v, want %v (INSECURE_DEV_MODE=%q)", got, c.want, c.env)
+			if got := c.cfg.cookieSecure(); got != c.want {
+				t.Errorf("cookieSecure() = %v, want %v", got, c.want)
 			}
 		})
 	}
 }
 
+func TestCookieSecure_IgnoresEnv(t *testing.T) {
+	t.Setenv("INSECURE_DEV_MODE", "true")
+	if !(&OAuthConfig{}).cookieSecure() {
+		t.Error("cookieSecure() must follow the config, not INSECURE_DEV_MODE in the environment")
+	}
+}
+
+// Every cookie the OAuth login start sets carries Secure exactly when the
+// config is not in dev mode.
+func TestSetOAuthLoginCookies_SecureFollowsDevMode(t *testing.T) {
+	for _, devMode := range []bool{false, true} {
+		cfg := &OAuthConfig{InsecureDevMode: devMode}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/login?email=user@example.com&redirect=/dashboard", nil)
+		if _, _, _, _, err := cfg.setOAuthLoginCookies(rec, req); err != nil {
+			t.Fatalf("setOAuthLoginCookies: %v", err)
+		}
+		cookies := rec.Result().Cookies()
+		if len(cookies) != 4 {
+			t.Fatalf("devMode=%v: got %d cookies, want 4", devMode, len(cookies))
+		}
+		for _, c := range cookies {
+			if c.Secure == devMode {
+				t.Errorf("devMode=%v: cookie %s Secure=%v, want %v", devMode, c.Name, c.Secure, !devMode)
+			}
+		}
+	}
+}
+
 func TestClearCookieWritesExpiredCookie(t *testing.T) {
 	rec := httptest.NewRecorder()
-	clearCookie(rec, "test_cookie")
+	(&OAuthConfig{}).clearCookie(rec, "test_cookie")
 
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
@@ -93,7 +124,7 @@ func TestHandleCLIRedirect(t *testing.T) {
 				req.AddCookie(&http.Cookie{Name: "cli_redirect", Value: c.cookieValue})
 			}
 
-			got := handleCLIRedirect(rec, req, http.StatusTemporaryRedirect)
+			got := (&OAuthConfig{}).handleCLIRedirect(rec, req, http.StatusTemporaryRedirect)
 			if got != c.wantRedirect {
 				t.Errorf("handleCLIRedirect = %v, want %v", got, c.wantRedirect)
 			}
@@ -128,7 +159,7 @@ func TestSetOAuthLoginCookies_HappyPath(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/login?email=user@example.com&redirect=/dashboard", nil)
 
-	state, challenge, validEmail, expectedEmail, err := setOAuthLoginCookies(rec, req)
+	state, challenge, validEmail, expectedEmail, err := (&OAuthConfig{}).setOAuthLoginCookies(rec, req)
 	if err != nil {
 		t.Fatalf("setOAuthLoginCookies: %v", err)
 	}
@@ -174,7 +205,7 @@ func TestSetOAuthLoginCookies_InvalidEmailHint(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/login?email=not-an-email", nil)
 
-	_, _, validEmail, _, err := setOAuthLoginCookies(rec, req)
+	_, _, validEmail, _, err := (&OAuthConfig{}).setOAuthLoginCookies(rec, req)
 	if err != nil {
 		t.Fatalf("setOAuthLoginCookies: %v", err)
 	}
@@ -192,7 +223,7 @@ func TestSetOAuthLoginCookies_OmitsRedirectAndEmailWhenAbsent(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/login", nil)
 
-	state, _, validEmail, expectedEmail, err := setOAuthLoginCookies(rec, req)
+	state, _, validEmail, expectedEmail, err := (&OAuthConfig{}).setOAuthLoginCookies(rec, req)
 	if err != nil {
 		t.Fatalf("setOAuthLoginCookies: %v", err)
 	}
@@ -246,7 +277,7 @@ func TestSetOAuthLoginCookies_StateLengthAndUniqueness(t *testing.T) {
 	for i := range 4 {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", "/login", nil)
-		state, _, _, _, err := setOAuthLoginCookies(rec, req)
+		state, _, _, _, err := (&OAuthConfig{}).setOAuthLoginCookies(rec, req)
 		if err != nil {
 			t.Fatalf("iteration %d: %v", i, err)
 		}

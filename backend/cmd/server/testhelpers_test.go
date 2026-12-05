@@ -2,10 +2,32 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
+
+// captureLogs runs fn with the package logger redirected to a temp file and
+// returns everything it wrote (JSON lines).
+func captureLogs(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "log.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	restore := logger.SetOutputForTest(f)
+	fn()
+	restore()
+	out, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
 
 // fatalCalled carries the arguments captured when logFatal is intercepted.
 type fatalCalled struct {
@@ -79,7 +101,7 @@ var serverEnvKeys = []string{
 	"ADMIN_BOOTSTRAP_EMAIL", "ADMIN_BOOTSTRAP_PASSWORD",
 	"RESEND_API_KEY", "EMAIL_FROM_ADDRESS", "EMAIL_FROM_NAME",
 	"EMAIL_RATE_LIMIT_PER_HOUR",
-	"ENABLE_PPROF", "SHARE_ALL_SESSIONS_TO_AUTHENTICATED",
+	"ENABLE_PPROF", "SHARE_ALL_SESSIONS_TO_AUTHENTICATED", "SESSION_IDLE_TIMEOUT",
 	"ENABLE_SHARE_CREATION", "ENABLE_SAAS_FOOTER",
 	"WORKER_POLL_INTERVAL", "WORKER_MAX_SESSIONS",
 	"WORKER_MAX_SEARCH_INDEX_SESSIONS", "WORKER_DRY_RUN",

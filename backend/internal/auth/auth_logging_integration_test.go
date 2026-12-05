@@ -44,7 +44,7 @@ func TestTrySessionAuthInactiveLogsStructuredLine(t *testing.T) {
 	req.RemoteAddr = "198.51.100.4:5555"
 	req = req.WithContext(logger.WithLogger(req.Context(), log))
 
-	if auth.TrySessionAuthForTest(req, env.DB) {
+	if auth.TrySessionAuthForTest(req, env.DB, &auth.OAuthConfig{}) {
 		t.Fatal("trySessionAuth must return nil for an inactive user")
 	}
 
