@@ -378,7 +378,7 @@ curl https://confab.dev/../../../../etc/passwd
 
 **Context:** OAuth callback redirect_url validation
 
-**Implementation:** `internal/auth/oauth.go:isLocalhostURL()`
+**Implementation:** `internal/auth/cli_authorize.go:isLocalhostURL()`
 
 **Validation Rules:**
 1. Must be valid URL (parsed by `url.Parse`)
