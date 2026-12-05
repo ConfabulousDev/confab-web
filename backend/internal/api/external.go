@@ -14,7 +14,6 @@ import (
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
-	"github.com/go-chi/chi/v5"
 )
 
 // CondensedTranscriptResponse is the JSON response for the condensed transcript endpoint.
@@ -53,16 +52,11 @@ type SmartRecapExport struct {
 // Uses canonical access model (CF-132) — owner, recipient, system, and public shares.
 // GET /api/v1/sessions/{id}/condensed-transcript
 func (s *Server) handleCondensedTranscript(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "id")
-	if sessionID == "" {
-		respondError(w, http.StatusBadRequest, "Invalid session ID")
+	sessionID, ok := sessionIDParam(w, r)
+	if !ok {
 		return
 	}
-	s.serveCondensedTranscript(w, r, sessionID)
-}
 
-// serveCondensedTranscript contains the business logic for the condensed transcript endpoint.
-func (s *Server) serveCondensedTranscript(w http.ResponseWriter, r *http.Request, sessionID string) {
 	log := logger.Ctx(r.Context())
 
 	// Parse optional max_chars query param
@@ -244,16 +238,11 @@ type SessionFilesResponse struct {
 // Uses canonical access model (CF-132) — owner, recipient, system, and public shares.
 // GET /api/v1/sessions/{id}/files
 func (s *Server) handleListSessionFiles(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "id")
-	if sessionID == "" {
-		respondError(w, http.StatusBadRequest, "Invalid session ID")
+	sessionID, ok := sessionIDParam(w, r)
+	if !ok {
 		return
 	}
-	s.serveSessionFiles(w, r, sessionID)
-}
 
-// serveSessionFiles contains the business logic for the file list endpoint.
-func (s *Server) serveSessionFiles(w http.ResponseWriter, r *http.Request, sessionID string) {
 	ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 	defer cancel()
 
@@ -274,16 +263,11 @@ func (s *Server) serveSessionFiles(w http.ResponseWriter, r *http.Request, sessi
 // Uses canonical access model (CF-132) — owner, recipient, system, and public shares.
 // GET /api/v1/sessions/{id}/files/download?file_name=transcript.jsonl
 func (s *Server) handleDownloadSessionFile(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "id")
-	if sessionID == "" {
-		respondError(w, http.StatusBadRequest, "Invalid session ID")
+	sessionID, ok := sessionIDParam(w, r)
+	if !ok {
 		return
 	}
-	s.serveSessionFileDownload(w, r, sessionID)
-}
 
-// serveSessionFileDownload contains the business logic for the file download endpoint.
-func (s *Server) serveSessionFileDownload(w http.ResponseWriter, r *http.Request, sessionID string) {
 	log := logger.Ctx(r.Context())
 
 	fileName := r.URL.Query().Get("file_name")

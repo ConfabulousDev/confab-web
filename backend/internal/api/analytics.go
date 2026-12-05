@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,7 +17,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/recapquota"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
-	"github.com/go-chi/chi/v5"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -194,9 +192,8 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 
@@ -296,7 +293,7 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 			}
 		}
 
-		attachSuggestedTitle(database, sessionID, response)
+		attachSuggestedTitle(sessionStore, sessionID, response)
 		respondJSON(w, http.StatusOK, response)
 	}
 }
@@ -523,17 +520,14 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 // Uses context.Background() to ensure the query succeeds even if the request context
 // is near its deadline (e.g., after a long smart recap generation).
 // Skips the query if the title is already set on the response (e.g., from fresh generation).
-func attachSuggestedTitle(database *db.DB, sessionID string, response *analytics.AnalyticsResponse) {
+func attachSuggestedTitle(sessionStore *dbsession.Store, sessionID string, response *analytics.AnalyticsResponse) {
 	if response.SuggestedSessionTitle != nil {
 		return
 	}
 	titleCtx, titleCancel := context.WithTimeout(context.Background(), DatabaseTimeout)
 	defer titleCancel()
-	var suggestedTitle sql.NullString
-	if err := database.Conn().QueryRowContext(titleCtx,
-		`SELECT suggested_session_title FROM sessions WHERE id = $1`, sessionID,
-	).Scan(&suggestedTitle); err == nil && suggestedTitle.Valid {
-		response.SuggestedSessionTitle = &suggestedTitle.String
+	if title, err := sessionStore.GetSuggestedTitle(titleCtx, sessionID); err == nil && title != nil {
+		response.SuggestedSessionTitle = title
 	}
 }
 
@@ -578,9 +572,8 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 			return
 		}
 
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 

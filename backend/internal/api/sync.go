@@ -188,8 +188,7 @@ func (s *Server) handleSyncInit(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request
 	var req SyncInitRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 
@@ -321,8 +320,7 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request
 	var req SyncChunkRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if err := validateSyncChunk(&req); err != nil {
@@ -433,8 +431,7 @@ func (s *Server) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request
 	var req SyncEventRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid JSON body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 
@@ -513,8 +510,7 @@ func (s *Server) handleUpdateSessionSummary(w http.ResponseWriter, r *http.Reque
 
 	// Parse request body
 	var req UpdateSummaryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 

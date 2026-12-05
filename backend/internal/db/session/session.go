@@ -628,3 +628,24 @@ func (s *Store) GetSessionIDByExternalID(ctx context.Context, externalID string,
 	}
 	return sessionID, nil
 }
+
+// GetSuggestedTitle returns the session's suggested_session_title (written by
+// smart recap generation), or nil when none is stored. Returns
+// db.ErrSessionNotFound when the session doesn't exist. No access check: the
+// caller must already have authorized the read.
+func (s *Store) GetSuggestedTitle(ctx context.Context, sessionID string) (*string, error) {
+	var title sql.NullString
+	err := s.conn().QueryRowContext(ctx,
+		`SELECT suggested_session_title FROM sessions WHERE id = $1`, sessionID,
+	).Scan(&title)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, db.ErrSessionNotFound
+		}
+		return nil, fmt.Errorf("failed to get suggested title: %w", err)
+	}
+	if !title.Valid {
+		return nil, nil
+	}
+	return &title.String, nil
+}

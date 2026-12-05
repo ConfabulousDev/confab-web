@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -39,16 +38,14 @@ func HandleCreateGitHubLink(database *db.DB) http.HandlerFunc {
 		}
 
 		// Get session ID from URL
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 
 		// Parse request body
 		var req CreateGitHubLinkRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "Invalid request body")
+		if !decodeJSON(w, r, &req) {
 			return
 		}
 
@@ -136,9 +133,8 @@ func HandleListGitHubLinks(database *db.DB) http.HandlerFunc {
 		log := logger.Ctx(r.Context())
 
 		// Get session ID from URL
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 
@@ -186,9 +182,8 @@ func HandleDeleteGitHubLink(database *db.DB) http.HandlerFunc {
 		}
 
 		// Get session ID and link ID from URL
-		sessionID := chi.URLParam(r, "id")
-		if sessionID == "" {
-			respondError(w, http.StatusBadRequest, "Invalid session ID")
+		sessionID, ok := sessionIDParam(w, r)
+		if !ok {
 			return
 		}
 

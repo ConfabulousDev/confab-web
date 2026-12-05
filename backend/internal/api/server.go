@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -903,6 +904,28 @@ func requireUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		respondError(w, http.StatusUnauthorized, "Unauthorized")
 	}
 	return userID, ok
+}
+
+// sessionIDParam returns the {id} URL param of a /sessions/{id}/... route.
+// An empty value gets a 400 "Invalid session ID" and false. The format is not
+// checked: a malformed id reaches the store and becomes a 404, as before.
+func sessionIDParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	sessionID := chi.URLParam(r, "id")
+	if sessionID == "" {
+		respondError(w, http.StatusBadRequest, "Invalid session ID")
+		return "", false
+	}
+	return sessionID, true
+}
+
+// decodeJSON decodes the request body into v. On any decode error it writes
+// a 400 "Invalid request body" and returns false.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return false
+	}
+	return true
 }
 
 // contentSecurityPolicy is sent on every response, in static-files and

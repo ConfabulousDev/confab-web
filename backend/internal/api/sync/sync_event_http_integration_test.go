@@ -96,7 +96,7 @@ func TestSyncEvent_HTTP_Integration(t *testing.T) {
 			body    any
 			wantErr string
 		}{
-			{"invalid JSON", "{not json", "Invalid JSON body"},
+			{"invalid JSON", "{not json", "Invalid request body"},
 			{"missing session_id", api.SyncEventRequest{EventType: "session_end", Timestamp: eventTS}, "session_id is required"},
 			{"missing event_type", api.SyncEventRequest{SessionID: sessionID, Timestamp: eventTS}, "event_type is required"},
 			{"unknown event_type", api.SyncEventRequest{SessionID: sessionID, EventType: "session_start", Timestamp: eventTS}, "invalid event_type: must be 'session_end'"},
