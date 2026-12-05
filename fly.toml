@@ -93,9 +93,10 @@ primary_region = 'sjc'
   processes = ['app']
 
 # Worker VM - always running singleton for background precompute.
-# 256mb: peak RSS observed ~100MB across precompute cycles (2026-12-02).
+# 512mb: 256mb was OOM-killed during the search-index backfill on large
+# transcripts (2026-12-04); raised 2026-12-05.
 [[vm]]
-  memory = '256mb'
+  memory = '512mb'
   cpu_kind = 'shared'
   cpus = 1
   processes = ['worker']
