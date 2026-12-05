@@ -472,3 +472,25 @@ func TestGetTotals_Empty(t *testing.T) {
 		t.Errorf("TotalUsersWithActivity = %d, want 0", totals.TotalUsersWithActivity)
 	}
 }
+
+func TestQuotaExceeded(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		quota *recapquota.Quota
+		limit int
+		want  bool
+	}{
+		{name: "nil quota is never exceeded", quota: nil, limit: 5, want: false},
+		{name: "limit 0 means no cap", quota: &recapquota.Quota{ComputeCount: 100}, limit: 0, want: false},
+		{name: "negative limit means no cap", quota: &recapquota.Quota{ComputeCount: 100}, limit: -1, want: false},
+		{name: "below the limit", quota: &recapquota.Quota{ComputeCount: 4}, limit: 5, want: false},
+		{name: "equal to the limit", quota: &recapquota.Quota{ComputeCount: 5}, limit: 5, want: true},
+		{name: "above the limit", quota: &recapquota.Quota{ComputeCount: 6}, limit: 5, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.quota.Exceeded(tc.limit); got != tc.want {
+				t.Errorf("Exceeded(%d) = %v, want %v", tc.limit, got, tc.want)
+			}
+		})
+	}
+}

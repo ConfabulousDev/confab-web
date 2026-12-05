@@ -7,7 +7,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 | File | Role |
 |------|------|
 | `recapquota.go` | Quota CRUD operations, per-user stats, and aggregate totals -- all via direct SQL |
-| `recapquota_test.go` | Integration tests for month rollover, increment, the `ForMonth` variants, `ListUserStats`, and `GetTotals` |
+| `recapquota_test.go` | Integration tests for month rollover, increment, the `ForMonth` variants, `ListUserStats`, and `GetTotals`; a unit table for `Exceeded` |
 
 ## Key Types
 
@@ -21,6 +21,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 
 - **`GetOrCreate(ctx, conn, userID) (*Quota, error)`** -- Retrieves or creates a quota row. If the stored month is stale, atomically resets the count to 0. Uses an `INSERT ... ON CONFLICT DO UPDATE` upsert.
 - **`Increment(ctx, conn, userID) error`** -- Bumps the compute count by 1, creating the row if needed and resetting if the month is stale. Sets `last_compute_at` to `NOW()`.
+- **`(*Quota).Exceeded(limit int) bool`** -- Reports whether the count has reached `limit`. Nil-safe: a nil quota (lookup failed) or a `limit <= 0` (no cap configured) is never exceeded. The one definition of the cap check, used by the API handlers and the precompute worker.
 - **`CurrentMonth() string`** -- Returns the current UTC month as `"YYYY-MM"`.
 
 ### Test variants
@@ -37,7 +38,7 @@ Per-user monthly quota tracking for smart recap computations, with admin-facing 
 ### Adding a quota limit check
 
 1. Call `GetOrCreate` to get the current count (`Quota.ComputeCount`; a stale month reads as 0).
-2. Compare against the configured limit.
+2. Check `quota.Exceeded(limit)`.
 3. Call `Increment` only after a successful computation.
 
 ### Adding a new aggregate stat

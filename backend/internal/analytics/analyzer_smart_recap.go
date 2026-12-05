@@ -117,9 +117,9 @@ func newSmartRecapAnalyzer(llm recapLLM, model string, cfg smartRecapAnalyzerCon
 }
 
 // Analyze generates a smart recap for the given transcript and analytics stats.
-// cardStats contains the computed analytics cards (tokens, session, conversation, etc.)
-// which are included in the prompt for additional context.
-func (a *smartRecapAnalyzer) Analyze(ctx context.Context, input GenerateInput, cardStats map[string]any) (*SmartRecapResult, error) {
+// input.CardStats holds the computed analytics cards (tokens, session,
+// conversation, etc.), which are included in the prompt for additional context.
+func (a *smartRecapAnalyzer) Analyze(ctx context.Context, input GenerateInput) (*SmartRecapResult, error) {
 	transcript := input.Transcript
 	idMap := input.IDMap
 	if transcript == "" {
@@ -127,7 +127,7 @@ func (a *smartRecapAnalyzer) Analyze(ctx context.Context, input GenerateInput, c
 	}
 
 	// Prepare the stats section
-	statsSection := prepareStats(cardStats)
+	statsSection := prepareStats(input.CardStats)
 
 	// Combine transcript and stats
 	userContent := transcript

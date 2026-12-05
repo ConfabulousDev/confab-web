@@ -430,9 +430,9 @@ func TestSmartRecapGenerator_ResolvesSystemPromptFromAdminSettings(t *testing.T)
 }
 
 // TestSmartRecapGenerator_MessageIDResolutionAndClearing: Generate resolves the
-// LLM's integer message_id through the transcript's id map, while
-// GenerateWithMessageIDClearing (providers without stable anchors) persists
-// every annotated item with an empty message_id but keeps its text.
+// LLM's integer message_id through the transcript's id map, while with
+// GenerateInput.ClearMessageIDs set (providers without stable anchors) it
+// persists every annotated item with an empty message_id but keeps its text.
 func TestSmartRecapGenerator_MessageIDResolutionAndClearing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -459,18 +459,14 @@ func TestSmartRecapGenerator_MessageIDResolutionAndClearing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setupGeneratorTestWithLLM(t, "msgid-"+tc.name+"@test.com", "test-session-msgid", analytics.LLMProviderAnthropic, server)
 			input := analytics.GenerateInput{
-				SessionID:  f.sessionID,
-				UserID:     f.user.ID,
-				LineCount:  1,
-				Transcript: `<transcript><user id="1">hi</user></transcript>`,
-				IDMap:      map[int]string{1: "uuid-1"},
+				SessionID:       f.sessionID,
+				UserID:          f.user.ID,
+				LineCount:       1,
+				Transcript:      `<transcript><user id="1">hi</user></transcript>`,
+				IDMap:           map[int]string{1: "uuid-1"},
+				ClearMessageIDs: tc.clear,
 			}
-			var result *analytics.GenerateResult
-			if tc.clear {
-				result = f.generator.GenerateWithMessageIDClearing(context.Background(), input, 60, false)
-			} else {
-				result = f.generator.Generate(context.Background(), input, 60, false)
-			}
+			result := f.generator.Generate(context.Background(), input, 60, false)
 			f.requireSuccessfulGeneration(t, result)
 
 			card, err := f.store.GetSmartRecapCard(context.Background(), f.sessionID)

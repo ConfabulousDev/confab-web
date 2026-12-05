@@ -565,7 +565,7 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 | `GET` | `/api/v1/shares` | Session | List shares across all sessions the caller owns. |
 | `DELETE` | `/api/v1/shares/{shareID}` | Session, owner | Revoke a share. `204`; `404` if not found or not the caller's. |
 | `DELETE` | `/api/v1/sessions/{id}/github-links/{linkID}` | Session, owner | Remove a GitHub link from a session. `204`. |
-| `POST` | `/api/v1/sessions/{id}/analytics/smart-recap/regenerate` | Session, owner | Regenerate the smart recap synchronously and return it in the [session analytics](#get-session-analytics) response shape. `404` when smart recap is disabled; `403` for non-owners or an exhausted recap quota; `409` while a generation is in progress. |
+| `POST` | `/api/v1/sessions/{id}/analytics/smart-recap/regenerate` | Session, owner | Regenerate the smart recap synchronously and return it in the [session analytics](#get-session-analytics) response shape. `404` when smart recap is disabled; `403` for non-owners or an exhausted recap quota; `409` while a generation is in progress. On success it also releases the worker's `smart_recap` precompute quarantine for the session (see [Release a Precompute Failure](#release-a-precompute-failure)). |
 | `POST` | `/api/v1/client-errors` | Session | Log frontend error reports (e.g. transcript schema drift) server-side. Body: `category`, `errors` (1-50 items, each with non-empty `details`), optional `session_id` and `context`. |
 | `GET` | `/api/v1/trends` | Session | Aggregated analytics across visible sessions. See [Trends](#trends-aggregated-analytics). |
 | `GET` | `/api/v1/org/analytics` | Session | Per-user organization analytics. Registered only when `ENABLE_ORG_ANALYTICS=true`. See [Organization Analytics](#organization-analytics). |
@@ -1761,7 +1761,7 @@ POST /api/v1/admin/precompute-failures/release
 
 Releases one quarantine: deletes the (session, bucket) row so the worker retries the session on its next cycle with a fresh attempt count. Releasing a row that is not quarantined is a no-op (`released: 0`). Logged as an `ADMIN_AUDIT` line with action `precompute.release`.
 
-A successful on-view compute releases the matching quarantine too: `GET /api/v1/sessions/{id}/analytics` clears `regular_cards` after it computes and stores cards, and `smart_recap` after it generates a recap.
+A successful on-view compute releases the matching quarantine too: `GET /api/v1/sessions/{id}/analytics` clears `regular_cards` after it computes and stores cards, and `smart_recap` after it generates a recap. A successful `POST /api/v1/sessions/{id}/analytics/smart-recap/regenerate` also clears `smart_recap`.
 
 **Request:**
 ```json
