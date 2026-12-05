@@ -2034,7 +2034,7 @@ Common HTTP status codes:
 | Endpoint Group | Limit | Burst |
 |----------------|-------|-------|
 | Global | 100 req/sec | 200 |
-| Auth endpoints | 1 req/sec | 30 |
+| Auth endpoints (every `/auth/*` route, including the `GET /auth/device` page) | 1 req/sec | 30 |
 | Upload endpoints | 2.78 req/sec (10k/hour) | 2000 |
 | Validation | 0.5 req/sec | 10 |
 | External API | 30 req/sec | 60 |
@@ -2042,6 +2042,7 @@ Common HTTP status codes:
 
 Upload rate limiting is per-user (not per-IP) to support backfill scenarios.
 External API rate limiting is per-user (keyed by authenticated user ID).
+Auth, validation and client-error limits are per client IP.
 
 ---
 
@@ -2075,7 +2076,7 @@ When `ALLOWED_EMAIL_DOMAINS` is set (comma-separated list of domains), only user
 
 | Size | Limit | Used For |
 |------|-------|----------|
-| XS | 2 KB | GET/DELETE requests |
+| XS | 2 KB | Every GET/HEAD/DELETE request (applied router-wide), and some small POSTs |
 | S | 16 KB | Auth tokens, simple metadata |
 | M | 128 KB | API keys, shares, session updates |
 | L | 2 MB | Batch operations |

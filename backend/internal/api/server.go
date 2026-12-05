@@ -62,6 +62,26 @@ func withMaxBody(limit int64, h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// limitBodyForMethods is router-level middleware that caps the request body at
+// limit for the given methods. SetupRoutes applies it with MaxBodyXS to
+// GET/HEAD/DELETE so those routes need no withMaxBody of their own. Other
+// methods pass through uncapped: a nested MaxBytesReader can only tighten a
+// limit, so each POST/PUT/PATCH route must set its own with withMaxBody.
+func limitBodyForMethods(limit int64, methods ...string) func(http.Handler) http.Handler {
+	capped := make(map[string]bool, len(methods))
+	for _, m := range methods {
+		capped[m] = true
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if capped[r.Method] {
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // Server holds dependencies for API handlers
 type Server struct {
 	db                  *db.DB
@@ -288,7 +308,7 @@ func (s *Server) SetupRoutes() http.Handler {
 		// AllowedOrigins: Only requests from these domains are allowed
 		AllowedOrigins: allowedOrigins,
 		// AllowedMethods: HTTP methods that can be used
-		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		// AllowedHeaders: Headers that can be sent by the client
 		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type"},
 		// ExposedHeaders: Headers that can be accessed by the client
@@ -298,6 +318,13 @@ func (s *Server) SetupRoutes() http.Handler {
 		// MaxAge: How long the browser can cache CORS responses (5 minutes)
 		MaxAge: 300,
 	}))
+
+	// Body cap for bodiless methods: every GET/HEAD/DELETE route is capped at
+	// MaxBodyXS here, so those routes need no withMaxBody. POST/PUT/PATCH are
+	// not capped here and each such route MUST wrap its handler in withMaxBody
+	// (a nested MaxBytesReader cannot raise a limit set further out).
+	// CORS answers preflights before this runs.
+	r.Use(limitBodyForMethods(MaxBodyXS, http.MethodGet, http.MethodHead, http.MethodDelete))
 
 	// CSRF protection - CRITICAL SECURITY FIX
 	// Protects against Cross-Site Request Forgery attacks. Protection is
@@ -325,48 +352,53 @@ func (s *Server) SetupRoutes() http.Handler {
 	)
 
 	// Health check (no additional rate limiting needed)
-	r.Get("/health", withMaxBody(MaxBodyXS, s.handleHealth))
+	r.Get("/health", s.handleHealth)
 
 	// Public help pages
-	r.Get("/help/delete-account", withMaxBody(MaxBodyXS, s.handleDeleteAccountHelp))
+	r.Get("/help/delete-account", s.handleDeleteAccountHelp)
 
 	// Root endpoint - only serve API info if not serving static frontend
 	staticDir := s.cfg.StaticFilesDir
 	if staticDir == "" {
-		r.Get("/", withMaxBody(MaxBodyXS, s.handleRoot))
+		r.Get("/", s.handleRoot)
 	}
 
-	// Auth routes (public) - Apply stricter auth rate limiting
-	// Password authentication (if enabled)
-	if s.oauthConfig.PasswordEnabled {
-		r.Post("/auth/password/login", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandlePasswordLogin(s.db, s.oauthConfig))))
-	}
-
-	// OAuth providers (GitHub, Google, OIDC): login + callback for each enabled one.
-	for _, p := range auth.EnabledOAuthProviders(s.oauthConfig) {
-		r.Get(p.LoginPath, withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, p.Login(s.oauthConfig))))
-		r.Get(p.CallbackPath, withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, p.Callback(s.oauthConfig, s.db))))
-	}
-
-	// Logout (always available)
-	r.Get("/auth/logout", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleLogout(s.db, s.oauthConfig))))
-
-	// CLI authorize (requires web session) - Apply auth rate limiting
-	// 56mw: these two routes are state-changing and session-cookie-authenticated
-	// but sit OUTSIDE the CSRF group below; guard them with the Fetch-Metadata
-	// cross-origin check (covers the state-changing GET that the CSRF library
-	// skips). Reuses allowedOrigins.
-	r.Get("/auth/cli/authorize", withMaxBody(MaxBodyXS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleCLIAuthorize(s.db, s.oauthConfig)))))
-
-	// Device code flow (for CLI on headless/remote machines)
+	// Auth routes (public): one group behind the stricter auth rate limiter.
+	// Every /auth route belongs in this group.
 	backendURL := s.cfg.BackendURL
 	if backendURL == "" {
 		backendURL = "http://localhost:8080" // Default for local dev
 	}
-	r.Post("/auth/device/code", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceCode(s.db, backendURL))))
-	r.Post("/auth/device/token", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceToken(s.db, s.oauthConfig.AllowedEmailDomains))))
-	r.Get("/auth/device", withMaxBody(MaxBodyXS, auth.HandleDevicePage(s.db, s.oauthConfig)))
-	r.Post("/auth/device/verify", withMaxBody(MaxBodyS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceVerify(s.db, s.oauthConfig)))))
+	r.Group(func(r chi.Router) {
+		r.Use(ratelimit.Middleware(s.authLimiter))
+
+		// Password authentication (if enabled)
+		if s.oauthConfig.PasswordEnabled {
+			r.Post("/auth/password/login", withMaxBody(MaxBodyS, auth.HandlePasswordLogin(s.db, s.oauthConfig)))
+		}
+
+		// OAuth providers (GitHub, Google, OIDC): login + callback for each enabled one.
+		for _, p := range auth.EnabledOAuthProviders(s.oauthConfig) {
+			r.Get(p.LoginPath, p.Login(s.oauthConfig))
+			r.Get(p.CallbackPath, p.Callback(s.oauthConfig, s.db))
+		}
+
+		// Logout (always available)
+		r.Get("/auth/logout", auth.HandleLogout(s.db, s.oauthConfig))
+
+		// CLI authorize (requires web session)
+		// 56mw: this route and POST /auth/device/verify are state-changing and
+		// session-cookie-authenticated but sit OUTSIDE the CSRF group below;
+		// guard them with the Fetch-Metadata cross-origin check (covers the
+		// state-changing GET that the CSRF library skips). Reuses allowedOrigins.
+		r.Get("/auth/cli/authorize", crossOriginGuard(allowedOrigins, auth.HandleCLIAuthorize(s.db, s.oauthConfig)))
+
+		// Device code flow (for CLI on headless/remote machines)
+		r.Post("/auth/device/code", withMaxBody(MaxBodyS, auth.HandleDeviceCode(s.db, backendURL)))
+		r.Post("/auth/device/token", withMaxBody(MaxBodyS, auth.HandleDeviceToken(s.db, s.oauthConfig.AllowedEmailDomains)))
+		r.Get("/auth/device", auth.HandleDevicePage(s.db, s.oauthConfig))
+		r.Post("/auth/device/verify", withMaxBody(MaxBodyS, crossOriginGuard(allowedOrigins, auth.HandleDeviceVerify(s.db, s.oauthConfig))))
+	})
 
 	// Admin handlers (shared across API routes)
 	adminHandlers := admin.NewHandlers(s.db, s.storage, s.frontendURL, s.oauthConfig.AllowedEmailDomains, s.sharesEnabled)
@@ -383,20 +415,20 @@ func (s *Server) SetupRoutes() http.Handler {
 		// can't forget it — the enforcement travels with auth.
 
 		// Public auth config endpoint (no auth required)
-		r.Get("/auth/config", withMaxBody(MaxBodyXS, s.handleAuthConfig))
+		r.Get("/auth/config", s.handleAuthConfig)
 
 		// Public build-info endpoint (no auth, no external deps): reports what
 		// build this server is. "Is there a newer release?" stays in /auth/config.
-		r.Get("/version", withMaxBody(MaxBodyXS, s.handleVersion))
+		r.Get("/version", s.handleVersion)
 
 		// Public model price table (no auth): the frontend reads it at bootstrap
 		// and downstream self-hosted backends pull it from code.confabulous.dev.
-		r.Get("/pricing", withMaxBody(MaxBodyXS, s.handlePricing))
+		r.Get("/pricing", s.handlePricing)
 
 		// Public capability probe (no auth, no external deps): advertises optional
 		// workflow-file support so a newer CLI can gate uploads on this backend
 		// (CF-532). Absent on older backends → CLI treats it as unsupported.
-		r.Get("/capabilities", withMaxBody(MaxBodyXS, s.handleCapabilities))
+		r.Get("/capabilities", s.handleCapabilities)
 
 		// Protected routes require API key authentication (for CLI)
 		// No CSRF protection for API key routes (CLI doesn't use cookies)
@@ -404,7 +436,7 @@ func (s *Server) SetupRoutes() http.Handler {
 			r.Use(auth.RequireAPIKey(s.db, s.oauthConfig.AllowedEmailDomains))
 
 			// API key validation endpoint with rate limiting to prevent abuse
-			r.Get("/auth/validate", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.validationLimiter, s.handleValidateAPIKey)))
+			r.Get("/auth/validate", ratelimit.HandlerFunc(s.validationLimiter, s.handleValidateAPIKey))
 
 			// Sync endpoints with user-based rate limiting and zstd decompression
 			r.Group(func(r chi.Router) {
@@ -430,41 +462,41 @@ func (s *Server) SetupRoutes() http.Handler {
 			r.Use(csrfMiddleware)
 			r.Use(auth.RequireSession(s.db, s.oauthConfig))
 
-			r.Get("/me", withMaxBody(MaxBodyXS, s.handleGetMe))
+			r.Get("/me", s.handleGetMe)
 
 			// Trends - aggregated analytics across sessions
-			r.Get("/trends", withMaxBody(MaxBodyXS, HandleGetTrends(s.db)))
+			r.Get("/trends", HandleGetTrends(s.db))
 
 			// Organization analytics (requires ENABLE_ORG_ANALYTICS=true).
 			// WARNING: exposes all users' names, emails, session counts, and costs
 			// to any authenticated user. Only enable for trusted-team deployments.
 			if s.orgAnalyticsEnabled {
-				r.Get("/org/analytics", withMaxBody(MaxBodyXS, HandleGetOrgAnalytics(s.db)))
-				r.Get("/org/repos", withMaxBody(MaxBodyXS, HandleGetOrgRepos(s.db)))
+				r.Get("/org/analytics", HandleGetOrgAnalytics(s.db))
+				r.Get("/org/repos", HandleGetOrgRepos(s.db))
 			}
 
 			// API key management
 			r.Post("/keys", withMaxBody(MaxBodyM, HandleCreateAPIKey(s.db)))
-			r.Get("/keys", withMaxBody(MaxBodyXS, HandleListAPIKeys(s.db)))
-			r.Delete("/keys/{id}", withMaxBody(MaxBodyXS, HandleDeleteAPIKey(s.db)))
+			r.Get("/keys", HandleListAPIKeys(s.db))
+			r.Delete("/keys/{id}", HandleDeleteAPIKey(s.db))
 
 			// Session listing (requires auth)
-			r.Get("/sessions", withMaxBody(MaxBodyXS, HandleListSessions(s.db)))
+			r.Get("/sessions", HandleListSessions(s.db))
 			// Session title update (requires auth + ownership)
 			r.Patch("/sessions/{id}/title", withMaxBody(MaxBodyS, HandleUpdateSessionTitle(s.db)))
 
 			// Session deletion
-			r.Delete("/sessions/{id}", withMaxBody(MaxBodyXS, HandleDeleteSession(s.db, s.storage)))
+			r.Delete("/sessions/{id}", HandleDeleteSession(s.db, s.storage))
 
 			// Session sharing
 			// Note: FRONTEND_URL is validated at startup in main.go
 			r.Post("/sessions/{id}/share", withMaxBody(MaxBodyM, HandleCreateShare(s.db, s.frontendURL, s.emailService, s.sharesEnabled, s.shareDailyQuota)))
-			r.Get("/sessions/{id}/shares", withMaxBody(MaxBodyXS, HandleListShares(s.db)))
-			r.Get("/shares", withMaxBody(MaxBodyXS, HandleListAllUserShares(s.db)))
-			r.Delete("/shares/{shareID}", withMaxBody(MaxBodyXS, HandleRevokeShare(s.db)))
+			r.Get("/sessions/{id}/shares", HandleListShares(s.db))
+			r.Get("/shares", HandleListAllUserShares(s.db))
+			r.Delete("/shares/{shareID}", HandleRevokeShare(s.db))
 
 			// GitHub links - delete (owner-only)
-			r.Delete("/sessions/{id}/github-links/{linkID}", withMaxBody(MaxBodyXS, HandleDeleteGitHubLink(s.db)))
+			r.Delete("/sessions/{id}/github-links/{linkID}", HandleDeleteGitHubLink(s.db))
 
 			// Smart recap regeneration (owner-only)
 			r.Post("/sessions/{id}/analytics/smart-recap/regenerate", withMaxBody(MaxBodyXS, HandleRegenerateSmartRecap(s.db, s.storage, s.smartRecap)))
@@ -476,7 +508,7 @@ func (s *Server) SetupRoutes() http.Handler {
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(admin.Middleware(s.db))
 
-				r.Get("/users", withMaxBody(MaxBodyXS, adminHandlers.HandleListUsersAPI))
+				r.Get("/users", adminHandlers.HandleListUsersAPI)
 				if s.oauthConfig.PasswordEnabled {
 					r.Post("/users", withMaxBody(MaxBodyS, adminHandlers.HandleCreateUserAPI))
 				}
@@ -484,41 +516,41 @@ func (s *Server) SetupRoutes() http.Handler {
 				r.Post("/users/{id}/activate", withMaxBody(MaxBodyXS, adminHandlers.HandleActivateUserAPI))
 				r.Post("/users/{id}/grant-admin", withMaxBody(MaxBodyXS, adminHandlers.HandleGrantAdminAPI))
 				r.Post("/users/{id}/revoke-admin", withMaxBody(MaxBodyXS, adminHandlers.HandleRevokeAdminAPI))
-				r.Delete("/users/{id}", withMaxBody(MaxBodyXS, adminHandlers.HandleDeleteUserAPI))
-				r.Get("/system-shares", withMaxBody(MaxBodyXS, adminHandlers.HandleListSystemSharesAPI))
+				r.Delete("/users/{id}", adminHandlers.HandleDeleteUserAPI)
+				r.Get("/system-shares", adminHandlers.HandleListSystemSharesAPI)
 				r.Post("/system-shares", withMaxBody(MaxBodyXS, adminHandlers.HandleCreateSystemShareAPI))
 
 				// Admin settings routes
 				r.Route("/settings", func(r chi.Router) {
-					r.Get("/smart-recap-prompt", withMaxBody(MaxBodyXS, adminHandlers.HandleGetSmartRecapPrompt))
-					r.Get("/smart-recap-prompt/default", withMaxBody(MaxBodyXS, adminHandlers.HandleGetSmartRecapPromptDefault))
+					r.Get("/smart-recap-prompt", adminHandlers.HandleGetSmartRecapPrompt)
+					r.Get("/smart-recap-prompt/default", adminHandlers.HandleGetSmartRecapPromptDefault)
 					r.Put("/smart-recap-prompt", withMaxBody(MaxBodyL, adminHandlers.HandleSetSmartRecapPrompt))
-					r.Delete("/smart-recap-prompt", withMaxBody(MaxBodyXS, adminHandlers.HandleDeleteSmartRecapPrompt))
-					r.Get("/smart-recap-prompt/regenerate-count", withMaxBody(MaxBodyXS, adminHandlers.HandleGetSmartRecapRegenerateCount))
+					r.Delete("/smart-recap-prompt", adminHandlers.HandleDeleteSmartRecapPrompt)
+					r.Get("/smart-recap-prompt/regenerate-count", adminHandlers.HandleGetSmartRecapRegenerateCount)
 					r.Post("/smart-recap-prompt/regenerate-all", withMaxBody(MaxBodyXS, adminHandlers.HandleRegenerateAllSmartRecaps))
 				})
 
 				// Admin card invalidations (CF-343): delete session_card_* rows by date range
 				// so the precompute worker repopulates them with current logic/pricing.
 				r.Post("/cards/invalidate", withMaxBody(MaxBodyS, adminHandlers.HandleInvalidateCards))
-				r.Get("/cards/invalidations", withMaxBody(MaxBodyXS, adminHandlers.HandleListCardInvalidations))
+				r.Get("/cards/invalidations", adminHandlers.HandleListCardInvalidations)
 				// vd31: serve the canonical card table names so the admin UI's
 				// checkboxes can't drift from analytics.AllCardTableNames.
-				r.Get("/cards/types", withMaxBody(MaxBodyXS, adminHandlers.HandleGetCardTypes))
+				r.Get("/cards/types", adminHandlers.HandleGetCardTypes)
 
 				// axk2: model families seen in session data but absent from the
 				// active pricing table — surfaces a newly-released unpriced model
 				// without grepping the "unknown model for pricing" WARN logs.
-				r.Get("/unpriced-models", withMaxBody(MaxBodyXS, adminHandlers.HandleUnpricedModels))
+				r.Get("/unpriced-models", adminHandlers.HandleUnpricedModels)
 
 				// c3ts: instance-wide session metadata for the Session Insights tab
 				// (provider share over time + one point per session for the size scatter).
-				r.Get("/session-insights/provider-share", withMaxBody(MaxBodyXS, adminHandlers.HandleSessionInsightsProviderShare))
-				r.Get("/session-insights/points", withMaxBody(MaxBodyXS, adminHandlers.HandleSessionInsightsPoints))
+				r.Get("/session-insights/provider-share", adminHandlers.HandleSessionInsightsProviderShare)
+				r.Get("/session-insights/points", adminHandlers.HandleSessionInsightsPoints)
 
 				// 6kbe: sessions the worker quarantined after repeated precompute
 				// failures, with per-row and bulk release.
-				r.Get("/precompute-failures", withMaxBody(MaxBodyXS, adminHandlers.HandleListPrecomputeFailures))
+				r.Get("/precompute-failures", adminHandlers.HandleListPrecomputeFailures)
 				r.Post("/precompute-failures/release", withMaxBody(MaxBodyXS, adminHandlers.HandleReleasePrecomputeFailure))
 				r.Post("/precompute-failures/release-all", withMaxBody(MaxBodyXS, adminHandlers.HandleReleaseAllPrecomputeFailures))
 			})
@@ -529,7 +561,7 @@ func (s *Server) SetupRoutes() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(csrfWhenSession(csrfMiddleware))
 			r.Use(auth.RequireSessionOrAPIKey(s.db, s.oauthConfig))
-			r.Get("/sessions/by-external-id/{external_id}", withMaxBody(MaxBodyXS, HandleLookupSessionByExternalID(s.db)))
+			r.Get("/sessions/by-external-id/{external_id}", HandleLookupSessionByExternalID(s.db))
 			// GitHub links - create (CLI or web)
 			r.Post("/sessions/{id}/github-links", withMaxBody(MaxBodyM, HandleCreateGitHubLink(s.db)))
 		})
@@ -538,14 +570,14 @@ func (s *Server) SetupRoutes() http.Handler {
 		// Works for: owner access, public shares, system shares, recipient shares
 		r.Group(func(r chi.Router) {
 			r.Use(auth.OptionalAuth(s.db, s.oauthConfig))
-			r.Get("/sessions/{id}", withMaxBody(MaxBodyXS, HandleGetSession(s.db)))
+			r.Get("/sessions/{id}", HandleGetSession(s.db))
 			// Canonical shared sync file access endpoint (CF-132)
 			// Uses same session access logic as /sessions/{id}
-			r.Get("/sessions/{id}/sync/file", withMaxBody(MaxBodyXS, s.handleCanonicalSyncFileRead))
+			r.Get("/sessions/{id}/sync/file", s.handleCanonicalSyncFileRead)
 			// Session analytics (computed from JSONL, cached in DB)
-			r.Get("/sessions/{id}/analytics", withMaxBody(MaxBodyXS, HandleGetSessionAnalytics(s.db, s.storage, s.smartRecap)))
+			r.Get("/sessions/{id}/analytics", HandleGetSessionAnalytics(s.db, s.storage, s.smartRecap))
 			// GitHub links - list (viewable by anyone with session access)
-			r.Get("/sessions/{id}/github-links", withMaxBody(MaxBodyXS, HandleListGitHubLinks(s.db)))
+			r.Get("/sessions/{id}/github-links", HandleListGitHubLinks(s.db))
 		})
 
 		// External API routes (API key auth, dedicated rate limiter)
@@ -557,10 +589,10 @@ func (s *Server) SetupRoutes() http.Handler {
 
 			// e6e0: the caller's own sessions for `confab list` (static
 			// segment, so chi matches it ahead of /sessions/{id}).
-			r.Get("/sessions/owned", withMaxBody(MaxBodyXS, HandleListOwnedSessions(s.db)))
-			r.Get("/sessions/{id}/condensed-transcript", withMaxBody(MaxBodyXS, s.handleCondensedTranscript))
-			r.Get("/sessions/{id}/files", withMaxBody(MaxBodyXS, s.handleListSessionFiles))
-			r.Get("/sessions/{id}/files/download", withMaxBody(MaxBodyXS, s.handleDownloadSessionFile))
+			r.Get("/sessions/owned", HandleListOwnedSessions(s.db))
+			r.Get("/sessions/{id}/condensed-transcript", s.handleCondensedTranscript)
+			r.Get("/sessions/{id}/files", s.handleListSessionFiles)
+			r.Get("/sessions/{id}/files/download", s.handleDownloadSessionFile)
 		})
 
 	})
