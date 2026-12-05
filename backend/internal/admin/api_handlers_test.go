@@ -31,12 +31,12 @@ func setupTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.Test
 
 	t.Setenv("CSRF_SECRET_KEY", "test-csrf-secret-key-32-bytes!!")
 	t.Setenv("ALLOWED_ORIGINS", "http://localhost:3000")
-	t.Setenv("FRONTEND_URL", "http://localhost:3000")
-	t.Setenv("INSECURE_DEV_MODE", "true")
 	t.Setenv("ENABLE_SHARE_CREATION", "true")
 
 	oauthConfig := auth.OAuthConfig{
 		PasswordEnabled: true,
+		FrontendURL:     "http://localhost:3000",
+		InsecureDevMode: true,
 	}
 
 	apiServer := api.NewServer(env.DB, env.Storage, &oauthConfig, nil, api.BuildInfo{})

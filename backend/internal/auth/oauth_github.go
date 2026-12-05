@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
@@ -45,7 +44,7 @@ var (
 // HandleGitHubLogin initiates GitHub OAuth flow
 func HandleGitHubLogin(config *OAuthConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		state, challenge, validEmail, expectedEmail, err := setOAuthLoginCookies(w, r)
+		state, challenge, validEmail, expectedEmail, err := config.setOAuthLoginCookies(w, r)
 		if err != nil {
 			http.Error(w, "Failed to generate state", http.StatusInternalServerError)
 			return
@@ -78,10 +77,10 @@ func HandleGitHubCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 		ctx := r.Context()
-		frontendURL := os.Getenv("FRONTEND_URL")
+		frontendURL := config.FrontendURL
 
 		// Validate state + PKCE verifier + code (shared across providers).
-		code, codeVerifier, err := validateOAuthCallback(w, r)
+		code, codeVerifier, err := config.validateOAuthCallback(w, r)
 		if err != nil {
 			return
 		}
@@ -168,13 +167,13 @@ func HandleGitHubCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 		}
 
 		// Create web session and set the session cookie
-		if !startWebSession(ctx, w, authStore, dbUser.ID) {
+		if !config.startWebSession(ctx, w, authStore, dbUser.ID) {
 			return
 		}
 
 		// Handle email mismatch check and post-login redirect
-		expectedEmail, emailMismatch := checkExpectedEmailMismatch(w, r, user.Email, "github")
-		handlePostLoginRedirect(w, r, frontendURL, user.Email, expectedEmail, emailMismatch)
+		expectedEmail, emailMismatch := config.checkExpectedEmailMismatch(w, r, user.Email, "github")
+		config.handlePostLoginRedirect(w, r, user.Email, expectedEmail, emailMismatch)
 	}
 }
 

@@ -130,7 +130,7 @@ func HandlePasswordLogin(database *db.DB, config *OAuthConfig) http.HandlerFunc 
 		log.Info("Password login successful", "user_id", user.ID, "email", email)
 
 		// Create web session and set the session cookie
-		if !startWebSession(ctx, w, authStore, user.ID) {
+		if !config.startWebSession(ctx, w, authStore, user.ID) {
 			return
 		}
 
@@ -139,11 +139,11 @@ func HandlePasswordLogin(database *db.DB, config *OAuthConfig) http.HandlerFunc 
 		// redirect form field LoginPage posts. The post_login_redirect cookie
 		// belongs to OAuth login starts, so a stale one left by an abandoned
 		// OAuth click is cleared and never honored here.
-		clearCookie(w, "post_login_redirect")
-		if handleCLIRedirect(w, r, http.StatusSeeOther) {
+		config.clearCookie(w, "post_login_redirect")
+		if config.handleCLIRedirect(w, r, http.StatusSeeOther) {
 			return
 		}
-		frontendURL := os.Getenv("FRONTEND_URL")
+		frontendURL := config.FrontendURL
 		redirectURL := frontendURL
 		if raw := r.FormValue("redirect"); raw != "" {
 			if target, ok := resolvePostLoginRedirect(raw, frontendURL); ok {

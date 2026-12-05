@@ -106,7 +106,7 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 		storage:             store,
 		oauthConfig:         oauthConfig,
 		emailService:        emailService,
-		frontendURL:         os.Getenv("FRONTEND_URL"),
+		frontendURL:         oauthConfig.FrontendURL,
 		supportEmail:        supportEmail,
 		sharesEnabled:       os.Getenv("ENABLE_SHARE_CREATION") == "true",
 		shareDailyQuota:     shareDailyQuotaFromEnv(),
@@ -230,8 +230,8 @@ func (s *Server) SetupRoutes() http.Handler {
 	// 5. Request-scoped logger: adds req_id to all logs within the request
 	r.Use(logger.Middleware)
 	// 6. Redirects and security headers
-	r.Use(wwwRedirectMiddleware())
-	r.Use(securityHeadersMiddleware())
+	r.Use(wwwRedirectMiddleware(s.oauthConfig.InsecureDevMode))
+	r.Use(securityHeadersMiddleware(s.oauthConfig.InsecureDevMode))
 
 	// 7. Compression: Brotli (preferred) + gzip (fallback)
 	// Brotli provides 15-25% better compression than gzip for JSON
@@ -334,7 +334,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	// but sit OUTSIDE the CSRF group below; guard them with the Fetch-Metadata
 	// cross-origin check (covers the state-changing GET that the CSRF library
 	// skips). Reuses allowedOrigins.
-	r.Get("/auth/cli/authorize", withMaxBody(MaxBodyXS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleCLIAuthorize(s.db, s.oauthConfig.AllowedEmailDomains)))))
+	r.Get("/auth/cli/authorize", withMaxBody(MaxBodyXS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleCLIAuthorize(s.db, s.oauthConfig)))))
 
 	// Device code flow (for CLI on headless/remote machines)
 	backendURL := os.Getenv("BACKEND_URL")
@@ -343,8 +343,8 @@ func (s *Server) SetupRoutes() http.Handler {
 	}
 	r.Post("/auth/device/code", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceCode(s.db, backendURL))))
 	r.Post("/auth/device/token", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceToken(s.db, s.oauthConfig.AllowedEmailDomains))))
-	r.Get("/auth/device", withMaxBody(MaxBodyXS, auth.HandleDevicePage(s.db)))
-	r.Post("/auth/device/verify", withMaxBody(MaxBodyS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceVerify(s.db, s.oauthConfig.AllowedEmailDomains)))))
+	r.Get("/auth/device", withMaxBody(MaxBodyXS, auth.HandleDevicePage(s.db, s.oauthConfig)))
+	r.Post("/auth/device/verify", withMaxBody(MaxBodyS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleDeviceVerify(s.db, s.oauthConfig)))))
 
 	// Admin handlers (shared across API routes)
 	adminHandlers := admin.NewHandlers(s.db, s.storage, s.frontendURL, s.oauthConfig.AllowedEmailDomains, s.sharesEnabled)
@@ -889,7 +889,7 @@ func requireUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'"
 
 // securityHeadersMiddleware creates middleware that adds appropriate security headers
-func securityHeadersMiddleware() func(http.Handler) http.Handler {
+func securityHeadersMiddleware(insecureDevMode bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Content-Security-Policy: Prevents XSS attacks
@@ -907,7 +907,7 @@ func securityHeadersMiddleware() func(http.Handler) http.Handler {
 			// max-age=31536000: Remember for 1 year
 			// includeSubDomains: Apply to all subdomains
 			// Only set in production (when cookies are secure)
-			if os.Getenv("INSECURE_DEV_MODE") != "true" {
+			if !insecureDevMode {
 				w.Header().Set("Strict-Transport-Security",
 					"max-age=31536000; includeSubDomains")
 			}
@@ -925,7 +925,7 @@ func securityHeadersMiddleware() func(http.Handler) http.Handler {
 }
 
 // wwwRedirectMiddleware redirects www subdomain requests to the apex domain
-func wwwRedirectMiddleware() func(http.Handler) http.Handler {
+func wwwRedirectMiddleware(insecureDevMode bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			host := r.Host
@@ -943,7 +943,7 @@ func wwwRedirectMiddleware() func(http.Handler) http.Handler {
 				}
 
 				scheme := "https"
-				if r.TLS == nil && os.Getenv("INSECURE_DEV_MODE") == "true" {
+				if r.TLS == nil && insecureDevMode {
 					scheme = "http"
 				}
 

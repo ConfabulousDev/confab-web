@@ -38,8 +38,8 @@ func SessionAuthResultForTest(r *sessionAuthResult) (userID int64, email string,
 	return r.userID, r.userEmail, r.userReadOnly, true
 }
 
-// TrySessionAuthForTest runs the unexported trySessionAuth and reports whether
-// it resolved a user.
-func TrySessionAuthForTest(r *http.Request, database *db.DB) bool {
-	return trySessionAuth(r, database) != nil
+// TrySessionAuthForTest runs the unexported trySessionAuth with cfg and reports
+// whether it resolved a user.
+func TrySessionAuthForTest(r *http.Request, database *db.DB, cfg *OAuthConfig) bool {
+	return trySessionAuth(r, database, cfg) != nil
 }

@@ -43,7 +43,7 @@ func TestHandleDeviceVerify_LocksOutAfterRepeatedFailures(t *testing.T) {
 	sessionID := "web-session-lockout-test"
 	testutil.CreateTestWebSession(t, env, sessionID, user.ID, time.Now().Add(24*time.Hour))
 
-	handler := auth.HandleDeviceVerify(env.DB, nil)
+	handler := auth.HandleDeviceVerify(env.DB, &auth.OAuthConfig{})
 
 	// The first run of wrong attempts returns the ordinary invalid-code page.
 	// deviceVerifyMaxFailures is 5; submit that many, all rejected as invalid.
@@ -90,7 +90,7 @@ func TestHandleDeviceVerify_SuccessAuthorizesAndIsNotThrottled(t *testing.T) {
 		t.Fatalf("CreateDeviceCode: %v", err)
 	}
 
-	handler := auth.HandleDeviceVerify(env.DB, nil)
+	handler := auth.HandleDeviceVerify(env.DB, &auth.OAuthConfig{})
 
 	// Two fumbles, then the correct code.
 	for range 2 {
@@ -127,7 +127,7 @@ func TestHandleDeviceVerify_InactiveUserTreatedAsLoggedOut(t *testing.T) {
 		t.Fatalf("CreateDeviceCode: %v", err)
 	}
 
-	rec := postDeviceVerify(t, auth.HandleDeviceVerify(env.DB, nil), sessionID, userCode)
+	rec := postDeviceVerify(t, auth.HandleDeviceVerify(env.DB, &auth.OAuthConfig{}), sessionID, userCode)
 
 	want := "/login?redirect=" + url.QueryEscape("/auth/device?code="+userCode)
 	if rec.Code != http.StatusTemporaryRedirect || rec.Header().Get("Location") != want {

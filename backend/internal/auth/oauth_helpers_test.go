@@ -37,7 +37,7 @@ func TestCheckExpectedEmailMismatch(t *testing.T) {
 		r := httptest.NewRequest("GET", "/callback", nil)
 		w := httptest.NewRecorder()
 
-		expected, mismatch := checkExpectedEmailMismatch(w, r, "user@test.com", "github")
+		expected, mismatch := (&OAuthConfig{}).checkExpectedEmailMismatch(w, r, "user@test.com", "github")
 		if expected != "" {
 			t.Errorf("expected empty string, got %q", expected)
 		}
@@ -51,7 +51,7 @@ func TestCheckExpectedEmailMismatch(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "expected_email", Value: ""})
 		w := httptest.NewRecorder()
 
-		expected, mismatch := checkExpectedEmailMismatch(w, r, "user@test.com", "github")
+		expected, mismatch := (&OAuthConfig{}).checkExpectedEmailMismatch(w, r, "user@test.com", "github")
 		if expected != "" {
 			t.Errorf("expected empty string, got %q", expected)
 		}
@@ -65,7 +65,7 @@ func TestCheckExpectedEmailMismatch(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "expected_email", Value: "user@test.com"})
 		w := httptest.NewRecorder()
 
-		expected, mismatch := checkExpectedEmailMismatch(w, r, "user@test.com", "github")
+		expected, mismatch := (&OAuthConfig{}).checkExpectedEmailMismatch(w, r, "user@test.com", "github")
 		if expected != "user@test.com" {
 			t.Errorf("expected %q, got %q", "user@test.com", expected)
 		}
@@ -81,7 +81,7 @@ func TestCheckExpectedEmailMismatch(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "expected_email", Value: "User@Test.COM"})
 		w := httptest.NewRecorder()
 
-		expected, mismatch := checkExpectedEmailMismatch(w, r, "user@test.com", "google")
+		expected, mismatch := (&OAuthConfig{}).checkExpectedEmailMismatch(w, r, "user@test.com", "google")
 		if expected != "User@Test.COM" {
 			t.Errorf("expected %q, got %q", "User@Test.COM", expected)
 		}
@@ -95,7 +95,7 @@ func TestCheckExpectedEmailMismatch(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "expected_email", Value: "expected@test.com"})
 		w := httptest.NewRecorder()
 
-		expected, mismatch := checkExpectedEmailMismatch(w, r, "actual@test.com", "oidc")
+		expected, mismatch := (&OAuthConfig{}).checkExpectedEmailMismatch(w, r, "actual@test.com", "oidc")
 		if expected != "expected@test.com" {
 			t.Errorf("expected %q, got %q", "expected@test.com", expected)
 		}
@@ -113,7 +113,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "cli_redirect", Value: "/auth/cli/authorize?callback=http://localhost:8080"})
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 		if w.Code != http.StatusTemporaryRedirect {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusTemporaryRedirect)
@@ -129,7 +129,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: "/sessions/abc123"})
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 		if w.Code != http.StatusTemporaryRedirect {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusTemporaryRedirect)
@@ -145,7 +145,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: "/auth/device?code=ABCD-1234"})
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 		location := w.Header().Get("Location")
 		if location != "/auth/device?code=ABCD-1234" {
@@ -163,7 +163,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: bad})
 			w := httptest.NewRecorder()
 
-			handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+			(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 			if location := w.Header().Get("Location"); location != "https://app.example.com" {
 				t.Errorf("Location = %q, want default frontend URL", location)
@@ -177,7 +177,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: "//evil.com"})
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "actual@test.com", "expected@test.com", true)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "actual@test.com", "expected@test.com", true)
 
 		want := "https://app.example.com?email_mismatch=1&expected=expected%40test.com&actual=actual%40test.com"
 		if location := w.Header().Get("Location"); location != want {
@@ -191,7 +191,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: path})
 			w := httptest.NewRecorder()
 
-			handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+			(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 			if location := w.Header().Get("Location"); location != "https://app.example.com"+path {
 				t.Errorf("Location = %q, want frontend URL + %s", location, path)
@@ -205,7 +205,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: "/sessions/abc"})
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 		if location := w.Header().Get("Location"); location != "/auth/cli/authorize?callback=x" {
 			t.Errorf("Location = %q, want the CLI redirect", location)
@@ -216,7 +216,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r := httptest.NewRequest("GET", "/callback", nil)
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "user@test.com", "", false)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "user@test.com", "", false)
 
 		if w.Code != http.StatusTemporaryRedirect {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusTemporaryRedirect)
@@ -231,7 +231,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r := httptest.NewRequest("GET", "/callback", nil)
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "actual@test.com", "expected@test.com", true)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "actual@test.com", "expected@test.com", true)
 
 		location := w.Header().Get("Location")
 		want := "https://app.example.com?email_mismatch=1&expected=expected%40test.com&actual=actual%40test.com"
@@ -245,7 +245,7 @@ func TestHandlePostLoginRedirect(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "post_login_redirect", Value: "/sessions/abc"})
 		w := httptest.NewRecorder()
 
-		handlePostLoginRedirect(w, r, "https://app.example.com", "actual@test.com", "expected@test.com", true)
+		(&OAuthConfig{FrontendURL: "https://app.example.com"}).handlePostLoginRedirect(w, r, "actual@test.com", "expected@test.com", true)
 
 		location := w.Header().Get("Location")
 		want := "https://app.example.com/sessions/abc?email_mismatch=1&expected=expected%40test.com&actual=actual%40test.com"

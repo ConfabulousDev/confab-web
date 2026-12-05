@@ -44,7 +44,6 @@ func TestHandlePasswordLogin_RemainingBranches(t *testing.T) {
 	env := testutil.SetupTestEnvironment(t)
 	defer env.Cleanup(t)
 	ctx := context.Background()
-	t.Setenv("FRONTEND_URL", callbackFrontendURL)
 
 	const password = "correct-horse-battery"
 	hash, err := auth.HashPassword(password)
@@ -64,11 +63,12 @@ func TestHandlePasswordLogin_RemainingBranches(t *testing.T) {
 	creds := func(email, pw string) url.Values {
 		return url.Values{"email": {email}, "password": {pw}}
 	}
-	plain := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{})
+	plainCfg := &auth.OAuthConfig{FrontendURL: callbackFrontendURL}
+	plain := auth.HandlePasswordLogin(env.DB, plainCfg)
 
 	t.Run("demo identity email gets the generic invalid-credentials copy", func(t *testing.T) {
 		newPasswordUser(t, "demo@example.com")
-		handler := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{DemoIdentityEmail: "demo@example.com"})
+		handler := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{FrontendURL: callbackFrontendURL, DemoIdentityEmail: "demo@example.com"})
 		rec := postPasswordLogin(handler, creds("DEMO@example.com", password))
 		if got := loginErrorRedirect(t, rec).Get("error"); got != "Invalid email or password" {
 			t.Errorf("error = %q, want generic invalid-credentials copy", got)
@@ -78,7 +78,7 @@ func TestHandlePasswordLogin_RemainingBranches(t *testing.T) {
 
 	t.Run("email domain not permitted is rejected before authentication", func(t *testing.T) {
 		newPasswordUser(t, "user@example.com")
-		handler := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{AllowedEmailDomains: []string{"corp.test"}})
+		handler := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{FrontendURL: callbackFrontendURL, AllowedEmailDomains: []string{"corp.test"}})
 		rec := postPasswordLogin(handler, creds("user@example.com", password))
 		if got := loginErrorRedirect(t, rec).Get("error"); got != "Your email domain is not permitted. Contact your administrator." {
 			t.Errorf("error = %q, want domain rejection", got)
@@ -206,7 +206,7 @@ func TestHandlePasswordLogin_RemainingBranches(t *testing.T) {
 
 	t.Run("password login from the device page lands back on the device page", func(t *testing.T) {
 		newPasswordUser(t, "device-e2e@example.com")
-		devicePage := auth.HandleDevicePage(env.DB)
+		devicePage := auth.HandleDevicePage(env.DB, plainCfg)
 
 		// 1. Unauthenticated device page bounces to the login selector.
 		rec := httptest.NewRecorder()
@@ -274,11 +274,12 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 	ctx := context.Background()
 	const demoEmail = "demo@confab.test"
 	sharedID := auth.DemoSessionCookieID(demoCSRFSecret, demoEmail)
+	demoCfg := &auth.OAuthConfig{DemoIdentityEmail: demoEmail, CSRFSecretKey: demoCSRFSecret}
 
 	t.Run("missing shared row is re-provisioned and the cookie set", func(t *testing.T) {
 		env.CleanDB(t)
 		rec := httptest.NewRecorder()
-		res := auth.AutoImpersonateIfDemo(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil), env.DB, demoEmail, demoCSRFSecret)
+		res := auth.AutoImpersonateIfDemo(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil), env.DB, demoCfg)
 		userID, email, readOnly, ok := auth.SessionAuthResultForTest(res)
 		if !ok {
 			t.Fatal("expected demo auth result")
@@ -308,7 +309,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sharedID})
 		rec := httptest.NewRecorder()
-		_, _, readOnly, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoEmail, demoCSRFSecret))
+		_, _, readOnly, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg))
 		if !ok || !readOnly {
 			t.Fatalf("expected read-only demo result, got ok=%v readOnly=%v", ok, readOnly)
 		}
@@ -325,7 +326,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "expired-real-session"})
 		rec := httptest.NewRecorder()
-		if _, _, _, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoEmail, demoCSRFSecret)); !ok {
+		if _, _, _, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg)); !ok {
 			t.Fatal("expected demo auth result")
 		}
 		if c := findCookie(rec, auth.SessionCookieName); c == nil || c.Value != sharedID {
@@ -341,7 +342,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		cancel()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil).WithContext(cctx)
 		rec := httptest.NewRecorder()
-		if _, _, _, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoEmail, demoCSRFSecret)); ok {
+		if _, _, _, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg)); ok {
 			t.Error("expected nil when the demo identity cannot be provisioned")
 		}
 		if c := findCookie(rec, auth.SessionCookieName); c != nil {

@@ -31,7 +31,8 @@ const (
 	SessionDuration   = 7 * 24 * time.Hour // 7 days, absolute cap
 	// DefaultSessionIdleTimeout is the sliding idle window (60j6). A session
 	// inactive longer than this is rejected even within the 7-day absolute cap.
-	// Overridable via SESSION_IDLE_TIMEOUT (time.ParseDuration format).
+	// Overridable via SESSION_IDLE_TIMEOUT (time.ParseDuration format), which
+	// cmd/server resolves once at startup into OAuthConfig.SessionIdleTimeout.
 	DefaultSessionIdleTimeout = 48 * time.Hour
 	// oauthAPITimeout is the timeout for every OAuth/OIDC provider HTTP call
 	// (token exchange, user info, OIDC discovery). Protects against hanging
@@ -39,42 +40,35 @@ const (
 	oauthAPITimeout = 30 * time.Second
 )
 
-// resolveSessionIdleTimeout reads SESSION_IDLE_TIMEOUT (time.ParseDuration
-// format, e.g. "48h", "30m"), falling back to DefaultSessionIdleTimeout on an
-// empty, unparseable, or non-positive value (warn + default, mirroring the
-// MAX_USERS pattern). A non-positive resolved value never escapes this helper,
-// so only the explicit demo sentinel (0) disables the idle gate in GetWebSession.
-func resolveSessionIdleTimeout(log *slog.Logger) time.Duration {
-	raw := os.Getenv("SESSION_IDLE_TIMEOUT")
-	if raw == "" {
+// idleTimeout returns the sliding idle window for web sessions. A zero or
+// negative SessionIdleTimeout (including a hand-built OAuthConfig{} or a nil
+// config) falls back to DefaultSessionIdleTimeout, so a non-positive value never
+// reaches GetWebSession, where it would disable the idle gate. Only the explicit
+// demo sentinel (0, passed directly by AutoImpersonateIfDemo) disables it.
+func (c *OAuthConfig) idleTimeout() time.Duration {
+	if c == nil || c.SessionIdleTimeout <= 0 {
 		return DefaultSessionIdleTimeout
 	}
-	parsed, err := time.ParseDuration(raw)
-	if err != nil || parsed <= 0 {
-		log.Warn("Invalid SESSION_IDLE_TIMEOUT value, using default",
-			"value", raw, "default", DefaultSessionIdleTimeout, "error", err)
-		return DefaultSessionIdleTimeout
-	}
-	return parsed
+	return c.SessionIdleTimeout
 }
 
-// cookieSecure returns whether cookies should have Secure flag
-// Secure by default (HTTPS only), can be disabled for local dev
-func cookieSecure() bool {
-	// Only disable in local development - name is intentionally scary
-	return os.Getenv("INSECURE_DEV_MODE") != "true"
+// cookieSecure reports whether cookies get the Secure flag: always, unless the
+// startup config enables InsecureDevMode (local development only). A nil config
+// is the secure default.
+func (c *OAuthConfig) cookieSecure() bool {
+	return c == nil || !c.InsecureDevMode
 }
 
 // clearCookie clears a cookie by setting it with an empty value and MaxAge -1.
 // Includes HttpOnly, Secure, and SameSite flags for defense-in-depth.
-func clearCookie(w http.ResponseWriter, name string) {
+func (c *OAuthConfig) clearCookie(w http.ResponseWriter, name string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   cookieSecure(),
+		Secure:   c.cookieSecure(),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -82,12 +76,12 @@ func clearCookie(w http.ResponseWriter, name string) {
 // handleCLIRedirect checks for a cli_redirect cookie and, if valid, redirects to it.
 // Returns true if a redirect was performed (caller should return immediately).
 // SECURITY: Only allows redirects to /auth/cli/ paths to prevent open redirects.
-func handleCLIRedirect(w http.ResponseWriter, r *http.Request, statusCode int) bool {
+func (c *OAuthConfig) handleCLIRedirect(w http.ResponseWriter, r *http.Request, statusCode int) bool {
 	cliRedirect, err := r.Cookie("cli_redirect")
 	if err != nil || cliRedirect.Value == "" {
 		return false
 	}
-	clearCookie(w, "cli_redirect")
+	c.clearCookie(w, "cli_redirect")
 	if strings.HasPrefix(cliRedirect.Value, "/auth/cli/") {
 		http.Redirect(w, r, cliRedirect.Value, statusCode)
 		return true
@@ -126,13 +120,13 @@ func resolvePostLoginRedirect(raw, frontendURL string) (string, bool) {
 // checkExpectedEmailMismatch reads the expected_email cookie and checks if the
 // user's actual email matches. Returns the expected email and whether there was
 // a mismatch. Always clears the cookie.
-func checkExpectedEmailMismatch(w http.ResponseWriter, r *http.Request, actualEmail, provider string) (expectedEmail string, mismatch bool) {
+func (c *OAuthConfig) checkExpectedEmailMismatch(w http.ResponseWriter, r *http.Request, actualEmail, provider string) (expectedEmail string, mismatch bool) {
 	cookie, err := r.Cookie("expected_email")
 	if err != nil || cookie.Value == "" {
 		return "", false
 	}
 	expectedEmail = cookie.Value
-	clearCookie(w, "expected_email")
+	c.clearCookie(w, "expected_email")
 	if !strings.EqualFold(expectedEmail, actualEmail) {
 		logger.Ctx(r.Context()).Warn("OAuth email mismatch",
 			"expected_email", expectedEmail,
@@ -156,17 +150,18 @@ func appendEmailMismatchParams(baseURL, expectedEmail, actualEmail string) strin
 //  1. CLI redirect cookie
 //  2. Post-login redirect cookie (set by the OAuth login start from ?redirect=),
 //     validated by resolvePostLoginRedirect
-//  3. Default: redirect to frontend
+//  3. Default: redirect to frontend (c.FrontendURL)
 //
 // Handles email mismatch parameters throughout. Returns after writing the redirect.
-func handlePostLoginRedirect(w http.ResponseWriter, r *http.Request, frontendURL, actualEmail, expectedEmail string, emailMismatch bool) {
-	if handleCLIRedirect(w, r, http.StatusTemporaryRedirect) {
+func (c *OAuthConfig) handlePostLoginRedirect(w http.ResponseWriter, r *http.Request, actualEmail, expectedEmail string, emailMismatch bool) {
+	if c.handleCLIRedirect(w, r, http.StatusTemporaryRedirect) {
 		return
 	}
 
+	frontendURL := c.FrontendURL
 	redirectURL := frontendURL
 	if cookie, err := r.Cookie("post_login_redirect"); err == nil && cookie.Value != "" {
-		clearCookie(w, "post_login_redirect")
+		c.clearCookie(w, "post_login_redirect")
 		if target, ok := resolvePostLoginRedirect(cookie.Value, frontendURL); ok {
 			redirectURL = target
 		} else {
@@ -190,7 +185,7 @@ func handlePostLoginRedirect(w http.ResponseWriter, r *http.Request, frontendURL
 // state or missing verifier, "Missing code parameter" for an absent code) and
 // returns a non-nil error so the caller returns immediately without inspecting
 // the error.
-func validateOAuthCallback(w http.ResponseWriter, r *http.Request) (code, verifier string, err error) {
+func (c *OAuthConfig) validateOAuthCallback(w http.ResponseWriter, r *http.Request) (code, verifier string, err error) {
 	// Validate state to prevent CSRF
 	stateCookie, err := r.Cookie("oauth_state")
 	if err != nil || stateCookie.Value != r.URL.Query().Get("state") {
@@ -199,7 +194,7 @@ func validateOAuthCallback(w http.ResponseWriter, r *http.Request) (code, verifi
 	}
 
 	// Clear state cookie
-	clearCookie(w, "oauth_state")
+	c.clearCookie(w, "oauth_state")
 
 	// PKCE: the verifier cookie must be present; it is single-use and binds
 	// the auth code to this browser (r9zn). Same 400 shape as invalid state.
@@ -208,7 +203,7 @@ func validateOAuthCallback(w http.ResponseWriter, r *http.Request) (code, verifi
 		http.Error(w, "Invalid state parameter", http.StatusBadRequest)
 		return "", "", fmt.Errorf("missing oauth verifier")
 	}
-	clearCookie(w, "oauth_verifier")
+	c.clearCookie(w, "oauth_verifier")
 
 	// Get authorization code
 	code = r.URL.Query().Get("code")
@@ -303,10 +298,10 @@ func redirectInactiveUser(w http.ResponseWriter, r *http.Request, frontendURL st
 }
 
 // startWebSession mints a web session for userID and sets the session cookie
-// (HttpOnly, SameSite=Lax, Secure unless INSECURE_DEV_MODE, SessionDuration
+// (HttpOnly, SameSite=Lax, Secure unless InsecureDevMode, SessionDuration
 // expiry). Shared by the password login and the three OAuth callbacks. On
 // failure it writes the 500 response itself and returns false.
-func startWebSession(ctx context.Context, w http.ResponseWriter, authStore *dbauth.Store, userID int64) bool {
+func (c *OAuthConfig) startWebSession(ctx context.Context, w http.ResponseWriter, authStore *dbauth.Store, userID int64) bool {
 	sessionID, err := generateRandomString(32)
 	if err != nil {
 		http.Error(w, "Failed to create session", http.StatusInternalServerError)
@@ -325,7 +320,7 @@ func startWebSession(ctx context.Context, w http.ResponseWriter, authStore *dbau
 		Path:     "/",
 		Expires:  expiresAt,
 		HttpOnly: true,
-		Secure:   cookieSecure(), // HTTPS-only (set INSECURE_DEV_MODE=true to disable for local dev)
+		Secure:   c.cookieSecure(), // HTTPS-only unless InsecureDevMode (local dev)
 		SameSite: http.SameSiteLaxMode,
 	})
 	return true
@@ -359,7 +354,7 @@ func generatePKCE() (verifier, challenge string, err error) {
 // auth-init URL, and whether a valid email hint was provided. The verifier
 // itself is stored in the HttpOnly `oauth_verifier` cookie (single-use, cleared
 // on callback) so a stolen authorization code can't be exchanged without it (r9zn).
-func setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challenge string, validEmail bool, expectedEmail string, err error) {
+func (c *OAuthConfig) setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challenge string, validEmail bool, expectedEmail string, err error) {
 	state, err = generateRandomString(32)
 	if err != nil {
 		return "", "", false, "", err
@@ -371,7 +366,7 @@ func setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challe
 		Path:     "/",
 		MaxAge:   300, // 5 minutes
 		HttpOnly: true,
-		Secure:   cookieSecure(),
+		Secure:   c.cookieSecure(),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -385,7 +380,7 @@ func setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challe
 		Path:     "/",
 		MaxAge:   300, // 5 minutes, mirrors oauth_state
 		HttpOnly: true,
-		Secure:   cookieSecure(),
+		Secure:   c.cookieSecure(),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -396,7 +391,7 @@ func setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challe
 			Path:     "/",
 			MaxAge:   300,
 			HttpOnly: true,
-			Secure:   cookieSecure(),
+			Secure:   c.cookieSecure(),
 			SameSite: http.SameSiteLaxMode,
 		})
 	}
@@ -410,7 +405,7 @@ func setOAuthLoginCookies(w http.ResponseWriter, r *http.Request) (state, challe
 			Path:     "/",
 			MaxAge:   300,
 			HttpOnly: true,
-			Secure:   cookieSecure(),
+			Secure:   c.cookieSecure(),
 			SameSite: http.SameSiteLaxMode,
 		})
 	}
@@ -445,6 +440,20 @@ type OAuthConfig struct {
 
 	// Email domain restrictions (optional, for on-prem deployments)
 	AllowedEmailDomains []string
+
+	// FrontendURL (FRONTEND_URL) is the SPA origin for login/logout redirects
+	// and links, trimmed of trailing slashes once at startup. Empty gives
+	// relative redirects (tests only; the server requires it).
+	FrontendURL string
+
+	// SessionIdleTimeout (SESSION_IDLE_TIMEOUT) is the sliding idle window for
+	// web sessions, resolved once at startup. Read it through idleTimeout():
+	// zero or negative means DefaultSessionIdleTimeout, never "disabled".
+	SessionIdleTimeout time.Duration
+
+	// InsecureDevMode (INSECURE_DEV_MODE=true) drops the Secure flag from every
+	// cookie for plain-http local development. The zero value is secure.
+	InsecureDevMode bool
 
 	// AutoLinkEmail (OAUTH_AUTO_LINK_EMAIL, default false) controls whether a
 	// first-time OAuth login whose email matches an existing account is
@@ -484,7 +493,7 @@ func HandleLogout(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 
 		// Clear cookie first — this always succeeds (Set-Cookie header) and ensures
 		// the user is logged out even if the DB cleanup fails.
-		clearCookie(w, SessionCookieName)
+		config.clearCookie(w, SessionCookieName)
 
 		if err == nil {
 			switch {
@@ -498,8 +507,7 @@ func HandleLogout(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 		}
 
 		// Check for redirect URL (e.g., for re-login with different account)
-		// Note: FRONTEND_URL is validated at startup in main.go
-		frontendURL := os.Getenv("FRONTEND_URL")
+		frontendURL := config.FrontendURL
 		redirectURL := frontendURL
 		if redirectAfter := r.URL.Query().Get("redirect"); redirectAfter != "" {
 			if target, ok := resolvePostLoginRedirect(redirectAfter, frontendURL); ok {
@@ -519,17 +527,18 @@ type sessionAuthResult struct {
 	userReadOnly bool // CF-483: stashed in request ctx for enforceReadOnly
 }
 
-// trySessionAuth attempts to authenticate using a session cookie.
+// trySessionAuth attempts to authenticate using a session cookie, applying the
+// idle window from config (resolved once at startup; see idleTimeout).
 // Returns the auth result if successful, nil otherwise.
 // Does not reject - callers decide whether to require auth.
-func trySessionAuth(r *http.Request, database *db.DB) *sessionAuthResult {
+func trySessionAuth(r *http.Request, database *db.DB, config *OAuthConfig) *sessionAuthResult {
 	cookie, err := r.Cookie(SessionCookieName)
 	if err != nil {
 		return nil
 	}
 
 	authStore := &dbauth.Store{DB: database}
-	session, err := authStore.GetWebSession(r.Context(), cookie.Value, resolveSessionIdleTimeout(logger.Ctx(r.Context())))
+	session, err := authStore.GetWebSession(r.Context(), cookie.Value, config.idleTimeout())
 	if err != nil {
 		return nil
 	}
@@ -565,9 +574,9 @@ func RequireSession(database *db.DB, config *OAuthConfig) func(http.Handler) htt
 	return func(next http.Handler) http.Handler {
 		next = readOnlyGate(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authResult := trySessionAuth(r, database)
+			authResult := trySessionAuth(r, database, config)
 			if authResult == nil {
-				authResult = AutoImpersonateIfDemo(w, r, database, config.DemoIdentityEmail, config.CSRFSecretKey)
+				authResult = AutoImpersonateIfDemo(w, r, database, config)
 			}
 			if authResult == nil {
 				logger.Ctx(r.Context()).Warn("Session auth rejected",
@@ -613,7 +622,7 @@ func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Hand
 			var userReadOnly bool
 
 			// Try session cookie first
-			if sessionAuth := trySessionAuth(r, database); sessionAuth != nil {
+			if sessionAuth := trySessionAuth(r, database, config); sessionAuth != nil {
 				userID = sessionAuth.userID
 				userEmail = sessionAuth.userEmail
 				userReadOnly = sessionAuth.userReadOnly
@@ -622,7 +631,7 @@ func RequireSessionOrAPIKey(database *db.DB, config *OAuthConfig) func(http.Hand
 				userID = apiKeyAuth.userID
 				userEmail = apiKeyAuth.userEmail
 				userReadOnly = apiKeyAuth.userReadOnly
-			} else if demoAuth := AutoImpersonateIfDemo(w, r, database, config.DemoIdentityEmail, config.CSRFSecretKey); demoAuth != nil {
+			} else if demoAuth := AutoImpersonateIfDemo(w, r, database, config); demoAuth != nil {
 				userID = demoAuth.userID
 				userEmail = demoAuth.userEmail
 				userReadOnly = demoAuth.userReadOnly
@@ -667,11 +676,11 @@ func OptionalAuth(database *db.DB, config *OAuthConfig) func(http.Handler) http.
 				userID = apiKeyAuth.userID
 				userEmail = apiKeyAuth.userEmail
 				userReadOnly = apiKeyAuth.userReadOnly
-			} else if sessionAuth := trySessionAuth(r, database); sessionAuth != nil {
+			} else if sessionAuth := trySessionAuth(r, database, config); sessionAuth != nil {
 				userID = sessionAuth.userID
 				userEmail = sessionAuth.userEmail
 				userReadOnly = sessionAuth.userReadOnly
-			} else if demoAuth := AutoImpersonateIfDemo(w, r, database, config.DemoIdentityEmail, config.CSRFSecretKey); demoAuth != nil {
+			} else if demoAuth := AutoImpersonateIfDemo(w, r, database, config); demoAuth != nil {
 				userID = demoAuth.userID
 				userEmail = demoAuth.userEmail
 				userReadOnly = demoAuth.userReadOnly
@@ -728,14 +737,14 @@ func generateRandomString(length int) (string, error) {
 
 // redirectCLIToLogin sends a CLI authorize request to the login selector and
 // sets the cli_redirect cookie so the post-login hop returns here confirmed.
-func redirectCLIToLogin(w http.ResponseWriter, r *http.Request) {
+func (c *OAuthConfig) redirectCLIToLogin(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     "cli_redirect",
 		Value:    "/auth/cli/authorize?" + r.URL.RawQuery + "&confirmed=1",
 		Path:     "/",
 		MaxAge:   300, // 5 minutes
 		HttpOnly: true,
-		Secure:   cookieSecure(), // HTTPS-only (set INSECURE_DEV_MODE=true to disable for local dev)
+		Secure:   c.cookieSecure(), // HTTPS-only unless InsecureDevMode (local dev)
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)
@@ -746,13 +755,14 @@ func redirectCLIToLogin(w http.ResponseWriter, r *http.Request) {
 // The route has no credential middleware (it bootstraps a credential), so it
 // rechecks account eligibility itself before minting (dxys): trySessionAuth
 // treats an inactive account as logged out, read-only identities are denied,
-// and the email domain must pass allowedDomains (empty = no restriction).
-func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFunc {
+// and the email domain must pass config.AllowedEmailDomains (empty = no
+// restriction).
+func HandleCLIAuthorize(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 	authStore := &dbauth.Store{DB: database}
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
 		ctx := r.Context()
-		frontendURL := os.Getenv("FRONTEND_URL")
+		frontendURL := config.FrontendURL
 
 		// Check if user confirmed provider choice (came back from login selector)
 		confirmed := r.URL.Query().Get("confirmed") == "1"
@@ -760,12 +770,12 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 		// User must be logged in via web. A missing, expired, idle or inactive
 		// session all send the user to the login selector, then back here; a
 		// stale cookie is cleared first.
-		session := trySessionAuth(r, database)
+		session := trySessionAuth(r, database, config)
 		if session == nil {
 			if _, err := r.Cookie(SessionCookieName); err == nil {
-				clearCookie(w, SessionCookieName)
+				config.clearCookie(w, SessionCookieName)
 			}
-			redirectCLIToLogin(w, r)
+			config.redirectCLIToLogin(w, r)
 			return
 		}
 
@@ -775,7 +785,7 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 		// cookie and would otherwise mint API keys here.
 		if session.userReadOnly {
 			log.Warn("CLI authorize blocked for read-only user", "user_id", session.userID)
-			clearCookie(w, SessionCookieName)
+			config.clearCookie(w, SessionCookieName)
 			errorURL := fmt.Sprintf("%s/login?error=access_denied&error_description=%s",
 				frontendURL,
 				url.QueryEscape("This identity cannot create API keys. Log in with your own account."))
@@ -783,9 +793,9 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 			return
 		}
 
-		// Email domain allow-list (no-op when allowedDomains is empty).
-		if !validation.IsAllowedEmailDomain(session.userEmail, allowedDomains) {
-			clearCookie(w, SessionCookieName)
+		// Email domain allow-list (no-op when AllowedEmailDomains is empty).
+		if !validation.IsAllowedEmailDomain(session.userEmail, config.AllowedEmailDomains) {
+			config.clearCookie(w, SessionCookieName)
 			redirectUserIneligible(w, r, frontendURL, "cli", session.userEmail, errEmailDomainNotPermitted)
 			return
 		}
@@ -793,7 +803,7 @@ func HandleCLIAuthorize(database *db.DB, allowedDomains []string) http.HandlerFu
 		// If user has session but hasn't confirmed provider choice yet, show selector
 		// This allows users to switch accounts/providers during CLI login
 		if !confirmed {
-			redirectCLIToLogin(w, r)
+			config.redirectCLIToLogin(w, r)
 			return
 		}
 

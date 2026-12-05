@@ -201,7 +201,7 @@ func TestHandlePasswordLogin(t *testing.T) {
 		t.Fatalf("CreatePasswordUser failed: %v", err)
 	}
 
-	handler := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{})
+	handler := auth.HandlePasswordLogin(env.DB, &auth.OAuthConfig{FrontendURL: "http://localhost:3000"})
 
 	t.Run("rejects invalid email format", func(t *testing.T) {
 		form := url.Values{}
@@ -284,9 +284,6 @@ func TestHandlePasswordLogin(t *testing.T) {
 	})
 
 	t.Run("successful login sets session cookie", func(t *testing.T) {
-		// Set required env var
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
 		form := url.Values{}
 		form.Set("email", testEmail)
 		form.Set("password", password)
@@ -324,8 +321,6 @@ func TestHandlePasswordLogin(t *testing.T) {
 	})
 
 	t.Run("normalizes email to lowercase", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
 		form := url.Values{}
 		form.Set("email", "LOGINTEST@EXAMPLE.COM") // uppercase
 		form.Set("password", password)
@@ -395,8 +390,6 @@ func TestHandlePasswordLogin(t *testing.T) {
 	})
 
 	t.Run("72-byte correct password still logs in", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
 		rec := postLogin(maxEmail, maxPassword)
 
 		if rec.Code != http.StatusSeeOther {

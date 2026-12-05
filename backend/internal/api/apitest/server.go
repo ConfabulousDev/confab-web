@@ -54,8 +54,6 @@ func NewServer(t *testing.T, env *testutil.TestEnvironment, opts Options) *testu
 
 	t.Setenv("CSRF_SECRET_KEY", DefaultCSRFSecret)
 	t.Setenv("ALLOWED_ORIGINS", "http://localhost:3000")
-	t.Setenv("FRONTEND_URL", "http://localhost:3000")
-	t.Setenv("INSECURE_DEV_MODE", "true")
 	t.Setenv("DEMO_IDENTITY_EMAIL", opts.DemoEmail)
 	if opts.EnableShareCreation {
 		t.Setenv("ENABLE_SHARE_CREATION", "true")
@@ -64,6 +62,9 @@ func NewServer(t *testing.T, env *testutil.TestEnvironment, opts Options) *testu
 	cfg := auth.OAuthConfig{
 		PasswordEnabled:     opts.PasswordEnabled,
 		AllowedEmailDomains: opts.AllowedEmailDomains,
+		CSRFSecretKey:       DefaultCSRFSecret,
+		FrontendURL:         "http://localhost:3000",
+		InsecureDevMode:     true,
 	}
 	if !opts.SkipOAuthClientIDs {
 		cfg.GitHubClientID = "test-github-client-id"
@@ -75,7 +76,6 @@ func NewServer(t *testing.T, env *testutil.TestEnvironment, opts Options) *testu
 	}
 	if opts.DemoEmail != "" {
 		cfg.DemoIdentityEmail = opts.DemoEmail
-		cfg.CSRFSecretKey = DefaultCSRFSecret
 	}
 	if opts.BootstrapDemo {
 		if err := auth.BootstrapDemoIdentity(context.Background(), env.DB, opts.DemoEmail, DefaultCSRFSecret); err != nil {

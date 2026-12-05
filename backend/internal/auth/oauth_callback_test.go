@@ -755,9 +755,7 @@ func TestHandleGoogleLogin_EmailHint(t *testing.T) {
 
 // TestHandleLogout_ClearsCookie tests that logout always clears the session cookie
 func TestHandleLogout_ClearsCookie(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
-	handler := HandleLogout(nil, &OAuthConfig{})
+	handler := HandleLogout(nil, &OAuthConfig{FrontendURL: "http://localhost:3000"})
 
 	req := httptest.NewRequest("GET", "/auth/logout", nil)
 	rec := httptest.NewRecorder()
@@ -789,9 +787,7 @@ func TestHandleLogout_RedirectSupport(t *testing.T) {
 	// by passing nil db (logout will still work, just won't delete session from db)
 
 	t.Run("redirects to relative path", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
-		handler := HandleLogout(nil, &OAuthConfig{})
+		handler := HandleLogout(nil, &OAuthConfig{FrontendURL: "http://localhost:3000"})
 
 		req := httptest.NewRequest("GET", "/auth/logout?redirect=/auth/github/login", nil)
 		rec := httptest.NewRecorder()
@@ -806,9 +802,7 @@ func TestHandleLogout_RedirectSupport(t *testing.T) {
 	})
 
 	t.Run("prepends frontend URL for non-auth paths", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
-		handler := HandleLogout(nil, &OAuthConfig{})
+		handler := HandleLogout(nil, &OAuthConfig{FrontendURL: "http://localhost:3000"})
 
 		req := httptest.NewRequest("GET", "/auth/logout?redirect=/sessions/123", nil)
 		rec := httptest.NewRecorder()
@@ -822,9 +816,7 @@ func TestHandleLogout_RedirectSupport(t *testing.T) {
 	})
 
 	t.Run("blocks absolute URL redirects (open redirect attack)", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
-		handler := HandleLogout(nil, &OAuthConfig{})
+		handler := HandleLogout(nil, &OAuthConfig{FrontendURL: "http://localhost:3000"})
 
 		req := httptest.NewRequest("GET", "/auth/logout?redirect=http://evil.com", nil)
 		rec := httptest.NewRecorder()
@@ -839,9 +831,7 @@ func TestHandleLogout_RedirectSupport(t *testing.T) {
 	})
 
 	t.Run("blocks protocol-relative redirects", func(t *testing.T) {
-		t.Setenv("FRONTEND_URL", "http://localhost:3000")
-
-		handler := HandleLogout(nil, &OAuthConfig{})
+		handler := HandleLogout(nil, &OAuthConfig{FrontendURL: "http://localhost:3000"})
 
 		req := httptest.NewRequest("GET", "/auth/logout?redirect=//evil.com/path", nil)
 		rec := httptest.NewRecorder()
@@ -868,8 +858,7 @@ func TestHandleLogout_RedirectSupport(t *testing.T) {
 	}
 	for _, tc := range logoutCases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("FRONTEND_URL", "http://localhost:3000")
-			handler := HandleLogout(nil, &OAuthConfig{})
+			handler := HandleLogout(nil, &OAuthConfig{FrontendURL: "http://localhost:3000"})
 			req := httptest.NewRequest("GET", "/auth/logout?redirect="+url.QueryEscape(tc.redirect), nil)
 			rec := httptest.NewRecorder()
 

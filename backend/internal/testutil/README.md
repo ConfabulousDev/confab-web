@@ -82,7 +82,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 | `containers.go` | `TestEnvironment`, `SetupTestEnvironment` (Postgres 16 + MinIO containers, migrations, test bucket, S3 client), `Cleanup`, `CleanDB`, and the unexported container start policy (`containerStartDeadline`, `containerStartAttempts`, `containerWait`, `startWithRetry`) and wait strategies |
 | `containers_test.go` | Unit tests (no Docker) pinning the start policy: the 20s per-attempt deadline that actually applies, 3 attempts, inner wait timeouts equal to that deadline, and `startWithRetry`'s terminate-and-retry behavior |
 | `migrate.go` | Unexported `runMigrations`: applies the embedded `db/migrations` via golang-migrate |
-| `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port; sets `INSECURE_DEV_MODE` via `t.Setenv`) |
+| `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port; the caller's `auth.OAuthConfig` must set `InsecureDevMode: true` for cookies to round-trip over plain http) |
 | `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
 | `client_test.go` | Unit tests (no Docker) for `TestClient` request building |
 | `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts), raw-SQL read-back helpers (`GetUserByEmail`, `IsUserAdmin`, `UserSessionIDs`), and `httptest`-recorder helpers |
@@ -198,9 +198,10 @@ func TestMyEndpoint_HTTP_Integration(t *testing.T) {
 }
 ```
 
-`apitest.NewServer` sets the env vars the router needs (`CSRF_SECRET_KEY`,
-`ALLOWED_ORIGINS`, `FRONTEND_URL`, `INSECURE_DEV_MODE`), builds a test
-`auth.OAuthConfig`, and calls `testutil.StartTestServer` with
+`apitest.NewServer` sets the env vars the router still reads (`CSRF_SECRET_KEY`,
+`ALLOWED_ORIGINS`), builds a test `auth.OAuthConfig` (with `FrontendURL`,
+`CSRFSecretKey` and `InsecureDevMode: true`, so cookies work over the plain-http
+test server), and calls `testutil.StartTestServer` with
 `api.NewServer(...).SetupRoutes()`, registering `Server.Close` in `t.Cleanup` so
 the rate limiters' cleanup goroutines stop. Tests that need a different setup
 (e.g. `internal/admin`'s `setupTestServer`) build their own handler, call
