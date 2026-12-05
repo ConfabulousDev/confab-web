@@ -98,6 +98,22 @@ func discoverOIDC(issuerURL string) (*oidcEndpoints, error) {
 	return &endpoints, nil
 }
 
+// oidcAuthorizeQuery is the OpenID Connect authorization-code request shared by
+// the Google and generic OIDC logins: openid/email/profile scopes plus the
+// PKCE S256 challenge that binds the code to this browser's verifier cookie
+// (r9zn). Callers add login_hint.
+func oidcAuthorizeQuery(clientID, redirectURL, state, challenge string) url.Values {
+	return url.Values{
+		"client_id":             {clientID},
+		"redirect_uri":          {redirectURL},
+		"response_type":         {"code"},
+		"state":                 {state},
+		"scope":                 {"openid email profile"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+	}
+}
+
 // HandleOIDCLogin initiates the generic OIDC OAuth flow
 func HandleOIDCLogin(config *OAuthConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -115,24 +131,12 @@ func HandleOIDCLogin(config *OAuthConfig) http.HandlerFunc {
 			return
 		}
 
-		authURL := fmt.Sprintf(
-			"%s?client_id=%s&redirect_uri=%s&response_type=code&state=%s&scope=%s",
-			endpoints.AuthorizationEndpoint,
-			url.QueryEscape(config.OIDCClientID),
-			url.QueryEscape(config.OIDCRedirectURL),
-			url.QueryEscape(state),
-			url.QueryEscape("openid email profile"),
-		)
-
-		// PKCE (S256): bind the auth code to this browser's verifier cookie (r9zn).
-		authURL += "&code_challenge=" + url.QueryEscape(challenge) + "&code_challenge_method=S256"
-
-		// Add login hint if valid email is provided
+		q := oidcAuthorizeQuery(config.OIDCClientID, config.OIDCRedirectURL, state, challenge)
 		if validEmail {
-			authURL += "&login_hint=" + url.QueryEscape(expectedEmail)
+			q.Set("login_hint", expectedEmail)
 		}
 
-		http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
+		http.Redirect(w, r, endpoints.AuthorizationEndpoint+"?"+q.Encode(), http.StatusTemporaryRedirect)
 	}
 }
 

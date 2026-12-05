@@ -27,8 +27,9 @@ type googleUser struct {
 // Google OAuth endpoints. Package-level vars (not consts) only so in-package
 // tests can point them at httptest servers; production never reassigns them.
 var (
-	googleTokenURL    = "https://oauth2.googleapis.com/token"
-	googleUserinfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
+	googleAuthorizeURL = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleTokenURL     = "https://oauth2.googleapis.com/token"
+	googleUserinfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
 // HandleGoogleLogin initiates Google OAuth flow
@@ -40,22 +41,12 @@ func HandleGoogleLogin(config *OAuthConfig) http.HandlerFunc {
 			return
 		}
 
-		authURL := fmt.Sprintf(
-			"https://accounts.google.com/o/oauth2/v2/auth?client_id=%s&redirect_uri=%s&response_type=code&state=%s&scope=%s",
-			url.QueryEscape(config.GoogleClientID),
-			url.QueryEscape(config.GoogleRedirectURL),
-			url.QueryEscape(state),
-			url.QueryEscape("openid email profile"),
-		)
-
-		// PKCE (S256): bind the auth code to this browser's verifier cookie (r9zn).
-		authURL += "&code_challenge=" + url.QueryEscape(challenge) + "&code_challenge_method=S256"
-
+		q := oidcAuthorizeQuery(config.GoogleClientID, config.GoogleRedirectURL, state, challenge)
 		if validEmail {
-			authURL += "&login_hint=" + url.QueryEscape(expectedEmail)
+			q.Set("login_hint", expectedEmail)
 		}
 
-		http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
+		http.Redirect(w, r, googleAuthorizeURL+"?"+q.Encode(), http.StatusTemporaryRedirect)
 	}
 }
 
