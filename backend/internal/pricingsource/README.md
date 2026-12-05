@@ -29,7 +29,7 @@ code.confabulous.dev at runtime; only the canonical instance ships the authorita
 - `Embedded() Document` — the compiled-in floor table (validated at `init`; a broken artifact panics at startup).
 - `NewSource(embedded, url, refresh)` — testable core. **An empty `url` disables fetching** (never egresses).
 - `Config{URL, RefreshInterval}` — the zero value is a disabled source (no egress) on the default TTL.
-- `LoadConfig(lookup, forceDisabled) Config` — pure loader over an `os.LookupEnv`-shaped `lookup` (the package reads no env itself): `PRICING_SOURCE_URL` present-but-empty disables fetching, absent uses the canonical URL; `PRICING_REFRESH_INTERVAL` unset/invalid/non-positive keeps the default; `forceDisabled` blanks the URL.
+- `LoadConfig(lookup, forceDisabled) (Config, error)` — pure loader over an `os.LookupEnv`-shaped `lookup` (the package reads no env itself): `PRICING_SOURCE_URL` present-but-empty disables fetching, absent uses the canonical URL; `PRICING_REFRESH_INTERVAL` unset keeps the default, and a set value must be a duration > 0 (`envparse.PositiveDuration`) or the error is returned (`cmd/server` makes it fatal); `forceDisabled` blanks the URL.
 - `New(cfg Config) *Source` — `NewSource` over the embedded floor.
 - `(*Source).Effective(ctx) Document` — the freshest valid table: a remote document when reachable, valid, and strictly newer than the embedded floor; otherwise the embedded floor (or the last-good remote). Lazy refresh (2h success / 15m failure), keeps last-good, never blocks beyond the request timeout.
 - `(*Source).RefreshInterval()` — success TTL, used for the endpoint's `Cache-Control: max-age`.
@@ -122,8 +122,8 @@ Read these before adding or repricing a row.
 
 ## Wiring
 
-- **API server** (`internal/api`): `cmd/server` puts `LoadConfig(os.LookupEnv, saas)` on `api.Config.Pricing`; `NewServer` builds `New(cfg.Pricing)` and serves `Effective()` on `/api/v1/pricing`.
-- **Worker** (`cmd/server`): constructs `New(LoadConfig(lookup, ENABLE_SAAS_FOOTER=="true"))`, calls `analytics.SetActivePricing(Effective(ctx))` at the top of each precompute cycle so new cards cost out at the freshest prices.
+- **API server** (`internal/api`): `cmd/server` (`loadPricingConfig`) puts `LoadConfig(os.LookupEnv, saas)` on `api.Config.Pricing`; `NewServer` builds `New(cfg.Pricing)` and serves `Effective()` on `/api/v1/pricing`.
+- **Worker** (`cmd/server`): constructs `New(loadPricingConfig(lookup))` (the same loader), calls `analytics.SetActivePricing(Effective(ctx))` at the top of each precompute cycle so new cards cost out at the freshest prices.
 - **code.confabulous.dev** runs as SaaS → fetch disabled → serves its own embedded table (the root); it never fetches from itself.
 
 ## Config
@@ -131,4 +131,4 @@ Read these before adding or repricing a row.
 | Env var | Default | Description |
 |---------|---------|-------------|
 | `PRICING_SOURCE_URL` | `https://code.confabulous.dev/api/v1/pricing` | Where to pull the freshest table. Set to empty (`""`) to disable fetching and serve the embedded table only (air-gapped). |
-| `PRICING_REFRESH_INTERVAL` | `2h` | Success-cache TTL (Go duration). Failures are retried after 15m. |
+| `PRICING_REFRESH_INTERVAL` | `2h` | Success-cache TTL (Go duration > 0 with a unit; an invalid value stops startup). Failures are retried after 15m. |

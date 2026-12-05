@@ -4,6 +4,8 @@ All configuration is via environment variables, set in `docker-compose.yml` or y
 
 See [`backend/.env.example`](backend/.env.example) for a copy-paste-ready template.
 
+**Numbers and durations are validated at startup.** Every numeric or duration variable below is checked when the server or worker starts. Unset means the documented default; a value that is set but invalid (not a number, out of range, or a duration without a unit) stops the process with an error naming the variable, for example `invalid env var var=HTTP_WRITE_TIMEOUT value=30 want="a duration > 0 with a unit, e.g. 30s or 48h"`. Durations use Go syntax with a unit: `30s`, `90m`, `48h` (there is no `d` unit, so 30 days is `720h`).
+
 ---
 
 ## Core Settings
@@ -47,7 +49,7 @@ See [`backend/.env.example`](backend/.env.example) for a copy-paste-ready templa
 
 *Applies to: web server*
 
-At least one method must be enabled. All four can be used simultaneously.
+At least one method must be enabled. All four can be used simultaneously. A provider is enabled only when all of its required variables are set; if some but not all are set, the server logs a startup warning naming the provider and the missing variables (`oauth provider partially configured provider=github missing=GITHUB_CLIENT_SECRET`) and leaves that provider disabled.
 
 ### Password Auth
 
@@ -147,7 +149,7 @@ With the `anthropic` provider, smart recaps use structured outputs with extended
 |----------|---------|----------|-------------|
 | `SUPER_ADMIN_EMAILS` | *(none)* | No | Comma-separated email addresses with admin panel access. Admin authorization is the **union** of this list and the per-user `is_admin` column (5k4v) — env super-admins are always admins (recovery path); other admins can be granted/revoked at runtime from the admin UI without an env edit + restart. Validated at startup: malformed/duplicate entries are logged as warnings and the normalized list is logged. Keep any demo identity's email out of this list. |
 | `MAX_USERS` | `50` | No | Maximum number of registered users; set to `0` to block new registrations |
-| `SESSION_IDLE_TIMEOUT` | `48h` | No | Sliding idle timeout for web sessions (`time.ParseDuration` format, e.g. `48h`, `30m`). A session inactive longer than this is rejected even within the 7-day absolute cap. Read once at startup; an invalid or non-positive value falls back to the default and logs one WARN at startup. |
+| `SESSION_IDLE_TIMEOUT` | `48h` | No | Sliding idle timeout for web sessions (`time.ParseDuration` format, e.g. `48h`, `30m`). A session inactive longer than this is rejected even within the 7-day absolute cap. Read once at startup; an invalid or non-positive value stops the server at startup. |
 
 ## Instance Customization
 
@@ -187,7 +189,7 @@ Precomputes analytics and smart recaps in the background.
 | `WORKER_MAX_SESSIONS` | *(none)* | Yes | Maximum sessions to process per cycle, per bucket (analytics cards, smart recap, title repair). Must be a positive integer; the worker refuses to start without it. `docker-compose.yml` sets `10`. |
 | `WORKER_MAX_SEARCH_INDEX_SESSIONS` | `200` | No | Maximum sessions to (re)build the search index for per cycle (search indexing is cheap, so this is higher than `WORKER_MAX_SESSIONS`) |
 | `WORKER_DRY_RUN` | `false` | No | Log what would be done without actually processing |
-| `WORKER_SHARE_RETENTION` | `720h` | No | Each cycle, physically delete shares that have been expired longer than this. Use Go duration units (h/m/s only — `720h` = 30 days; `30d` is **not** accepted). Skipped in dry-run. |
+| `WORKER_SHARE_RETENTION` | `720h` | No | Each cycle, physically delete shares that have been expired longer than this. Use Go duration units (h/m/s only — `720h` = 30 days; `30d` is **not** accepted and stops the worker at startup). Skipped in dry-run. |
 
 ### Staleness Thresholds (Advanced)
 

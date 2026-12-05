@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ConfabulousDev/confab-web/internal/envparse"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
 
@@ -116,11 +117,12 @@ type Config struct {
 // LoadConfig resolves PRICING_SOURCE_URL and PRICING_REFRESH_INTERVAL through
 // lookup (os.LookupEnv in production). PRICING_SOURCE_URL keeps presence
 // semantics: present (even empty) wins as-is, so PRICING_SOURCE_URL="" disables
-// fetching; absent falls back to the canonical default. An unset, unparseable
-// or non-positive PRICING_REFRESH_INTERVAL falls back to the success TTL.
+// fetching; absent falls back to the canonical default. An unset
+// PRICING_REFRESH_INTERVAL means the success TTL; a set value must be a
+// duration > 0 (envparse.PositiveDuration), else LoadConfig returns its error.
 // forceDisabled blanks the URL (SaaS, so code.confabulous.dev serves its own
 // table). Pure: it reads nothing but lookup.
-func LoadConfig(lookup func(string) (string, bool), forceDisabled bool) Config {
+func LoadConfig(lookup func(string) (string, bool), forceDisabled bool) (Config, error) {
 	cfg := Config{URL: defaultSourceURL}
 	if v, ok := lookup("PRICING_SOURCE_URL"); ok {
 		cfg.URL = v
@@ -128,12 +130,13 @@ func LoadConfig(lookup func(string) (string, bool), forceDisabled bool) Config {
 	if forceDisabled {
 		cfg.URL = ""
 	}
-	if v, _ := lookup("PRICING_REFRESH_INTERVAL"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			cfg.RefreshInterval = d
-		}
+	raw, _ := lookup("PRICING_REFRESH_INTERVAL")
+	refresh, err := envparse.PositiveDuration("PRICING_REFRESH_INTERVAL", raw, 0)
+	if err != nil {
+		return Config{}, err
 	}
-	return cfg
+	cfg.RefreshInterval = refresh
+	return cfg, nil
 }
 
 // New builds a source over the embedded floor from cfg.

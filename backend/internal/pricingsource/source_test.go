@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -371,9 +372,18 @@ func mapLookup(m map[string]string) func(string) (string, bool) {
 	}
 }
 
+func mustLoadConfig(t *testing.T, lookup func(string) (string, bool), forceDisabled bool) Config {
+	t.Helper()
+	cfg, err := LoadConfig(lookup, forceDisabled)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	return cfg
+}
+
 func TestLoadConfigUnsetURLUsesDefault(t *testing.T) {
 	t.Setenv("PRICING_SOURCE_URL", "") // ignored: only the lookup is read
-	cfg := LoadConfig(mapLookup(nil), false)
+	cfg := mustLoadConfig(t, mapLookup(nil), false)
 	if cfg.URL != defaultSourceURL {
 		t.Errorf("unset url = %q, want default %q", cfg.URL, defaultSourceURL)
 	}
@@ -383,38 +393,38 @@ func TestLoadConfigUnsetURLUsesDefault(t *testing.T) {
 }
 
 func TestLoadConfigSetButEmptyURLDisables(t *testing.T) {
-	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_SOURCE_URL": ""}), false)
+	cfg := mustLoadConfig(t, mapLookup(map[string]string{"PRICING_SOURCE_URL": ""}), false)
 	if cfg.URL != "" {
 		t.Errorf("set-but-empty url = %q, want empty (disabled)", cfg.URL)
 	}
 }
 
 func TestLoadConfigExplicitURL(t *testing.T) {
-	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_SOURCE_URL": "https://example.test/pricing"}), false)
+	cfg := mustLoadConfig(t, mapLookup(map[string]string{"PRICING_SOURCE_URL": "https://example.test/pricing"}), false)
 	if cfg.URL != "https://example.test/pricing" {
 		t.Errorf("url = %q, want the explicit value", cfg.URL)
 	}
 }
 
 func TestLoadConfigForceDisabledBlanksURL(t *testing.T) {
-	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_SOURCE_URL": "https://example.test/pricing"}), true)
+	cfg := mustLoadConfig(t, mapLookup(map[string]string{"PRICING_SOURCE_URL": "https://example.test/pricing"}), true)
 	if cfg.URL != "" {
 		t.Errorf("forceDisabled url = %q, want empty", cfg.URL)
 	}
 }
 
 func TestLoadConfigParsesRefreshInterval(t *testing.T) {
-	cfg := LoadConfig(mapLookup(map[string]string{"PRICING_REFRESH_INTERVAL": "30m"}), false)
+	cfg := mustLoadConfig(t, mapLookup(map[string]string{"PRICING_REFRESH_INTERVAL": "30m"}), false)
 	if s := New(cfg); s.refresh != 30*time.Minute {
 		t.Errorf("refresh = %v, want 30m", s.refresh)
 	}
 }
 
-func TestLoadConfigInvalidRefreshFallsBack(t *testing.T) {
-	for _, v := range []string{"not-a-duration", "0s", "-5m"} {
-		cfg := LoadConfig(mapLookup(map[string]string{"PRICING_REFRESH_INTERVAL": v}), false)
-		if s := New(cfg); s.refresh != successTTL {
-			t.Errorf("PRICING_REFRESH_INTERVAL=%q: refresh = %v, want successTTL %v", v, s.refresh, successTTL)
+func TestLoadConfigInvalidRefreshIsAnError(t *testing.T) {
+	for _, v := range []string{"not-a-duration", "30", "0s", "-5m"} {
+		_, err := LoadConfig(mapLookup(map[string]string{"PRICING_REFRESH_INTERVAL": v}), false)
+		if err == nil || !strings.Contains(err.Error(), "PRICING_REFRESH_INTERVAL") {
+			t.Errorf("PRICING_REFRESH_INTERVAL=%q: err = %v, want an error naming the variable", v, err)
 		}
 	}
 }

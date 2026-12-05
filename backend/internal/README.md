@@ -26,6 +26,7 @@ Internal packages for the Confab backend server. All packages live under
 | `db/migrations` | Embedded SQL migration files | Adding schema changes (new tables, columns, indexes) |
 | `db/session` | Session CRUD, list/paginate, sync, full-text search | Changing session queries, filters, pagination |
 | `db/user` | User CRUD, admin user listing | Changing user schema, adding user fields |
+| `envparse` | The one startup parse rule for numeric/duration env values (`Int`, `Float`, `Duration`, `PositiveDuration` → `*envparse.Error` naming the var); pure, reads no env. Used by `cmd/server`, `analytics.LoadSmartRecapConfig` and `pricingsource.LoadConfig` | Changing how config numbers/durations are validated |
 | `email` | Email service interface + Resend implementation (share invitations) | Adding email types, changing email provider |
 | `httputil` | JSON response helpers shared by `api`, `admin`, and `auth` (`RespondJSON`, `RespondError`) | Adding new shared response/render helpers |
 | `logger` | Structured JSON logging (slog), request-scoped context logger | Changing log format, adding log fields |
@@ -61,7 +62,7 @@ have no internal dependencies.
                   clientip, httputil, logger, validation
 
   analytics    ─→ codex, storage, anthropic, openai, db, db/dbadminsettings, recapquota,
-                  logger, models, pricingsource, validation
+                  envparse, logger, models, pricingsource, validation
 
   ratelimit    ─→ clientip, logger
 
@@ -69,7 +70,9 @@ have no internal dependencies.
 
   storage      ─→ validation, logger  (ValidateProvider for object-key provider segments)
 
-  db, pricingsource, updatecheck ─→ logger
+  db, updatecheck ─→ logger
+
+  pricingsource ─→ envparse, logger
 
   email        ─→ analytics, logger  (provider registry for share-invitation
                                       wording + ERROR log on unknown providers)

@@ -59,7 +59,7 @@ that still uses the public template defaults, `loadConfig` refuses to start when
 | `HTTP_READ_TIMEOUT` | `30s` | Server read timeout. |
 | `HTTP_WRITE_TIMEOUT` | `30s` | Server write timeout. |
 
-Unparseable `PORT`, `HTTP_*_TIMEOUT` and `EMAIL_RATE_LIMIT_PER_HOUR` values keep the default silently.
+**One parse rule for every numeric and duration var** (server and worker, `env.go` over `internal/envparse`): unset keeps the default; a set-but-invalid value (unparseable, below its minimum, or a duration without a unit) is fatal at startup via `logFatal("invalid env var", "var", …, "value", …, "want", …)`. Minimums: `PORT` ≥ 1; `HTTP_*_TIMEOUT`, `SESSION_IDLE_TIMEOUT`, `PRICING_REFRESH_INTERVAL` > 0; `EMAIL_RATE_LIMIT_PER_HOUR`, `MAX_USERS`, `SHARE_DAILY_QUOTA` ≥ 0; `DB_CONN_MAX_IDLE_TIME` ≥ 0. A partially configured GitHub/Google/OIDC provider logs one WARN naming the missing vars (`warnPartialProvider`, 0gz5) and stays disabled.
 
 ### Email (optional — both must be set to enable)
 | Var | Default | Purpose |
@@ -97,10 +97,10 @@ Unparseable `PORT`, `HTTP_*_TIMEOUT` and `EMAIL_RATE_LIMIT_PER_HOUR` values keep
 | Var | Default | Purpose |
 |---|---|---|
 | `WORKER_MAX_SESSIONS` | (required) | Max sessions to scan per cycle for regular cards, smart recap, and session title recompute (each bucket separately). |
-| `WORKER_MAX_SEARCH_INDEX_SESSIONS` | `200` | Max sessions to scan per cycle for search index. |
-| `WORKER_POLL_INTERVAL` | `30m` | Cycle interval. Garbage/zero/negative values keep the default. |
+| `WORKER_MAX_SEARCH_INDEX_SESSIONS` | `200` | Max sessions to scan per cycle for search index; an integer ≥ 1 (else fatal). |
+| `WORKER_POLL_INTERVAL` | `30m` | Cycle interval; must be a duration > 0 (else fatal). |
 | `WORKER_DRY_RUN` | (off) | `"true"` or `"1"` logs intended work without doing it. Case-sensitive. |
-| `WORKER_SHARE_RETENTION` | `720h` (30d) | Each cycle, hard-delete shares expired longer than this. Go duration units only (`h`/`m`/`s` — not `30d`). Garbage/zero/negative keep the default. Skipped in dry-run. |
+| `WORKER_SHARE_RETENTION` | `720h` (30d) | Each cycle, hard-delete shares expired longer than this. Go duration units only (`h`/`m`/`s` — not `30d`); must be > 0 (else fatal). Skipped in dry-run. |
 | `DATABASE_URL`, S3 vars | (required) | Same as server. |
 
 ### Smart recap (LLM-backed)
@@ -110,12 +110,12 @@ Unparseable `PORT`, `HTTP_*_TIMEOUT` and `EMAIL_RATE_LIMIT_PER_HOUR` values keep
 | `SMART_RECAP_LLM_PROVIDER` | `anthropic` | `anthropic` or `openai`. Any other value is fatal at startup (even when smart recap is disabled). Loaded with the other smart recap vars by `analytics.LoadSmartRecapConfig`, shared with the API server (one lock timeout, `analytics.SmartRecapLockTimeoutSecs`, for the card lock both contend on). |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `SMART_RECAP_MODEL` | (off) | The active provider's key plus the model are required to actually enable. |
 | `SMART_RECAP_QUOTA_LIMIT` | unlimited | Per-user-per-month cap. `0` = unlimited. Negative or non-integer fails loudly. |
-| `SMART_RECAP_MAX_OUTPUT_TOKENS` | `1000` | Output token cap. Unparseable/non-positive values keep the default (`analytics.DefaultMaxOutputTokens`). |
-| `SMART_RECAP_MAX_TRANSCRIPT_TOKENS` | `50000` | Input transcript token cap. Unparseable/non-positive values keep the default (`analytics.DefaultMaxTranscriptTokens`). |
+| `SMART_RECAP_MAX_OUTPUT_TOKENS` | `1000` | Output token cap. `0` or unset means the default (`analytics.DefaultMaxOutputTokens`); negative or non-integer is fatal. |
+| `SMART_RECAP_MAX_TRANSCRIPT_TOKENS` | `50000` | Input transcript token cap. `0` or unset means the default (`analytics.DefaultMaxTranscriptTokens`); negative or non-integer is fatal. |
 
 ### Staleness thresholds — `WORKER_REGULAR_*` for regular cards, `WORKER_RECAP_*` for smart recap
 
-Each prefix supports the same five suffixes. Unset values use the per-bucket defaults from `analytics.DefaultRegularCardsThresholds()` / `analytics.DefaultSmartRecapThresholds()`. Out-of-range or unparseable values are silently ignored (defaults stick).
+Each prefix supports the same five suffixes. Unset values use the per-bucket defaults from `analytics.DefaultRegularCardsThresholds()` / `analytics.DefaultSmartRecapThresholds()`. Out-of-range or unparseable values are fatal at startup, naming the prefixed var.
 
 | Suffix | Type | Purpose |
 |---|---|---|
