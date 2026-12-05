@@ -6,9 +6,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/validation"
 )
+
+// providerIntake returns the registered provider's intake declaration.
+func providerIntake(t *testing.T, provider string) analytics.IntakeSpec {
+	t.Helper()
+	sp, err := analytics.ProviderFor(provider)
+	if err != nil {
+		t.Fatalf("ProviderFor(%q): %v", provider, err)
+	}
+	return sp.Intake()
+}
 
 func validChunkRequest() *SyncChunkRequest {
 	return &SyncChunkRequest{
@@ -161,7 +172,7 @@ func TestIntakeFor(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(req)
 			}
-			got := intakeFor(tt.provider, req)
+			got := intakeFor(providerIntake(t, tt.provider), req)
 			check := func(field string, gotSet, wantSet bool) {
 				if gotSet != wantSet {
 					t.Errorf("%s set = %v, want %v", field, gotSet, wantSet)
@@ -179,7 +190,7 @@ func TestIntakeFor(t *testing.T) {
 	// The OpenCode extractor reads info.time.created; the Claude/Codex one
 	// reads a top-level ISO timestamp. Each must get the right one.
 	t.Run("opencode reads info.time.created", func(t *testing.T) {
-		ts := intakeFor(models.ProviderOpencode, validChunkRequest()).lineTimestamp
+		ts := intakeFor(providerIntake(t, models.ProviderOpencode), validChunkRequest()).lineTimestamp
 		if got := ts(openCodeTSLine); got == nil || got.UnixMilli() != 1717689600000 {
 			t.Errorf("opencode lineTimestamp(info.time.created line) = %v, want 1717689600000ms", got)
 		}
@@ -188,7 +199,7 @@ func TestIntakeFor(t *testing.T) {
 		}
 	})
 	t.Run("claude-code reads the top-level timestamp", func(t *testing.T) {
-		ts := intakeFor(models.ProviderClaudeCode, validChunkRequest()).lineTimestamp
+		ts := intakeFor(providerIntake(t, models.ProviderClaudeCode), validChunkRequest()).lineTimestamp
 		if got := ts(claudeTSLine); got == nil {
 			t.Error("claude-code lineTimestamp(top-level timestamp line) = nil, want a time")
 		}
@@ -213,7 +224,7 @@ func TestScanChunkLines(t *testing.T) {
 	})
 
 	t.Run("latest timestamp is the maximum, not the last line", func(t *testing.T) {
-		intake := intakeFor(models.ProviderClaudeCode, validChunkRequest())
+		intake := intakeFor(providerIntake(t, models.ProviderClaudeCode), validChunkRequest())
 		scan := scanChunkLines(intake, []string{
 			`{"timestamp":"2025-01-15T11:00:00Z"}`,
 			`{"timestamp":"2025-01-15T12:00:00Z"}`,
@@ -226,8 +237,22 @@ func TestScanChunkLines(t *testing.T) {
 		}
 	})
 
+	// clampFutureTimestamp guards sessions.last_message_at at the trust
+	// boundary, whichever provider parser produced the time.
+	t.Run("far-future line timestamps are dropped", func(t *testing.T) {
+		for provider, line := range map[string]string{
+			models.ProviderClaudeCode: `{"type":"assistant","timestamp":"9999-01-01T00:00:00.000Z"}`,
+			models.ProviderOpencode:   `{"info":{"time":{"created":999999999999999999}}}`,
+		} {
+			scan := scanChunkLines(intakeFor(providerIntake(t, provider), validChunkRequest()), []string{line})
+			if scan.latestTimestamp != nil {
+				t.Errorf("%s: latestTimestamp = %v, want nil (far-future clamp)", provider, scan.latestTimestamp)
+			}
+		}
+	})
+
 	t.Run("pr links are deduplicated by owner/repo/ref", func(t *testing.T) {
-		intake := intakeFor(models.ProviderClaudeCode, validChunkRequest())
+		intake := intakeFor(providerIntake(t, models.ProviderClaudeCode), validChunkRequest())
 		other := strings.ReplaceAll(prLinkLine, "44", "45")
 		scan := scanChunkLines(intake, []string{prLinkLine, prLinkLine, other})
 		if len(scan.prLinks) != 2 {
@@ -239,7 +264,7 @@ func TestScanChunkLines(t *testing.T) {
 	})
 
 	t.Run("codex derives the first non-empty user message only", func(t *testing.T) {
-		intake := intakeFor(models.ProviderCodex, validChunkRequest())
+		intake := intakeFor(providerIntake(t, models.ProviderCodex), validChunkRequest())
 		second := strings.Replace(codexUserLine, "fix the bug", "second prompt", 1)
 		scan := scanChunkLines(intake, []string{`{"type":"session_meta"}`, codexUserLine, second})
 		if scan.derivedFirstUserMessage != "fix the bug" {
@@ -249,7 +274,7 @@ func TestScanChunkLines(t *testing.T) {
 
 	t.Run("non-claude providers extract no pr links", func(t *testing.T) {
 		for _, p := range []string{models.ProviderCodex, models.ProviderOpencode, models.ProviderCursor} {
-			if scan := scanChunkLines(intakeFor(p, validChunkRequest()), []string{prLinkLine}); len(scan.prLinks) != 0 {
+			if scan := scanChunkLines(intakeFor(providerIntake(t, p), validChunkRequest()), []string{prLinkLine}); len(scan.prLinks) != 0 {
 				t.Errorf("%s: prLinks = %d, want 0", p, len(scan.prLinks))
 			}
 		}
@@ -266,7 +291,7 @@ func TestChunkMetadataUpdate(t *testing.T) {
 	t.Run("cursor unwraps the user_query envelope", func(t *testing.T) {
 		req := validChunkRequest()
 		req.Metadata = &SyncChunkMetadata{FirstUserMessage: new("<user_query>\nhello\n</user_query>")}
-		u := chunkMetadataUpdate(intakeFor(models.ProviderCursor, req), req, chunkScan{})
+		u := chunkMetadataUpdate(intakeFor(providerIntake(t, models.ProviderCursor), req), req, chunkScan{})
 		if u.firstUserMessage == nil || *u.firstUserMessage != "hello" {
 			t.Errorf("firstUserMessage = %v, want %q", u.firstUserMessage, "hello")
 		}
@@ -275,7 +300,7 @@ func TestChunkMetadataUpdate(t *testing.T) {
 	t.Run("cursor drops an empty envelope rather than writing an empty title", func(t *testing.T) {
 		req := validChunkRequest()
 		req.Metadata = &SyncChunkMetadata{FirstUserMessage: new("<user_query></user_query>")}
-		u := chunkMetadataUpdate(intakeFor(models.ProviderCursor, req), req, chunkScan{})
+		u := chunkMetadataUpdate(intakeFor(providerIntake(t, models.ProviderCursor), req), req, chunkScan{})
 		if u.firstUserMessage != nil {
 			t.Errorf("firstUserMessage = %q, want nil", *u.firstUserMessage)
 		}
@@ -284,7 +309,7 @@ func TestChunkMetadataUpdate(t *testing.T) {
 	t.Run("other providers keep the client message verbatim", func(t *testing.T) {
 		req := validChunkRequest()
 		req.Metadata = &SyncChunkMetadata{FirstUserMessage: new("<user_query>hello</user_query>")}
-		u := chunkMetadataUpdate(intakeFor(models.ProviderClaudeCode, req), req, chunkScan{})
+		u := chunkMetadataUpdate(intakeFor(providerIntake(t, models.ProviderClaudeCode), req), req, chunkScan{})
 		if u.firstUserMessage == nil || *u.firstUserMessage != "<user_query>hello</user_query>" {
 			t.Errorf("firstUserMessage = %v, want verbatim", u.firstUserMessage)
 		}
@@ -293,7 +318,7 @@ func TestChunkMetadataUpdate(t *testing.T) {
 	t.Run("derived first message is truncated to the column limit", func(t *testing.T) {
 		req := validChunkRequest()
 		long := strings.Repeat("x", validation.MaxFirstUserMessageLength+50)
-		u := chunkMetadataUpdate(intakeFor(models.ProviderCodex, req), req, chunkScan{derivedFirstUserMessage: long})
+		u := chunkMetadataUpdate(intakeFor(providerIntake(t, models.ProviderCodex), req), req, chunkScan{derivedFirstUserMessage: long})
 		if u.firstUserMessage == nil || len(*u.firstUserMessage) != validation.MaxFirstUserMessageLength {
 			t.Errorf("derived firstUserMessage not truncated to %d bytes", validation.MaxFirstUserMessageLength)
 		}

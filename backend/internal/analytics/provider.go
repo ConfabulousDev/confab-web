@@ -24,6 +24,10 @@ type SessionProvider interface {
 	// DisplayName returns the human-facing label (e.g. "Claude Code",
 	// "Codex"); concatenated with " session" / " transcript" by callers.
 	DisplayName() string
+	// Intake declares how the sync chunk endpoint reads this provider's
+	// transcript lines (see IntakeSpec). Required, so a new provider must
+	// decide rather than inherit another provider's parsers.
+	Intake() IntakeSpec
 }
 
 // ParseInput carries the dependencies a provider needs to load raw transcript

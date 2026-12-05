@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	dbgithub "github.com/ConfabulousDev/confab-web/internal/db/github"
@@ -17,47 +15,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/go-chi/chi/v5"
 )
-
-// GitHub URL patterns
-var (
-	// Matches: https://github.com/owner/repo/pull/123
-	prURLPattern = regexp.MustCompile(`^https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)`)
-	// Matches: https://github.com/owner/repo/commit/abc123
-	commitURLPattern = regexp.MustCompile(`^https?://github\.com/([^/]+)/([^/]+)/commit/([a-f0-9]+)`)
-)
-
-// ParsedGitHubURL contains the parsed components of a GitHub URL
-type ParsedGitHubURL struct {
-	LinkType models.GitHubLinkType
-	Owner    string
-	Repo     string
-	Ref      string // PR number or commit SHA
-}
-
-// ParseGitHubURL extracts owner, repo, and ref from a GitHub PR or commit URL
-func ParseGitHubURL(url string) (*ParsedGitHubURL, error) {
-	// Try PR pattern first
-	if matches := prURLPattern.FindStringSubmatch(url); matches != nil {
-		return &ParsedGitHubURL{
-			LinkType: models.GitHubLinkTypePullRequest,
-			Owner:    matches[1],
-			Repo:     matches[2],
-			Ref:      matches[3],
-		}, nil
-	}
-
-	// Try commit pattern
-	if matches := commitURLPattern.FindStringSubmatch(url); matches != nil {
-		return &ParsedGitHubURL{
-			LinkType: models.GitHubLinkTypeCommit,
-			Owner:    matches[1],
-			Repo:     matches[2],
-			Ref:      matches[3],
-		}, nil
-	}
-
-	return nil, fmt.Errorf("invalid GitHub URL: must be a PR or commit URL")
-}
 
 // CreateGitHubLinkRequest is the request body for creating a GitHub link
 type CreateGitHubLinkRequest struct {
@@ -108,7 +65,7 @@ func HandleCreateGitHubLink(database *db.DB) http.HandlerFunc {
 		}
 
 		// Parse GitHub URL to extract owner/repo/ref
-		parsed, err := ParseGitHubURL(req.URL)
+		parsed, err := models.ParseGitHubURL(req.URL)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
@@ -288,68 +245,5 @@ func HandleDeleteGitHubLink(database *db.DB) http.HandlerFunc {
 			"link_id", linkID)
 
 		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-// extractPRLinkFromLine parses a JSONL transcript line and extracts a PR link if present.
-// Returns nil if the line is not a pr-link message or if any validation fails.
-func extractPRLinkFromLine(line string) *models.GitHubLink {
-	// Quick check to avoid JSON parsing on most lines
-	if !strings.Contains(line, `"pr-link"`) {
-		return nil
-	}
-
-	var entry map[string]any
-	if err := json.Unmarshal([]byte(line), &entry); err != nil {
-		return nil
-	}
-
-	// Check type field
-	msgType, _ := entry["type"].(string)
-	if msgType != "pr-link" {
-		return nil
-	}
-
-	// Extract and validate prRepository (must be "owner/repo" format)
-	prRepository, _ := entry["prRepository"].(string)
-	if prRepository == "" {
-		return nil
-	}
-	parts := strings.SplitN(prRepository, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil
-	}
-	owner, repo := parts[0], parts[1]
-
-	// Extract and validate prNumber (JSON numbers are float64)
-	prNumberFloat, ok := entry["prNumber"].(float64)
-	if !ok || prNumberFloat < 1 {
-		return nil
-	}
-	prNumber := int(prNumberFloat)
-	ref := strconv.Itoa(prNumber)
-
-	// Extract prUrl and cross-validate it is consistent with prRepository and prNumber
-	prURL, _ := entry["prUrl"].(string)
-	if prURL == "" {
-		return nil
-	}
-	parsed, err := ParseGitHubURL(prURL)
-	if err != nil {
-		return nil
-	}
-	if parsed.Owner != owner || parsed.Repo != repo || parsed.Ref != ref {
-		return nil
-	}
-
-	title := fmt.Sprintf("%s/%s#%d", owner, repo, prNumber)
-	return &models.GitHubLink{
-		LinkType: models.GitHubLinkTypePullRequest,
-		URL:      prURL,
-		Owner:    owner,
-		Repo:     repo,
-		Ref:      ref,
-		Title:    &title,
-		Source:   models.GitHubLinkSourceTranscript,
 	}
 }

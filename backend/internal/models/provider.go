@@ -24,6 +24,11 @@ const (
 	ProviderCursor     = "cursor"
 )
 
+// DefaultSyncProvider is recorded when sync init omits `provider`: CLIs from
+// before multi-provider support only ever synced Claude Code sessions. An
+// explicit empty string is still rejected.
+const DefaultSyncProvider = ProviderClaudeCode
+
 // ProviderClaudeCodeLegacy is the pre-CF-347 display form that older
 // binaries wrote to sessions.session_type. Permanent alias of
 // ProviderClaudeCode — never backfilled away in OSS self-hosted installs.

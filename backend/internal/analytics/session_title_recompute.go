@@ -188,7 +188,8 @@ func (p *Precomputer) deriveCodexFirstUserMessage(ctx context.Context, s StaleSe
 	return "", nil
 }
 
-// firstCodexUserMessage mirrors the sync ingest derivation (internal/api/sync.go):
+// firstCodexUserMessage mirrors the sync ingest derivation (the codex provider's
+// Intake().FirstUserMessage, run by internal/api/sync.go):
 // codex.UserMessageFromLine per line until one yields text, then the rune-safe
 // byte clamp to the first_user_message column limit.
 func firstCodexUserMessage(chunk []byte) string {

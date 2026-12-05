@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
-	"github.com/ConfabulousDev/confab-web/internal/codex"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	dbcodex "github.com/ConfabulousDev/confab-web/internal/db/codex"
 	dbcursor "github.com/ConfabulousDev/confab-web/internal/db/cursor"
@@ -221,7 +219,7 @@ func (s *Server) handleSyncInit(w http.ResponseWriter, r *http.Request) {
 	// rejected — distinct from "field omitted entirely".
 	var provider string
 	if req.Provider == nil {
-		provider = models.ProviderClaudeCode
+		provider = models.DefaultSyncProvider
 	} else {
 		provider = *req.Provider
 	}
@@ -347,11 +345,19 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	intake := intakeFor(provider, &req)
+	// Per-provider intake hooks come from the analytics registry. Init already
+	// ran ValidateProvider, so a miss here means a registry gap, not bad input.
+	sp, err := analytics.ProviderFor(provider)
+	if err != nil {
+		log.Error("No intake for session provider", "error", err, "session_id", req.SessionID, "provider", provider)
+		respondError(w, http.StatusInternalServerError, "Unsupported session provider")
+		return
+	}
+	intake := intakeFor(sp.Intake(), &req)
 
-	// codex_rollout metadata is only meaningful for codex sessions. Check
-	// after VerifySessionOwnership so we don't leak the existence of someone
-	// else's claude-code session via this validation path.
+	// codex_rollout metadata is only meaningful for providers that accept it
+	// (codex). Check after VerifySessionOwnership so we don't leak the
+	// existence of someone else's session via this validation path.
 	if req.Metadata != nil && req.Metadata.CodexRollout != nil && !intake.acceptsCodexRollout {
 		respondError(w, http.StatusBadRequest,
 			"codex_rollout metadata is only supported for codex sessions")
@@ -671,47 +677,30 @@ type chunkIntake struct {
 	persistsModelSidecar bool
 }
 
-// intakeFor resolves the chunk's intake hooks for the session's provider.
-//
-//   - Timestamps: Claude Code and Codex lines carry a top-level ISO-8601
-//     "timestamp"; OpenCode carries info.time.created (epoch ms). Cursor lines
-//     carry none, so cursor relies on metadata.latest_message_at instead.
-//   - PR links: Claude-Code-specific (the pr-link transcript event).
-//   - First user message: codex only. Codex sessions never carry a summary,
-//     so their list visibility rests entirely on first_user_message: a NULL
-//     column drops the session out of the session list AND out of Trends /
-//     cost-by-model (db.ListableSessionPredicate). Deriving it here rather than
-//     trusting the client keeps visibility independent of CLI parser
-//     correctness (tgxn). First chunk only: in every rollout inspected the
-//     first user message lands by line 10. Sessions whose chunk 1 predates
-//     this are repaired by a separate backfill, not by re-deriving later.
-//   - Cursor's client-sent first_user_message arrives wrapped in the
-//     <user_query> envelope; unwrap it so the title shows the human prompt
-//     (nfbe).
-func intakeFor(provider string, req *SyncChunkRequest) chunkIntake {
+// intakeFor applies the protocol gates to the provider's IntakeSpec. Line
+// hooks run on transcript chunks only, so agent and other files never touch
+// the session row. First-message derivation runs on the first chunk only (in
+// every rollout inspected the first user message lands by line 10; older
+// sessions are repaired by a backfill, not by re-deriving later), and only
+// when the client sent no message, so a client-sent value always wins. Line
+// timestamps are clamped here, at the trust boundary, whichever parser
+// produced them.
+func intakeFor(spec analytics.IntakeSpec, req *SyncChunkRequest) chunkIntake {
 	transcript := req.FileType == "transcript"
-	var in chunkIntake
-
-	lineTimestamp := extractTimestampFromLine
-	switch provider {
-	case models.ProviderClaudeCode:
-		if transcript {
-			in.prLink = extractPRLinkFromLine
-		}
-	case models.ProviderCodex:
-		in.acceptsCodexRollout = true
-		if transcript && req.FirstLine == 1 && (req.Metadata == nil || req.Metadata.FirstUserMessage == nil) {
-			in.firstUserMessage = codex.UserMessageFromLine
-		}
-	case models.ProviderOpencode:
-		lineTimestamp = extractOpenCodeTimestampFromLine
-	case models.ProviderCursor:
-		lineTimestamp = nil
-		in.normalizeFirstUserMessage = analytics.ExtractCursorUserPrompt
-		in.persistsModelSidecar = transcript
+	in := chunkIntake{
+		normalizeFirstUserMessage: spec.NormalizeFirstUserMessage,
+		acceptsCodexRollout:       spec.AcceptsCodexRollout,
+		persistsModelSidecar:      spec.PersistsModelSidecar && transcript,
 	}
-	if transcript {
-		in.lineTimestamp = lineTimestamp
+	if !transcript {
+		return in
+	}
+	if lineTimestamp := spec.LineTimestamp; lineTimestamp != nil {
+		in.lineTimestamp = func(line string) *time.Time { return clampFutureTimestamp(lineTimestamp(line)) }
+	}
+	in.prLink = spec.PRLink
+	if req.FirstLine == 1 && (req.Metadata == nil || req.Metadata.FirstUserMessage == nil) {
+		in.firstUserMessage = spec.FirstUserMessage
 	}
 	return in
 }
@@ -896,7 +885,7 @@ func (s *Server) persistChunkSidecars(ctx context.Context, w http.ResponseWriter
 }
 
 // ============================================================================
-// Line helpers
+// Helpers
 // ============================================================================
 
 // clampFutureTimestamp returns ts unless it is more than 48h in the future, in
@@ -909,64 +898,4 @@ func clampFutureTimestamp(ts *time.Time) *time.Time {
 		return nil
 	}
 	return ts
-}
-
-// extractTimestampFromLine parses a JSONL line and extracts the timestamp field if present
-// Returns nil if no timestamp found or parsing fails
-func extractTimestampFromLine(line string) *time.Time {
-	// Quick check to avoid parsing lines without timestamp
-	if !strings.Contains(line, `"timestamp"`) {
-		return nil
-	}
-
-	// Parse just enough to get the timestamp
-	var entry struct {
-		Timestamp string `json:"timestamp"`
-	}
-	if err := json.Unmarshal([]byte(line), &entry); err != nil {
-		return nil
-	}
-
-	if entry.Timestamp == "" {
-		return nil
-	}
-
-	// Parse ISO 8601 timestamp
-	ts, err := time.Parse(time.RFC3339Nano, entry.Timestamp)
-	if err != nil {
-		// Try alternative formats
-		ts, err = time.Parse(time.RFC3339, entry.Timestamp)
-		if err != nil {
-			return nil
-		}
-	}
-
-	return clampFutureTimestamp(&ts)
-}
-
-// extractOpenCodeTimestampFromLine pulls the message creation time from an
-// OpenCode transcript line. OpenCode messages carry info.time.created as epoch
-// milliseconds (not a top-level ISO-8601 "timestamp" like Claude/Codex), so it
-// needs its own extractor. Returns nil for lines without a positive created time.
-func extractOpenCodeTimestampFromLine(line string) *time.Time {
-	// Quick check to avoid parsing lines without a created time.
-	if !strings.Contains(line, `"created"`) {
-		return nil
-	}
-
-	var entry struct {
-		Info struct {
-			Time struct {
-				Created int64 `json:"created"`
-			} `json:"time"`
-		} `json:"info"`
-	}
-	if err := json.Unmarshal([]byte(line), &entry); err != nil {
-		return nil
-	}
-	if entry.Info.Time.Created <= 0 {
-		return nil
-	}
-	ts := time.UnixMilli(entry.Info.Time.Created).UTC()
-	return clampFutureTimestamp(&ts)
 }
