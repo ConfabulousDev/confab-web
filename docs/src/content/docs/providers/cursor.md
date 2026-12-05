@@ -5,6 +5,10 @@ description: How Confabulous Code parses, analyzes, and displays Cursor agent se
 
 Confabulous Code has first-class support for [Cursor](https://cursor.com) agent sessions. Cursor records a slimmer transcript than other providers, so a few cards behave differently — this page describes exactly what Confabulous Code reads and what it cannot.
 
+## How it syncs
+
+`confab setup` detects Cursor when `cursor-agent` is on your `PATH` or `~/.cursor` exists, so Cursor IDE-only users are covered too. It installs `sessionStart`, `sessionEnd`, `preToolUse`, and `postToolUse` hooks into `~/.cursor/hooks.json` (see [How sync works](/cli/overview/#how-sync-works)); the tool-use hooks also drive [PR linking](/features/pr-linking/).
+
 ## What gets parsed
 
 - Conversation history: user and assistant text from the main agent thread.
