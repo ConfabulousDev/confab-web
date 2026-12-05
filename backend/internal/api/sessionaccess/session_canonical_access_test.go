@@ -1320,10 +1320,10 @@ func TestHandleGetSession_APIKeyInactiveUserDenied(t *testing.T) {
 
 	resp := getSessionWithAPIKey(t, env, sessionID, key.RawToken)
 
-	// Inactive user's API key = unauthenticated = 404 (falls through to no access).
-	// OptionalAuth (tryAPIKeyAuth) silently ignores inactive users' keys rather
-	// than returning 403.
-	testutil.RequireStatus(t, resp, http.StatusNotFound)
+	// A Bearer request is authenticated by that key alone: a deactivated
+	// account's key is rejected by OptionalAuth with 403 "Account deactivated"
+	// rather than continuing anonymously.
+	testutil.RequireStatus(t, resp, http.StatusForbidden)
 }
 
 // TestHandleGetSession_InactiveOwnerBlocksAllAccess tests that inactive owner blocks all access types
