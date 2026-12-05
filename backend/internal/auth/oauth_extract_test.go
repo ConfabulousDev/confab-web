@@ -28,7 +28,7 @@ func TestRedirectUserIneligible(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			redirectUserIneligible(rec, httptest.NewRequest(http.MethodGet, "/cb", nil), "http://frontend.test", "github", "a@example.com", c.err)
+			(&OAuthConfig{FrontendURL: "http://frontend.test"}).redirectUserIneligible(rec, httptest.NewRequest(http.MethodGet, "/cb", nil), "github", "a@example.com", c.err)
 
 			if rec.Code != http.StatusTemporaryRedirect {
 				t.Fatalf("status = %d, want 307", rec.Code)

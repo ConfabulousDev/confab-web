@@ -123,8 +123,10 @@ func TestLoadConfig_EnablesOIDCWhenAllEnvSet(t *testing.T) {
 	if !cfg.OAuthConfig.OIDCEnabled {
 		t.Fatal("OIDCEnabled: want true")
 	}
-	if cfg.OAuthConfig.OIDCDisplayName != "SSO" {
-		t.Errorf("OIDCDisplayName default: want SSO, got %q", cfg.OAuthConfig.OIDCDisplayName)
+	// The "SSO" default lives only in auth.EnabledOAuthProviders.
+	providers := auth.EnabledOAuthProviders(cfg.OAuthConfig)
+	if len(providers) != 1 || providers[0].DisplayName != "SSO" {
+		t.Errorf("OIDC provider display name default: want one entry named SSO, got %+v", providers)
 	}
 }
 

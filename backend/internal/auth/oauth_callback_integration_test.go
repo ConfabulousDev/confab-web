@@ -43,13 +43,15 @@ type callbackProvider struct {
 	exchangeDesc   string // token exchange failed
 	fetchDesc      string // userinfo fetch failed
 	unverifiedDesc string // email_unverified
+	emptyIDDesc    string // the IdP returned no user id
 	path           string
 	handler        func(*auth.OAuthConfig, *db.DB) http.HandlerFunc
 	setup          func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig
-	// supportsUnverified is false for GitHub, whose unverified emails are
-	// rejected inside getGitHubUser (covered by the provider unit tests).
-	supportsUnverified bool
 }
+
+// tailInvariantDesc is the shared login tail's description when a fetcher
+// hands it a user with no provider id (defence in depth).
+const tailInvariantDesc = "Failed to retrieve user information. Please try again."
 
 func tokenHandler(idp *fakeIdP) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -81,12 +83,14 @@ func writeJSONOrFail(w http.ResponseWriter, fail bool, v any) {
 
 var callbackProviders = []callbackProvider{
 	{
-		name:         "github",
-		errorCode:    "github_error",
-		exchangeDesc: "Failed to complete GitHub authentication. Please try again.",
-		fetchDesc:    "Failed to retrieve user information from GitHub. Please try again.",
-		path:         "/auth/github/callback",
-		handler:      auth.HandleGitHubCallback,
+		name:           "github",
+		errorCode:      "github_error",
+		exchangeDesc:   "Failed to complete GitHub authentication. Please try again.",
+		fetchDesc:      "Failed to retrieve user information from GitHub. Please try again.",
+		unverifiedDesc: "Your GitHub email is not verified. Please verify your email and try again.",
+		emptyIDDesc:    tailInvariantDesc,
+		path:           "/auth/github/callback",
+		handler:        auth.HandleGitHubCallback,
 		setup: func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/token", tokenHandler(idp))
@@ -99,7 +103,7 @@ var callbackProviders = []callbackProvider{
 			})
 			mux.HandleFunc("/user/emails", func(w http.ResponseWriter, r *http.Request) {
 				writeJSONOrFail(w, idp.userFails, []map[string]any{
-					{"email": idp.identity.email, "primary": true, "verified": true},
+					{"email": idp.identity.email, "primary": true, "verified": idp.identity.verified},
 				})
 			})
 			srv := httptest.NewServer(mux)
@@ -109,14 +113,14 @@ var callbackProviders = []callbackProvider{
 		},
 	},
 	{
-		name:               "google",
-		errorCode:          "google_error",
-		exchangeDesc:       "Failed to complete Google authentication. Please try again.",
-		fetchDesc:          "Failed to retrieve user information from Google. Please try again.",
-		unverifiedDesc:     "Your Google email is not verified. Please verify your email and try again.",
-		path:               "/auth/google/callback",
-		handler:            auth.HandleGoogleCallback,
-		supportsUnverified: true,
+		name:           "google",
+		errorCode:      "google_error",
+		exchangeDesc:   "Failed to complete Google authentication. Please try again.",
+		fetchDesc:      "Failed to retrieve user information from Google. Please try again.",
+		unverifiedDesc: "Your Google email is not verified. Please verify your email and try again.",
+		emptyIDDesc:    tailInvariantDesc,
+		path:           "/auth/google/callback",
+		handler:        auth.HandleGoogleCallback,
 		setup: func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/token", tokenHandler(idp))
@@ -135,14 +139,15 @@ var callbackProviders = []callbackProvider{
 		},
 	},
 	{
-		name:               "oidc",
-		errorCode:          "oidc_error",
-		exchangeDesc:       "Failed to complete SSO authentication. Please try again.",
-		fetchDesc:          "Failed to retrieve user information from SSO provider. Please try again.",
-		unverifiedDesc:     "Your email is not verified by the SSO provider. Please verify your email and try again.",
-		path:               "/auth/oidc/callback",
-		handler:            auth.HandleOIDCCallback,
-		supportsUnverified: true,
+		name:           "oidc",
+		errorCode:      "oidc_error",
+		exchangeDesc:   "Failed to complete SSO authentication. Please try again.",
+		fetchDesc:      "Failed to retrieve user information from SSO provider. Please try again.",
+		unverifiedDesc: "Your email is not verified by the SSO provider. Please verify your email and try again.",
+		// OIDC's fetcher already requires the sub claim, so this is a fetch failure.
+		emptyIDDesc: "Failed to retrieve user information from SSO provider. Please try again.",
+		path:        "/auth/oidc/callback",
+		handler:     auth.HandleOIDCCallback,
 		setup: func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig {
 			var srv *httptest.Server
 			mux := http.NewServeMux()
@@ -312,18 +317,27 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				assertNoSessionMinted(t, env, rec)
 			})
 
-			if p.supportsUnverified {
-				t.Run("unverified email is rejected", func(t *testing.T) {
-					idp := alice()
-					idp.identity.verified = false
-					rec := serve(prepare(t, idp, nil))
-					assertLoginError(t, rec, "email_unverified", p.unverifiedDesc)
-					assertNoSessionMinted(t, env, rec)
-					if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
-						t.Errorf("unverified login created %d user rows", n)
-					}
-				})
-			}
+			t.Run("unverified email is rejected", func(t *testing.T) {
+				idp := alice()
+				idp.identity.verified = false
+				rec := serve(prepare(t, idp, nil))
+				assertLoginError(t, rec, "email_unverified", p.unverifiedDesc)
+				assertNoSessionMinted(t, env, rec)
+				if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
+					t.Errorf("unverified login created %d user rows", n)
+				}
+			})
+
+			t.Run("missing provider user id is rejected", func(t *testing.T) {
+				idp := alice()
+				idp.identity.id = "" // GitHub: id 0; Google: id ""; OIDC: no sub
+				rec := serve(prepare(t, idp, nil))
+				assertLoginError(t, rec, p.errorCode, p.emptyIDDesc)
+				assertNoSessionMinted(t, env, rec)
+				if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
+					t.Errorf("id-less login created %d user rows", n)
+				}
+			})
 
 			t.Run("demo identity email is rejected", func(t *testing.T) {
 				config := prepare(t, alice(), nil)

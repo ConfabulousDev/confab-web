@@ -1213,6 +1213,19 @@ These endpoints handle browser and CLI login. Provider login/callback routes are
 
 All three login endpoints use **OAuth 2.0 PKCE (S256)**: the login handler generates a `code_verifier` (32 random bytes, base64url) stored in an HttpOnly `oauth_verifier` cookie (alongside `oauth_state`, `MaxAge` 300), and sends `code_challenge=base64url(SHA256(verifier))` + `code_challenge_method=S256` on the authorize URL. The callback reads + clears the single-use verifier cookie (rejecting with `400` if absent, same shape as an invalid `state`) and includes `code_verifier` in the token-exchange POST. No client action required.
 
+A rejected OAuth login redirects (`307`) to `FRONTEND_URL/login?error=<code>&error_description=<message>` and creates no session. The `error` codes:
+
+| `error` | When |
+|---------|------|
+| `github_error`, `google_error`, `oidc_error` | The provider step failed: token exchange, user-info fetch (including a non-2xx response or a missing user id), OIDC discovery, or an invalid email from the OIDC provider |
+| `email_unverified` | The provider does not vouch for the email. GitHub: no primary verified address. Google: `verified_email` false. OIDC: `email_verified` missing or false |
+| `access_denied` | Email domain not in `ALLOWED_EMAIL_DOMAINS`, user cap reached, or the demo identity's email |
+| `server_error` | The eligibility check itself failed |
+| `account_exists` | Another account already has this email and `OAUTH_AUTO_LINK_EMAIL` is off |
+| `account_inactive` | The account is deactivated |
+
+Any other failure while creating the user is a `500` with a `text/plain` body.
+
 ### OAuth Login Parameters
 
 The login endpoints accept optional query parameters to support share link flows:

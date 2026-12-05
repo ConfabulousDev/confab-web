@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/updatecheck"
 )
 
@@ -34,7 +35,8 @@ type authConfigResponse struct {
 	Version   updatecheck.Status `json:"version"`
 }
 
-// handleAuthConfig returns enabled auth providers, SaaS feature flags, and
+// handleAuthConfig returns enabled auth providers (password first, then the
+// OAuth providers in auth.EnabledOAuthProviders order), SaaS feature flags, and
 // the running backend version. Public endpoint — no authentication required.
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 	providers := []providerInfo{}
@@ -47,31 +49,11 @@ func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	if s.oauthConfig.GitHubEnabled {
+	for _, p := range auth.EnabledOAuthProviders(s.oauthConfig) {
 		providers = append(providers, providerInfo{
-			Name:        "github",
-			DisplayName: "GitHub",
-			LoginURL:    "/auth/github/login",
-		})
-	}
-
-	if s.oauthConfig.GoogleEnabled {
-		providers = append(providers, providerInfo{
-			Name:        "google",
-			DisplayName: "Google",
-			LoginURL:    "/auth/google/login",
-		})
-	}
-
-	if s.oauthConfig.OIDCEnabled {
-		displayName := s.oauthConfig.OIDCDisplayName
-		if displayName == "" {
-			displayName = "SSO"
-		}
-		providers = append(providers, providerInfo{
-			Name:        "oidc",
-			DisplayName: displayName,
-			LoginURL:    "/auth/oidc/login",
+			Name:        p.Name,
+			DisplayName: p.DisplayName,
+			LoginURL:    p.LoginPath,
 		})
 	}
 

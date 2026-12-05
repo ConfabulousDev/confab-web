@@ -341,22 +341,10 @@ func (s *Server) SetupRoutes() http.Handler {
 		r.Post("/auth/password/login", withMaxBody(MaxBodyS, ratelimit.HandlerFunc(s.authLimiter, auth.HandlePasswordLogin(s.db, s.oauthConfig))))
 	}
 
-	// GitHub OAuth (if enabled)
-	if s.oauthConfig.GitHubEnabled {
-		r.Get("/auth/github/login", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleGitHubLogin(s.oauthConfig))))
-		r.Get("/auth/github/callback", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleGitHubCallback(s.oauthConfig, s.db))))
-	}
-
-	// Google OAuth (if enabled)
-	if s.oauthConfig.GoogleEnabled {
-		r.Get("/auth/google/login", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleGoogleLogin(s.oauthConfig))))
-		r.Get("/auth/google/callback", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleGoogleCallback(s.oauthConfig, s.db))))
-	}
-
-	// Generic OIDC (if enabled)
-	if s.oauthConfig.OIDCEnabled {
-		r.Get("/auth/oidc/login", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleOIDCLogin(s.oauthConfig))))
-		r.Get("/auth/oidc/callback", withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, auth.HandleOIDCCallback(s.oauthConfig, s.db))))
+	// OAuth providers (GitHub, Google, OIDC): login + callback for each enabled one.
+	for _, p := range auth.EnabledOAuthProviders(s.oauthConfig) {
+		r.Get(p.LoginPath, withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, p.Login(s.oauthConfig))))
+		r.Get(p.CallbackPath, withMaxBody(MaxBodyXS, ratelimit.HandlerFunc(s.authLimiter, p.Callback(s.oauthConfig, s.db))))
 	}
 
 	// Logout (always available)

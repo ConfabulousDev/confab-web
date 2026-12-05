@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
-	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/validation"
@@ -102,16 +101,11 @@ func discoverOIDC(issuerURL string) (*oidcEndpoints, error) {
 // HandleOIDCLogin initiates the generic OIDC OAuth flow
 func HandleOIDCLogin(config *OAuthConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		frontendURL := config.FrontendURL
-
 		// Lazy discovery — if IdP is down, fail gracefully
 		endpoints, err := config.getOIDCEndpoints()
 		if err != nil {
 			logger.Ctx(r.Context()).Error("OIDC discovery failed", "error", err)
-			errorURL := fmt.Sprintf("%s/login?error=oidc_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("SSO provider is temporarily unavailable. Please try again later."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "oidc_error", oidcUnavailableDesc)
 			return
 		}
 
@@ -142,133 +136,52 @@ func HandleOIDCLogin(config *OAuthConfig) http.HandlerFunc {
 	}
 }
 
-// HandleOIDCCallback handles the OAuth callback from the OIDC provider
+// oidcUnavailableDesc is the login-page description when OIDC discovery fails.
+const oidcUnavailableDesc = "SSO provider is temporarily unavailable. Please try again later."
+
+// HandleOIDCCallback handles the OAuth callback from the OIDC provider: shared
+// state+PKCE validation, discovery, the code exchange and userinfo fetch, then
+// the shared post-login tail (completeOAuthLogin).
 func HandleOIDCCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc {
-	authStore := &dbauth.Store{DB: database}
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
-		ctx := r.Context()
-		frontendURL := config.FrontendURL
 
-		// Validate state + PKCE verifier + code (shared across providers).
 		code, codeVerifier, err := config.validateOAuthCallback(w, r)
 		if err != nil {
 			return
 		}
 
-		// Get discovered endpoints
 		endpoints, err := config.getOIDCEndpoints()
 		if err != nil {
 			log.Error("OIDC discovery failed during callback", "error", err)
-			errorURL := fmt.Sprintf("%s/login?error=oidc_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("SSO provider is temporarily unavailable. Please try again later."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "oidc_error", oidcUnavailableDesc)
 			return
 		}
 
-		// Exchange code for access token
 		accessToken, err := exchangeOIDCCode(code, codeVerifier, config, endpoints)
 		if err != nil {
 			log.Error("Failed to exchange OIDC code", "error", err)
-			errorURL := fmt.Sprintf("%s/login?error=oidc_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Failed to complete SSO authentication. Please try again."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "oidc_error", "Failed to complete SSO authentication. Please try again.")
 			return
 		}
 
-		// Get user info from OIDC userinfo endpoint
-		user, err := getOIDCUser(accessToken, endpoints)
-		if err != nil {
+		info, err := getOIDCUser(accessToken, endpoints)
+		switch {
+		case errors.Is(err, errEmailUnverified):
+			log.Warn("OIDC email not verified", "error", err)
+			config.redirectLoginError(w, r, "email_unverified", "Your email is not verified by the SSO provider. Please verify your email and try again.")
+			return
+		case errors.Is(err, errInvalidProviderEmail):
+			log.Error("Invalid email from OIDC provider", "error", err)
+			config.redirectLoginError(w, r, "oidc_error", "Invalid email received from SSO provider.")
+			return
+		case err != nil:
 			log.Error("Failed to get OIDC user", "error", err)
-			errorURL := fmt.Sprintf("%s/login?error=oidc_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Failed to retrieve user information from SSO provider. Please try again."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "oidc_error", "Failed to retrieve user information from SSO provider. Please try again.")
 			return
 		}
 
-		// SECURITY: Strict email_verified check — missing = rejected
-		if !user.IsEmailVerified() {
-			log.Warn("OIDC email not verified", "email", user.Email, "sub", user.Sub)
-			errorURL := fmt.Sprintf("%s/login?error=email_unverified&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Your email is not verified by the SSO provider. Please verify your email and try again."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
-			return
-		}
-
-		// Normalize email to lowercase
-		user.Email = strings.ToLower(user.Email)
-
-		// Validate email format
-		if !validation.IsValidEmail(user.Email) {
-			log.Error("Invalid email from OIDC provider", "email", user.Email, "sub", user.Sub)
-			errorURL := fmt.Sprintf("%s/login?error=oidc_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Invalid email received from SSO provider."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
-			return
-		}
-
-		log.Info("OIDC OAuth user retrieved",
-			"sub", user.Sub,
-			"email", user.Email,
-			"name", user.Name)
-
-		// CF-483: never let the demo email log in via OAuth.
-		if isDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
-			log.Warn("OIDC login attempt for demo identity rejected", "email", user.Email)
-			redirectDemoLoginRejected(w, r, frontendURL)
-			return
-		}
-
-		// Check email domain restriction + user cap (shared across providers).
-		if err := config.checkUserEligibility(ctx, database, user.Email); err != nil {
-			redirectUserIneligible(w, r, frontendURL, "oidc", user.Email, err)
-			return
-		}
-
-		// Find or create user in database
-		oauthInfo := models.OAuthUserInfo{
-			Provider:   models.ProviderOIDC,
-			ProviderID: user.Sub,
-			Email:      user.Email,
-			Name:       user.Name,
-			AvatarURL:  user.Picture,
-		}
-		dbUser, err := authStore.FindOrCreateUserByOAuth(ctx, oauthInfo, config.AutoLinkEmail)
-		if err != nil {
-			if errors.Is(err, db.ErrAutoLinkDisabled) {
-				log.Warn("OAuth auto-link disabled; refusing to link to existing account", "email", oauthInfo.Email, "provider", "oidc")
-				errorURL := fmt.Sprintf("%s/login?error=account_exists&error_description=%s",
-					frontendURL,
-					url.QueryEscape("An account with this email already exists. Sign in with your original method."))
-				http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
-				return
-			}
-			log.Error("Failed to create/find user in database", "error", err, "oidc_sub", user.Sub)
-			http.Error(w, "Failed to create user", http.StatusInternalServerError)
-			return
-		}
-
-		// w8tz: reject deactivated accounts BEFORE minting a session, so the
-		// login loop (app→401→login→app) can never start for an inactive user.
-		if dbUser.Status == models.UserStatusInactive {
-			log.Warn("OAuth login blocked for inactive user", "email", user.Email, "provider", "oidc")
-			redirectInactiveUser(w, r, frontendURL)
-			return
-		}
-
-		// Create web session and set the session cookie
-		if !config.startWebSession(ctx, w, authStore, dbUser.ID) {
-			return
-		}
-
-		// Handle email mismatch check and post-login redirect
-		expectedEmail, emailMismatch := config.checkExpectedEmailMismatch(w, r, user.Email, "oidc")
-		config.handlePostLoginRedirect(w, r, user.Email, expectedEmail, emailMismatch)
+		config.completeOAuthLogin(w, r, database, info)
 	}
 }
 
@@ -314,11 +227,14 @@ func exchangeOIDCCode(code, codeVerifier string, config *OAuthConfig, endpoints 
 	return result.AccessToken, nil
 }
 
-// getOIDCUser fetches user info from the OIDC userinfo endpoint
-func getOIDCUser(accessToken string, endpoints *oidcEndpoints) (*oidcUser, error) {
+// getOIDCUser fetches the userinfo claims as a normalized OAuthUserInfo.
+// Checks run in this order: sub and email present, then email_verified
+// (errEmailUnverified; missing counts as unverified), then the lowercased
+// email must be valid (errInvalidProviderEmail). Sentinels are wrapped.
+func getOIDCUser(accessToken string, endpoints *oidcEndpoints) (models.OAuthUserInfo, error) {
 	req, err := http.NewRequest("GET", endpoints.UserinfoEndpoint, nil)
 	if err != nil {
-		return nil, err
+		return models.OAuthUserInfo{}, err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
@@ -326,26 +242,42 @@ func getOIDCUser(accessToken string, endpoints *oidcEndpoints) (*oidcUser, error
 
 	resp, err := oauthHTTPClient().Do(req)
 	if err != nil {
-		return nil, err
+		return models.OAuthUserInfo{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("OIDC userinfo returned status %d", resp.StatusCode)
+		return models.OAuthUserInfo{}, fmt.Errorf("OIDC userinfo returned status %d", resp.StatusCode)
 	}
 
 	var user oidcUser
 	if err := json.NewDecoder(resp.Body).Decode(&user); err != nil {
-		return nil, err
+		return models.OAuthUserInfo{}, err
 	}
 
 	if user.Sub == "" {
-		return nil, fmt.Errorf("OIDC userinfo: missing sub claim")
+		return models.OAuthUserInfo{}, fmt.Errorf("OIDC userinfo: missing sub claim")
 	}
-
 	if user.Email == "" {
-		return nil, fmt.Errorf("OIDC userinfo: missing email claim")
+		return models.OAuthUserInfo{}, fmt.Errorf("OIDC userinfo: missing email claim")
 	}
 
-	return &user, nil
+	// SECURITY: Strict email_verified check — missing = rejected
+	if !user.IsEmailVerified() {
+		return models.OAuthUserInfo{}, fmt.Errorf("OIDC sub %q email %q: %w", user.Sub, user.Email, errEmailUnverified)
+	}
+
+	// Normalize email to lowercase - emails are case-insensitive by convention (RFC 5321)
+	email := strings.ToLower(user.Email)
+	if !validation.IsValidEmail(email) {
+		return models.OAuthUserInfo{}, fmt.Errorf("OIDC sub %q email %q: %w", user.Sub, email, errInvalidProviderEmail)
+	}
+
+	return models.OAuthUserInfo{
+		Provider:   models.ProviderOIDC,
+		ProviderID: user.Sub,
+		Email:      email,
+		Name:       user.Name,
+		AvatarURL:  user.Picture,
+	}, nil
 }

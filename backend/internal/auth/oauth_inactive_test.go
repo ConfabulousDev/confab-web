@@ -21,7 +21,7 @@ func TestRedirectInactiveUser(t *testing.T) {
 	req := httptest.NewRequest("GET", "/auth/google/callback", nil)
 	rec := httptest.NewRecorder()
 
-	redirectInactiveUser(rec, req, "http://frontend.test")
+	(&OAuthConfig{FrontendURL: "http://frontend.test"}).redirectInactiveUser(rec, req)
 
 	if rec.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTemporaryRedirect)

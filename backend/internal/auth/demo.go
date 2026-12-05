@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -246,16 +245,4 @@ func isDemoLoginEmail(demoEmail, candidate string) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(candidate), strings.TrimSpace(demoEmail))
-}
-
-// redirectDemoLoginRejected sends the user back to /login with the
-// generic access_denied message used when an OAuth callback resolves to
-// the configured demo email. Centralized so the three OAuth callbacks
-// stay identical and a future copy change touches one place. Caller
-// must already have logged the rejection.
-func redirectDemoLoginRejected(w http.ResponseWriter, r *http.Request, frontendURL string) {
-	const message = "Your email domain is not permitted. Contact your administrator."
-	errorURL := fmt.Sprintf("%s/login?error=access_denied&error_description=%s",
-		frontendURL, url.QueryEscape(message))
-	http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
 }
