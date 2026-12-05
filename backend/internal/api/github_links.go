@@ -84,15 +84,8 @@ func HandleCreateGitHubLink(database *db.DB) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 		defer cancel()
 
-		// Verify user owns the session
-		_, err = sessionStore.GetSessionDetail(ctx, sessionID, userID)
-		if err != nil {
-			if errors.Is(err, db.ErrSessionNotFound) {
-				respondError(w, http.StatusNotFound, "Session not found")
-				return
-			}
-			log.Error("Failed to verify session ownership", "error", err, "session_id", sessionID)
-			respondError(w, http.StatusInternalServerError, "Failed to verify session")
+		// Verify user owns the session (404 for another user's: existence is not revealed)
+		if _, _, ok := requireOwnedSession(ctx, w, sessionStore, sessionID, userID, http.StatusNotFound); !ok {
 			return
 		}
 
@@ -198,15 +191,8 @@ func HandleDeleteGitHubLink(database *db.DB) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
 		defer cancel()
 
-		// Verify user owns the session
-		_, err = sessionStore.GetSessionDetail(ctx, sessionID, userID)
-		if err != nil {
-			if errors.Is(err, db.ErrSessionNotFound) {
-				respondError(w, http.StatusNotFound, "Session not found")
-				return
-			}
-			log.Error("Failed to verify session ownership", "error", err, "session_id", sessionID)
-			respondError(w, http.StatusInternalServerError, "Failed to verify session")
+		// Verify user owns the session (404 for another user's: existence is not revealed)
+		if _, _, ok := requireOwnedSession(ctx, w, sessionStore, sessionID, userID, http.StatusNotFound); !ok {
 			return
 		}
 

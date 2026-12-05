@@ -253,8 +253,8 @@ func TestRevokeShare_Unauthorized(t *testing.T) {
 
 	// Attacker tries to revoke owner's share
 	err := store.RevokeShare(ctx, shareID, attacker.ID)
-	if !errors.Is(err, db.ErrUnauthorized) {
-		t.Errorf("expected ErrUnauthorized, got %v", err)
+	if !errors.Is(err, db.ErrShareNotFound) {
+		t.Errorf("expected ErrShareNotFound, got %v", err)
 	}
 
 	// Verify share still exists
@@ -282,9 +282,9 @@ func TestRevokeShare_NotFound(t *testing.T) {
 	ctx := context.Background()
 
 	err := store.RevokeShare(ctx, 99999, owner.ID)
-	if !errors.Is(err, db.ErrUnauthorized) {
-		// Returns unauthorized for security (doesn't reveal if share exists)
-		t.Errorf("expected ErrUnauthorized, got %v", err)
+	if !errors.Is(err, db.ErrShareNotFound) {
+		// Missing and not-yours share are deliberately indistinguishable (doesn't reveal if share exists)
+		t.Errorf("expected ErrShareNotFound, got %v", err)
 	}
 }
 

@@ -330,12 +330,7 @@ func HandleUpdateSessionTitle(database *db.DB) http.HandlerFunc {
 		// Update the custom title
 		err := sessionStore.UpdateSessionCustomTitle(ctx, sessionID, userID, req.CustomTitle)
 		if err != nil {
-			if errors.Is(err, db.ErrSessionNotFound) {
-				respondError(w, http.StatusNotFound, "Session not found")
-				return
-			}
-			if errors.Is(err, db.ErrForbidden) {
-				respondError(w, http.StatusForbidden, "You don't have permission to modify this session")
+			if respondOwnershipError(w, err) {
 				return
 			}
 			log.Error("Failed to update session title", "error", err, "session_id", sessionID)

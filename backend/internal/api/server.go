@@ -804,22 +804,6 @@ func respondStorageError(w http.ResponseWriter, err error, defaultMsg string) {
 	respondError(w, http.StatusInternalServerError, defaultMsg)
 }
 
-// respondOwnershipError writes the response for the two sentinels an owner-only
-// session lookup returns (db.ErrSessionNotFound → 404, db.ErrForbidden → 403)
-// and reports whether it wrote one. Any other error is left to the caller,
-// which logs it and picks its own 500 message.
-func respondOwnershipError(w http.ResponseWriter, err error) bool {
-	switch {
-	case errors.Is(err, db.ErrSessionNotFound):
-		respondError(w, http.StatusNotFound, "Session not found")
-	case errors.Is(err, db.ErrForbidden):
-		respondError(w, http.StatusForbidden, "Access denied")
-	default:
-		return false
-	}
-	return true
-}
-
 // requireUserID extracts the authenticated user ID from the request context.
 // If the user is not authenticated, it writes a 401 response and returns false.
 func requireUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {

@@ -1,8 +1,10 @@
 package db
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -49,6 +51,28 @@ func TestIsInvalidUUIDError(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got := IsInvalidUUIDError(c.err); got != c.want {
 				t.Errorf("IsInvalidUUIDError(%v) = %v, want %v", c.err, got, c.want)
+			}
+		})
+	}
+}
+
+// TestIsSessionNotFound pins the one not-found mapper for sessions-row
+// lookups: no row and a malformed (non-UUID) id both mean "not found".
+func TestIsSessionNotFound(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"no rows", sql.ErrNoRows, true},
+		{"wrapped no rows", fmt.Errorf("lookup: %w", sql.ErrNoRows), true},
+		{"invalid uuid", errors.New(`ERROR: invalid input syntax for type uuid: "not-a-uuid" (SQLSTATE 22P02)`), true},
+		{"unrelated error", errors.New("connection refused"), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := IsSessionNotFound(c.err); got != c.want {
+				t.Errorf("IsSessionNotFound(%v) = %v, want %v", c.err, got, c.want)
 			}
 		})
 	}

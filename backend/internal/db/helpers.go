@@ -2,7 +2,9 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -12,6 +14,14 @@ import (
 // Exported for use by sub-packages.
 func IsInvalidUUIDError(err error) bool {
 	return strings.Contains(err.Error(), "invalid input syntax for type uuid")
+}
+
+// IsSessionNotFound reports whether a sessions-row lookup error means the
+// session does not exist for the caller: no matching row, or a session ID that
+// is not a valid UUID. It is the one not-found mapper for session lookups;
+// callers map a true result to ErrSessionNotFound.
+func IsSessionNotFound(err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || IsInvalidUUIDError(err)
 }
 
 // IsUniqueViolation checks if the error is a PostgreSQL unique constraint violation.

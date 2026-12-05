@@ -333,13 +333,9 @@ func (s *Server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 	defer dbCancel()
 
 	sessionStore := &dbsession.Store{DB: s.db}
-	externalID, provider, err := sessionStore.VerifySessionOwnership(dbCtx, req.SessionID, userID)
-	if err != nil {
-		if respondOwnershipError(w, err) {
-			return
-		}
-		log.Error("Failed to verify session ownership", "error", err, "session_id", req.SessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to verify session")
+	// 403 for another user's session is the CLI re-auth contract.
+	externalID, provider, ok := requireOwnedSession(dbCtx, w, sessionStore, req.SessionID, userID, http.StatusForbidden)
+	if !ok {
 		return
 	}
 
@@ -458,19 +454,14 @@ func (s *Server) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 	defer dbCancel()
 
 	sessionStore := &dbsession.Store{DB: s.db}
-	_, _, err := sessionStore.VerifySessionOwnership(dbCtx, req.SessionID, userID)
-	if err != nil {
-		if respondOwnershipError(w, err) {
-			return
-		}
-		log.Error("Failed to verify session ownership", "error", err, "session_id", req.SessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to verify session")
+	// 403 for another user's session is the CLI re-auth contract.
+	if _, _, ok := requireOwnedSession(dbCtx, w, sessionStore, req.SessionID, userID, http.StatusForbidden); !ok {
 		return
 	}
 
 	// Insert event
 	eventsStore := &dbevents.Store{DB: s.db}
-	err = eventsStore.InsertSessionEvent(dbCtx, db.SessionEventParams{
+	err := eventsStore.InsertSessionEvent(dbCtx, db.SessionEventParams{
 		SessionID:      req.SessionID,
 		EventType:      req.EventType,
 		EventTimestamp: req.Timestamp,

@@ -1,15 +1,20 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
+	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
 
@@ -55,6 +60,73 @@ func TestRespondOwnershipError(t *testing.T) {
 			}
 			if msg := decodeErrorBody(t, rec); msg != tt.wantMsg {
 				t.Errorf("error = %q, want %q", msg, tt.wantMsg)
+			}
+		})
+	}
+}
+
+// fakeOwnershipVerifier returns a fixed VerifySessionOwnership result.
+type fakeOwnershipVerifier struct {
+	externalID, provider string
+	err                  error
+}
+
+func (f fakeOwnershipVerifier) VerifySessionOwnership(context.Context, string, int64) (string, string, error) {
+	return f.externalID, f.provider, f.err
+}
+
+func TestRequireOwnedSession(t *testing.T) {
+	t.Run("owned session passes through external_id and provider", func(t *testing.T) {
+		for _, notOwned := range []int{http.StatusForbidden, http.StatusNotFound} {
+			rec := httptest.NewRecorder()
+			ext, provider, ok := requireOwnedSession(t.Context(), rec,
+				fakeOwnershipVerifier{externalID: "ext-1", provider: "codex"}, "s1", 7, notOwned)
+			if !ok || ext != "ext-1" || provider != "codex" {
+				t.Errorf("notOwned=%d: got (%q, %q, %v), want (ext-1, codex, true)", notOwned, ext, provider, ok)
+			}
+			if rec.Body.Len() != 0 {
+				t.Errorf("notOwned=%d: owned session wrote a body: %q", notOwned, rec.Body.String())
+			}
+		}
+	})
+
+	tests := []struct {
+		name       string
+		err        error
+		notOwned   int
+		wantStatus int
+		wantMsg    string
+		wantLog    bool
+	}{
+		{"missing, 403 endpoint", db.ErrSessionNotFound, http.StatusForbidden, http.StatusNotFound, "Session not found", false},
+		{"missing, 404 endpoint", db.ErrSessionNotFound, http.StatusNotFound, http.StatusNotFound, "Session not found", false},
+		{"not yours, 403 endpoint", db.ErrForbidden, http.StatusForbidden, http.StatusForbidden, "Access denied", false},
+		{"not yours, 404 endpoint hides existence", db.ErrForbidden, http.StatusNotFound, http.StatusNotFound, "Session not found", false},
+		{"wrapped not yours, 403 endpoint", fmt.Errorf("verify: %w", db.ErrForbidden), http.StatusForbidden, http.StatusForbidden, "Access denied", false},
+		{"unexpected error, 403 endpoint", errors.New("db down"), http.StatusForbidden, http.StatusInternalServerError, "Failed to verify session", true},
+		{"unexpected error, 404 endpoint", errors.New("db down"), http.StatusNotFound, http.StatusInternalServerError, "Failed to verify session", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			ctx := logger.WithLogger(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+			rec := httptest.NewRecorder()
+
+			ext, provider, ok := requireOwnedSession(ctx, rec,
+				fakeOwnershipVerifier{externalID: "ext-1", provider: "codex", err: tt.err}, "s1", 7, tt.notOwned)
+			if ok || ext != "" || provider != "" {
+				t.Fatalf("got (%q, %q, %v), want (\"\", \"\", false)", ext, provider, ok)
+			}
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if msg := decodeErrorBody(t, rec); msg != tt.wantMsg {
+				t.Errorf("error = %q, want %q", msg, tt.wantMsg)
+			}
+			logged := strings.Contains(logs.String(), "Failed to verify session ownership") &&
+				strings.Contains(logs.String(), "session_id=s1")
+			if logged != tt.wantLog {
+				t.Errorf("logged = %v, want %v; logs: %q", logged, tt.wantLog, logs.String())
 			}
 		})
 	}

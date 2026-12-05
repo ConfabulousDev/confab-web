@@ -26,7 +26,7 @@ func (s *Store) CreateShare(ctx context.Context, sessionID string, userID int64,
 		`SELECT external_id, session_type FROM sessions WHERE id = $1 AND user_id = $2`,
 		sessionID, userID).Scan(&externalID, &rawProvider)
 	if err != nil {
-		if isSessionNotFound(err) {
+		if db.IsSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to verify session: %w", err)
@@ -140,7 +140,7 @@ func (s *Store) CreateSystemShare(ctx context.Context, sessionID string, expires
 		`SELECT external_id, session_type FROM sessions WHERE id = $1`,
 		sessionID).Scan(&externalID, &rawProvider)
 	if err != nil {
-		if isSessionNotFound(err) {
+		if db.IsSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to get session: %w", err)
@@ -226,7 +226,7 @@ func (s *Store) ListShares(ctx context.Context, sessionID string, userID int64) 
 		`SELECT external_id, session_type FROM sessions WHERE id = $1 AND user_id = $2`,
 		sessionID, userID).Scan(&externalID, &rawProvider)
 	if err != nil {
-		if isSessionNotFound(err) {
+		if db.IsSessionNotFound(err) {
 			return nil, db.ErrSessionNotFound
 		}
 		return nil, fmt.Errorf("failed to verify session: %w", err)
@@ -348,8 +348,9 @@ func (s *Store) RevokeShare(ctx context.Context, shareID int64, userID int64) er
 
 	rows, _ := result.RowsAffected()
 	if rows == 0 {
-		// Could be either not found or unauthorized - keeping combined error for security
-		return db.ErrUnauthorized
+		// Missing or not yours: deliberately one error, so a caller can't probe
+		// for share IDs it doesn't own.
+		return db.ErrShareNotFound
 	}
 
 	return nil
