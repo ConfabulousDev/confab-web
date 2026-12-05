@@ -76,6 +76,12 @@ func (p *opencodeProvider) DisplayName() string {
 	return "OpenCode"
 }
 
+// Intake: OpenCode messages carry their time as info.time.created (epoch ms),
+// not a top-level ISO "timestamp".
+func (p *opencodeProvider) Intake() IntakeSpec {
+	return IntakeSpec{LineTimestamp: openCodeLineTimestamp}
+}
+
 // materialize returns [main, ...subagents] in sync_files insertion order.
 // First call downloads + parses each subagent (logging + appending a
 // LineValidationError for any per-file failure to r.validationErrors);

@@ -140,3 +140,11 @@ func TestExpandWithAliases(t *testing.T) {
 		})
 	}
 }
+
+// TestDefaultSyncProvider pins the provider recorded when an older CLI omits
+// `provider` on sync init: those CLIs only ever synced Claude Code sessions.
+func TestDefaultSyncProvider(t *testing.T) {
+	if DefaultSyncProvider != ProviderClaudeCode {
+		t.Errorf("DefaultSyncProvider = %q, want %q", DefaultSyncProvider, ProviderClaudeCode)
+	}
+}

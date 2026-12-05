@@ -62,6 +62,20 @@ func (p *codexProvider) PrepareTranscript(ctx context.Context, rollout Rollout) 
 func (p *codexProvider) ClearMessageIDs() bool { return true }
 func (p *codexProvider) DisplayName() string   { return "Codex" }
 
+// Intake: Codex rollout lines carry a top-level ISO-8601 timestamp. Codex
+// sessions never carry a summary, so their list visibility rests entirely on
+// first_user_message: a NULL column drops the session out of the session list
+// and Trends (db.ListableSessionPredicate). Deriving it from chunk 1 keeps
+// visibility independent of CLI parser correctness (tgxn). Rollout files
+// register in the codex_rollouts sidecar.
+func (p *codexProvider) Intake() IntakeSpec {
+	return IntakeSpec{
+		LineTimestamp:       isoLineTimestamp,
+		FirstUserMessage:    codex.UserMessageFromLine,
+		AcceptsCodexRollout: true,
+	}
+}
+
 // materialize returns [main, ...subagents] in sync_files insertion order.
 // First call downloads + parses each subagent (logging + recording any
 // per-file failure as a synthetic ValidationError on main); subsequent calls

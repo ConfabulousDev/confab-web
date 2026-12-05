@@ -261,7 +261,7 @@ is unverified.
 
 | Consumer | Usage |
 |----------|-------|
-| `internal/api/sync.go` | `codex.UserMessageFromLine` derives `first_user_message` from the lines of a codex transcript chunk 1 when the CLI omitted the metadata field. Codex sessions have no summary, so a NULL `first_user_message` makes the session invisible in the list and in Trends (tgxn). |
+| `internal/analytics/codex_provider.go` | `codexProvider.Intake().FirstUserMessage` is `codex.UserMessageFromLine`; `internal/api/sync.go` runs it over a codex transcript chunk 1 to derive `first_user_message` when the CLI omitted the metadata field. Codex sessions have no summary, so a NULL `first_user_message` makes the session invisible in the list and in Trends (tgxn). |
 | `internal/analytics/session_title_recompute.go` | `firstCodexUserMessage` runs `codex.UserMessageFromLine` over a codex session's chunk 1 (the same derivation as `internal/api/sync.go`) when the title-recompute worker re-derives `first_user_message` (nbrd). |
 | `internal/analytics/codex_compute.go` | `ComputeFromCodexRollout([]*ParsedRollout)` maps the rollout slice (main + subagents) onto `ComputeResult` for card upsert. |
 | `internal/analytics/codex_search.go` | `ExtractCodexUserMessagesText([]*ParsedRollout)` flattens user / assistant-final / tool-call text across all rollouts into the search index Weight C content. |

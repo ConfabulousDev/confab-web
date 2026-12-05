@@ -50,19 +50,35 @@ func init() {
 
 - `TestRegistryCoversAllowedProviders` (in `provider_dispatch_test.go`) walks every value in `models.AllowedProviders` and asserts `ProviderFor` returns a handler. **Add your provider value to `models.AllowedProviders` AND register the handler — if you miss one, this test fails immediately.**
 - `TestPrecomputeGoHasNoProviderSwitchOrLiterals` (this package) source-scans `precompute.go`.
-- `TestAnalyticsGoHasNoProviderLiterals` (in `internal/api/`) source-scans `api/analytics.go`.
+- `TestAnalyticsGoHasNoProviderLiterals` (in `internal/api/`) source-scans `api/analytics.go` for any `models.Provider*` constant.
+- `TestSyncGoHasNoProviderLiterals` (in `internal/api/`) source-scans `api/sync.go` and `api/sync_read.go` the same way, with an empty allowlist. The sync-init default for old CLIs is `models.DefaultSyncProvider`.
 
-If you reintroduce a `switch session.Provider` or hardcode a provider literal at either boundary, these tests fail loudly.
+If you reintroduce a `switch session.Provider` or hardcode a provider literal at any of these boundaries, these tests fail loudly.
+
+## Required: sync intake hooks (`Intake()`)
+
+`SessionProvider.Intake()` returns an `IntakeSpec` that tells the sync chunk endpoint how to read your transcript lines (mnmb). It is a **required** method: a new provider cannot compile without deciding each hook, so it can't silently inherit Claude's timestamp parser, or end up with no first message and drop out of the session list and Trends (`db.ListableSessionPredicate`).
+
+| Field | Meaning | Today |
+|---|---|---|
+| `LineTimestamp func(line) *time.Time` | Time one transcript line carries; feeds `sessions.last_message_at`. nil = lines carry no time (send `metadata.latest_message_at` from the CLI instead). | Claude, Codex: `isoLineTimestamp` (top-level ISO-8601). OpenCode: `openCodeLineTimestamp` (`info.time.created`, epoch ms). Cursor: nil. |
+| `FirstUserMessage func(line) string` | Server-side derivation of `first_user_message` from chunk 1 when the CLI sent none. nil = no derivation. | Codex: `codex.UserMessageFromLine`. |
+| `NormalizeFirstUserMessage func(string) string` | Cleans the CLI-sent `first_user_message`; `""` drops it. nil = verbatim. | Cursor: `ExtractCursorUserPrompt` (`<user_query>` unwrap). |
+| `PRLink func(line) *models.GitHubLink` | PR link from one line. nil = none. | Claude: `claudePRLinkFromLine` (`pr-link` events). |
+| `AcceptsCodexRollout bool` | Allows `metadata.codex_rollout`; others get a 400. | Codex. |
+| `PersistsModelSidecar bool` | Stores a transcript chunk's `metadata.model` in `cursor_session_meta`. | Cursor. |
+
+The hooks are pure parsers. `api/sync.go::intakeFor` applies the protocol gates (transcript chunks only, chunk 1 only, a CLI-sent message wins), clamps far-future timestamps, and truncates a derived message. `TestProviderIntake` (this package) pins every provider's declaration and fails when a canonical provider has no row.
 
 ## Optional: per-provider HTTP intake metadata
 
-CF-403 intentionally left HTTP-intake metadata as **typed per-provider fields**. The registry is not used for intake — each provider declares its sub-block directly on `SyncChunkMetadata` in `internal/api/sync.go` (e.g. Codex's `CodexRollout *SyncCodexRolloutMetadata`).
+CF-403 intentionally left the HTTP-intake **request schema** as typed per-provider fields: each provider declares its sub-block directly on `SyncChunkMetadata` in `internal/api/sync.go` (e.g. Codex's `CodexRollout *SyncCodexRolloutMetadata`). Per-line behaviour, and the flags that gate each sidecar, go through `Intake()` (above).
 
 To add intake metadata for a new provider:
 1. Add a typed sub-block field on `SyncChunkMetadata` (~5 lines).
 2. Add a `ValidateXxxMetadata` function in `internal/validation/input.go`.
-3. Call the validator in `handleSyncChunk`.
-4. After session ownership is verified and S3 + sync_files writes succeed, upsert via a dedicated `internal/db/<provider>/` store.
+3. Call the validator in `validateSyncChunk`.
+4. Gate the sidecar on an `IntakeSpec` flag, then upsert via a dedicated `internal/db/<provider>/` store in `persistChunkSidecars`, which runs after session ownership is verified and the S3 + sync_files writes succeed.
 
 The Codex implementation (`SyncCodexRolloutMetadata` + `ValidateCodexRolloutMetadata` + `dbcodex.UpsertRollout`) is the reference pattern. Per-thread relationships in a sidecar table (e.g. `codex_rollouts`) keep the main `sessions` schema clean and leave room for a future thread-tree view without coupling analytics to the sidecar.
 
@@ -83,6 +99,7 @@ Two layouts exist in this package and **both are valid** — pick the one that f
 - [ ] Add canonical name + permanent aliases to `internal/models/provider.go::CanonicalProviders` / `AllowedProviders` / `LegacyAliases`.
 - [ ] Implement `SessionProvider` in `internal/analytics/<provider>_provider.go`. Include lazy-materialize if your sessions span multiple files.
 - [ ] Register the provider in `init()`.
+- [ ] Implement `Intake()`: line timestamp, first-message derivation and normalization, PR links, sidecar flags (see "Required: sync intake hooks"). Add the provider's row to `TestProviderIntake`.
 - [ ] Implement the cards. **Either** add split per-card analyzers `analyzer_<card>_<provider>.go` (cards: tokens, session, tools, code_activity, conversation, agents_and_skills, redactions) **or** follow the consolidated layout with inline `compute<Provider><Card>` functions in `<provider>_compute.go` (preferred). Update the README provider notes either way.
 - [ ] Implement transcript XML emission (`analyzer_smart_recap_<provider>.go`, `PrepareXxxTranscript`) and search-index extraction (`<provider>_search.go`). Keep the orchestrator (`ComputeFromXxxRollout`) thin.
 - [ ] Optional: typed HTTP-intake metadata sub-block (above). Providers whose transcript lines lack a timestamp can carry one as chunk metadata (see Cursor's `latest_message_at` in `internal/api/sync.go` + `backend/API.md`).

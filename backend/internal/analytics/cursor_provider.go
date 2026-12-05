@@ -165,6 +165,18 @@ func (p *cursorProvider) ClearMessageIDs() bool { return true }
 
 func (p *cursorProvider) DisplayName() string { return "Cursor" }
 
+// Intake: Cursor JSONL lines carry no timestamp (the CLI sends
+// metadata.latest_message_at) and no model (the CLI sends metadata.model,
+// kept in the cursor_session_meta sidecar). The CLI-sent first_user_message
+// arrives wrapped in the <user_query> envelope; unwrap it so the session title
+// shows the human prompt (nfbe).
+func (p *cursorProvider) Intake() IntakeSpec {
+	return IntakeSpec{
+		NormalizeFirstUserMessage: ExtractCursorUserPrompt,
+		PersistsModelSidecar:      true,
+	}
+}
+
 // loadCursorMainAndListAgents reads the first file_type='transcript' row for the
 // session (the main thread), downloads + parses it, and lists every
 // file_type='agent' row's file name (subagent transcripts, wc9t) for lazy

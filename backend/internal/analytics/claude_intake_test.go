@@ -1,4 +1,4 @@
-package api
+package analytics
 
 import (
 	"testing"
@@ -7,13 +7,13 @@ import (
 )
 
 // =============================================================================
-// extractPRLinkFromLine Unit Tests
+// claudePRLinkFromLine Unit Tests
 // =============================================================================
 
 func TestExtractPRLinkFromLine(t *testing.T) {
 	t.Run("extracts valid pr-link", func(t *testing.T) {
 		line := `{"type":"pr-link","prNumber":44,"prUrl":"https://github.com/ConfabulousDev/confab-web/pull/44","prRepository":"ConfabulousDev/confab-web","sessionId":"abc","timestamp":"2025-01-01T00:00:00Z"}`
-		link := extractPRLinkFromLine(line)
+		link := claudePRLinkFromLine(line)
 		if link == nil {
 			t.Fatal("expected non-nil link")
 		}
@@ -43,41 +43,41 @@ func TestExtractPRLinkFromLine(t *testing.T) {
 
 	t.Run("returns nil for non-pr-link type", func(t *testing.T) {
 		line := `{"type":"assistant","message":{"content":"hello"}}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for non-pr-link type")
 		}
 	})
 
 	t.Run("returns nil for malformed JSON", func(t *testing.T) {
-		if link := extractPRLinkFromLine(`{not valid json`); link != nil {
+		if link := claudePRLinkFromLine(`{not valid json`); link != nil {
 			t.Error("expected nil for malformed JSON")
 		}
 	})
 
 	t.Run("returns nil for missing prUrl", func(t *testing.T) {
 		line := `{"type":"pr-link","prNumber":44,"prRepository":"owner/repo"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for missing prUrl")
 		}
 	})
 
 	t.Run("returns nil for missing prRepository", func(t *testing.T) {
 		line := `{"type":"pr-link","prNumber":44,"prUrl":"https://github.com/owner/repo/pull/44"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for missing prRepository")
 		}
 	})
 
 	t.Run("returns nil for missing prNumber", func(t *testing.T) {
 		line := `{"type":"pr-link","prUrl":"https://github.com/owner/repo/pull/44","prRepository":"owner/repo"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for missing prNumber")
 		}
 	})
 
 	t.Run("returns nil for invalid prUrl format", func(t *testing.T) {
 		line := `{"type":"pr-link","prNumber":44,"prUrl":"https://gitlab.com/owner/repo/pull/44","prRepository":"owner/repo"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for non-GitHub prUrl")
 		}
 	})
@@ -85,21 +85,21 @@ func TestExtractPRLinkFromLine(t *testing.T) {
 	t.Run("returns nil for inconsistent fields", func(t *testing.T) {
 		// prUrl says owner-a/repo-b#5, but prRepository says owner-x/repo-y and prNumber says 10
 		line := `{"type":"pr-link","prNumber":10,"prUrl":"https://github.com/owner-a/repo-b/pull/5","prRepository":"owner-x/repo-y"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for inconsistent fields")
 		}
 	})
 
 	t.Run("returns nil for invalid prRepository format", func(t *testing.T) {
 		line := `{"type":"pr-link","prNumber":44,"prUrl":"https://github.com/owner/repo/pull/44","prRepository":"noslash"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for invalid prRepository")
 		}
 	})
 
 	t.Run("returns nil for zero prNumber", func(t *testing.T) {
 		line := `{"type":"pr-link","prNumber":0,"prUrl":"https://github.com/owner/repo/pull/0","prRepository":"owner/repo"}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for zero prNumber")
 		}
 	})
@@ -107,7 +107,7 @@ func TestExtractPRLinkFromLine(t *testing.T) {
 	t.Run("returns nil for line without pr-link string", func(t *testing.T) {
 		// This line doesn't contain "pr-link" at all — quick check should skip it
 		line := `{"type":"human","message":{"content":"hello world"}}`
-		if link := extractPRLinkFromLine(line); link != nil {
+		if link := claudePRLinkFromLine(line); link != nil {
 			t.Error("expected nil for unrelated line")
 		}
 	})

@@ -105,6 +105,12 @@ func (p *claudeProvider) PrepareTranscript(ctx context.Context, rollout Rollout)
 func (p *claudeProvider) ClearMessageIDs() bool { return false }
 func (p *claudeProvider) DisplayName() string   { return "Claude Code" }
 
+// Intake: Claude Code lines carry a top-level ISO-8601 timestamp, and
+// "pr-link" events name the PRs the session opened.
+func (p *claudeProvider) Intake() IntakeSpec {
+	return IntakeSpec{LineTimestamp: isoLineTimestamp, PRLink: claudePRLinkFromLine}
+}
+
 // agentProvider returns a fresh AgentProvider that streams this rollout's
 // agent files (capped at storage.MaxAgentFiles) one download+parse at a time.
 func (r *claudeRollout) agentProvider() AgentProvider {
