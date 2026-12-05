@@ -267,6 +267,7 @@ All state-changing endpoints behind `csrfMiddleware`:
 **Exempt Endpoints:**
 - All `GET` requests (read-only, safe methods)
 - API key authenticated routes (CLI uses Bearer tokens, not cookies)
+- Requests carrying `Authorization: Bearer` on the hybrid session-or-API-key routes (`csrfWhenSession`). The exemption and the credential choice share one predicate, `auth.BearerToken`: a Bearer request is authenticated by that API key alone (an invalid key is 401, a deactivated account's key 403), never by the session cookie it may also carry. So a CSRF-exempt request can never act with the session's authority.
 - Public shared session endpoints
 
 **Cross-origin guard on browser auth routes (56mw):**
