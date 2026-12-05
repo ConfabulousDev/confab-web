@@ -148,6 +148,17 @@ func TestRegenerateSmartRecap_Characterization(t *testing.T) {
 		testutil.RequireStatus(t, resp, http.StatusNotFound)
 	})
 
+	t.Run("returns 404 for a malformed session id", func(t *testing.T) {
+		setRegenEnv(t, llm.URL, 20)
+		env.CleanDB(t)
+		user := testutil.CreateTestUser(t, env, "regen-malformed@test.com", "Regen User")
+		token := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+
+		resp := postRegenerate(t, env, token, "not-a-uuid")
+		testutil.RequireStatus(t, resp, http.StatusNotFound)
+		requireErrorMessage(t, resp, "Session not found")
+	})
+
 	t.Run("returns 400 when the session has no transcript lines", func(t *testing.T) {
 		setRegenEnv(t, llm.URL, 20)
 		env.CleanDB(t)
