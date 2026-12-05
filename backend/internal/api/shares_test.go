@@ -168,7 +168,7 @@ func TestPrivateShareEmailLimits(t *testing.T) {
 
 func TestHandleCreateShareDisabled(t *testing.T) {
 	t.Run("returns 403 when shares are not enabled", func(t *testing.T) {
-		handler := HandleCreateShare(nil, "", nil, false, defaultShareDailyQuota)
+		handler := HandleCreateShare(nil, "", nil, false, DefaultShareDailyQuota)
 
 		req := httptest.NewRequest("POST", "/api/v1/sessions/test-id/share", strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -187,7 +187,7 @@ func TestHandleCreateShareDisabled(t *testing.T) {
 
 	t.Run("does not return 403 when shares are enabled", func(t *testing.T) {
 		// With sharesEnabled=true and nil db, it should fail with auth error (not 403)
-		handler := HandleCreateShare(nil, "", nil, true, defaultShareDailyQuota)
+		handler := HandleCreateShare(nil, "", nil, true, DefaultShareDailyQuota)
 
 		req := httptest.NewRequest("POST", "/api/v1/sessions/test-id/share", strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -290,7 +290,7 @@ func TestHandleCreateShare_EmailBatchExceedsRemainingQuota(t *testing.T) {
 	// Email limit of 2/hour, but the batch has 3 recipients → reject up front.
 	recorder := &fakeEmailRecorder{}
 	emailService := email.NewRateLimitedService(recorder, 2)
-	handler := HandleCreateShare(env.DB, "https://app.example.com", emailService, true, defaultShareDailyQuota)
+	handler := HandleCreateShare(env.DB, "https://app.example.com", emailService, true, DefaultShareDailyQuota)
 	accessStore := &dbaccess.Store{DB: env.DB}
 
 	body := `{"is_public":false,"recipients":["a@x.com","b@x.com","c@x.com"]}`

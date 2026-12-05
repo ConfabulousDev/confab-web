@@ -10,7 +10,7 @@ import (
 // crossOriginGuard rejects cross-origin browser requests to a state-changing
 // auth route, using the Fetch Metadata (Sec-Fetch-Site) approach with an Origin
 // fallback (56mw). trustedOrigins is the server's ALLOWED_ORIGINS list as
-// returned by parseAllowedOrigins: full serialized origins
+// returned by ParseAllowedOrigins: full serialized origins
 // ("scheme://host[:port]") compared verbatim against the Origin header (h25b).
 //
 // It exists because /auth/cli/authorize (a GET that mints an API key) and

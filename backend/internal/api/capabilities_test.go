@@ -104,7 +104,7 @@ func TestHandleCapabilities(t *testing.T) {
 	// SetupRoutes and reachable with no auth header. The direct handler tests
 	// above can't catch a missing/misplaced route registration.
 	t.Run("route is registered under /api/v1/capabilities and needs no auth", func(t *testing.T) {
-		srv := NewServer(&db.DB{}, &storage.S3Storage{}, &auth.OAuthConfig{}, nil, BuildInfo{})
+		srv := NewServer(&db.DB{}, &storage.S3Storage{}, Config{OAuth: &auth.OAuthConfig{}}, nil, BuildInfo{})
 		t.Cleanup(srv.Close)
 		handler := srv.SetupRoutes()
 

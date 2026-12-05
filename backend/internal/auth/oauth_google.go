@@ -122,7 +122,7 @@ func HandleGoogleCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc
 		}
 
 		// Check email domain restriction + user cap (shared across providers).
-		if err := checkUserEligibility(ctx, database, user.Email, config.AllowedEmailDomains); err != nil {
+		if err := config.checkUserEligibility(ctx, database, user.Email); err != nil {
 			redirectUserIneligible(w, r, frontendURL, "google", user.Email, err)
 			return
 		}

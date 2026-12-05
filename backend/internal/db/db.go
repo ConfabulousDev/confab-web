@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/logger"
@@ -20,8 +19,26 @@ type DB struct {
 	ShareAllSessions bool
 }
 
+// Options tunes the connection pool. cmd/server resolves it once at startup;
+// the zero value keeps Go's pool defaults.
+type Options struct {
+	// ConnMaxIdleTime (DB_CONN_MAX_IDLE_TIME) closes connections idle longer
+	// than this, letting managed Postgres with autosuspend (e.g. Neon) suspend
+	// compute between bursts. <= 0 leaves idle connections open forever.
+	ConnMaxIdleTime time.Duration
+}
+
+// connMaxIdleTime reports the idle timeout to apply, ok=false when the pool's
+// default (never close idle connections) should be left alone.
+func (o Options) connMaxIdleTime() (time.Duration, bool) {
+	if o.ConnMaxIdleTime <= 0 {
+		return 0, false
+	}
+	return o.ConnMaxIdleTime, true
+}
+
 // Connect establishes a connection to PostgreSQL
-func Connect(dsn string) (*DB, error) {
+func Connect(dsn string, opts Options) (*DB, error) {
 	conn, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
@@ -41,10 +58,8 @@ func Connect(dsn string) (*DB, error) {
 	// ConnMaxLifetime: Recycle connections periodically to avoid stale connections
 	conn.SetConnMaxLifetime(20 * time.Minute)
 	// ConnMaxIdleTime: unset by default (Go's zero-value: idle connections
-	// live forever). Opt in via DB_CONN_MAX_IDLE_TIME to let managed Postgres
-	// providers with autosuspend (e.g. Neon) actually suspend compute between
-	// bursts of activity.
-	if d, ok := parseConnMaxIdleTime(); ok {
+	// live forever). See Options.ConnMaxIdleTime.
+	if d, ok := opts.connMaxIdleTime(); ok {
 		conn.SetConnMaxIdleTime(d)
 		logger.Info("db connection pool: idle timeout configured", "conn_max_idle_time", d)
 	}
@@ -52,31 +67,15 @@ func Connect(dsn string) (*DB, error) {
 	return &DB{conn: conn}, nil
 }
 
-// parseConnMaxIdleTime reads DB_CONN_MAX_IDLE_TIME and parses it as a
-// duration. ok=false when unset or unparseable; callers should leave the
-// pool's idle-time behavior untouched in that case (Go's zero-value default:
-// connections are never closed for being idle).
-func parseConnMaxIdleTime() (time.Duration, bool) {
-	v := os.Getenv("DB_CONN_MAX_IDLE_TIME")
-	if v == "" {
-		return 0, false
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil {
-		return 0, false
-	}
-	return d, true
-}
-
 // ConnectWithRetry attempts to connect to the database with exponential backoff.
 // It retries until the context is cancelled or a connection is established.
 // Backoff schedule: 1s, 2s, 4s, 8s, 16s, 32s, then capped at 60s.
-func ConnectWithRetry(ctx context.Context, dsn string) (*DB, error) {
+func ConnectWithRetry(ctx context.Context, dsn string, opts Options) (*DB, error) {
 	delay := time.Second
 	const maxDelay = 60 * time.Second
 
 	for {
-		database, err := Connect(dsn)
+		database, err := Connect(dsn, opts)
 		if err == nil {
 			return database, nil
 		}

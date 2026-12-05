@@ -152,4 +152,6 @@ Unit-only (`go test -short` skips integration tests elsewhere; `cmd/server` has 
 go test ./cmd/server/...
 ```
 
-`logFatal` (in `main.go`) is a test seam over `logger.Fatal` so the validation branches are reachable without `os.Exit(1)`. Tests in this package serialize on package-level env and on `logFatal` — do not parallelize.
+`logFatal` (in `main.go`) is a test seam over `logger.Fatal` so the validation branches are reachable without `os.Exit(1)`. Tests serialize on `logFatal` — do not parallelize.
+
+**Config loading.** This package is the only place that reads the environment (packages under `internal/` take typed config; `internal/envguard_test.go` enforces it). Every loader takes a `lookupFunc` (`os.LookupEnv`-shaped): `loadConfig`, `loadDBOptions`, `loadS3Config`, `loadWorkerConfig`, `loadPrecomputeConfig`, `loadStalenessThresholds`. `main` and `runWorker` pass `os.LookupEnv`; tests pass a map-backed `testEnv` (`testhelpers_test.go`), so they never touch the process environment and need no list of keys to clear. `loadConfig` returns `Config`, including `API` (the `api.Config` for `api.NewServer`, with `ALLOWED_ORIGINS` parsed once via `api.ParseAllowedOrigins` and `SHARE_DAILY_QUOTA` / smart recap errors fatal here), `DB` (`db.Options`), and the bootstrap/super-admin values `main` uses.

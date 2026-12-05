@@ -27,9 +27,8 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "")
 
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "", auth.DefaultMaxUsers)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -43,9 +42,8 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "10")
 
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", 10)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -75,10 +73,9 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		// Set cap to 1 (we already have 1 user)
-		t.Setenv("MAX_USERS", "1")
 
 		// Existing user should still be allowed
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "existing@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "existing@example.com", 1)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -108,10 +105,9 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		// Set cap to 1 (we already have 1 user)
-		t.Setenv("MAX_USERS", "1")
 
 		// New user should be rejected
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", 1)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -125,10 +121,9 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "")
 
 		// With no users and default cap of 50, new user should be allowed
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", auth.DefaultMaxUsers)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -137,20 +132,18 @@ func TestCanUserLogin(t *testing.T) {
 		}
 	})
 
-	t.Run("uses default cap when MAX_USERS is invalid", func(t *testing.T) {
+	t.Run("default cap allows a new user", func(t *testing.T) {
 		env := testutil.SetupTestEnvironment(t)
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "not-a-number")
 
-		// Invalid MAX_USERS should fall back to default (50)
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", auth.DefaultMaxUsers)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
 		if !allowed {
-			t.Error("new user should be allowed when MAX_USERS is invalid (falls back to default)")
+			t.Error("new user should be allowed under the default cap")
 		}
 	})
 
@@ -159,10 +152,9 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "0")
 
 		// Cap of 0 should block all new users
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", 0)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -173,9 +165,8 @@ func TestCanUserLogin(t *testing.T) {
 
 	t.Run("returns error when database is nil", func(t *testing.T) {
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "10")
 
-		_, err := auth.CanUserLogin(ctx, nil, "test@example.com")
+		_, err := auth.CanUserLogin(ctx, nil, "test@example.com", 10)
 		if err == nil {
 			t.Error("expected error when database is nil")
 		}
@@ -187,14 +178,13 @@ func TestCanUserLogin(t *testing.T) {
 		authStore := &dbauth.Store{DB: env.DB}
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "3")
 
 		// Create exactly 3 users (at the cap)
 		for i := 1; i <= 3; i++ {
 			email := fmt.Sprintf("user%d@example.com", i)
 
 			// Check that user can login before creating
-			allowed, err := auth.CanUserLogin(ctx, env.DB, email)
+			allowed, err := auth.CanUserLogin(ctx, env.DB, email, 3)
 			if err != nil {
 				t.Fatalf("CanUserLogin failed for user %d: %v", i, err)
 			}
@@ -216,7 +206,7 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		// Now we're at the cap (3 users), new user should be rejected
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "user4@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "user4@example.com", 3)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -227,7 +217,7 @@ func TestCanUserLogin(t *testing.T) {
 		// But existing users should still be allowed
 		for i := 1; i <= 3; i++ {
 			email := fmt.Sprintf("user%d@example.com", i)
-			allowed, err := auth.CanUserLogin(ctx, env.DB, email)
+			allowed, err := auth.CanUserLogin(ctx, env.DB, email, 3)
 			if err != nil {
 				t.Fatalf("CanUserLogin failed for existing user %d: %v", i, err)
 			}
@@ -242,12 +232,11 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "-5")
 
 		// Negative values are technically parsed successfully by Atoi
 		// With -5 as cap, currentUsers (0) >= -5 is TRUE, so user is blocked
 		// This documents actual behavior - negative cap blocks all users
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", -5)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -262,10 +251,9 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "10")
 
 		// Whitespace-only email should be rejected by validation
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "   ")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "   ", 10)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -279,7 +267,6 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "10")
 
 		invalidEmails := []string{
 			"",
@@ -292,7 +279,7 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		for _, email := range invalidEmails {
-			allowed, err := auth.CanUserLogin(ctx, env.DB, email)
+			allowed, err := auth.CanUserLogin(ctx, env.DB, email, 10)
 			if err != nil {
 				t.Fatalf("CanUserLogin failed for %q: %v", email, err)
 			}
@@ -308,7 +295,6 @@ func TestCanUserLogin(t *testing.T) {
 		authStore := &dbauth.Store{DB: env.DB}
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "1")
 
 		// Create user with GitHub
 		githubInfo := models.OAuthUserInfo{
@@ -336,7 +322,7 @@ func TestCanUserLogin(t *testing.T) {
 
 		// User count should still be 1 (account linking)
 		// So the existing user should be allowed
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "linked@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "linked@example.com", 1)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -345,7 +331,7 @@ func TestCanUserLogin(t *testing.T) {
 		}
 
 		// New user should be rejected (cap of 1, we have 1 user)
-		allowed, err = auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err = auth.CanUserLogin(ctx, env.DB, "newuser@example.com", 1)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -359,9 +345,8 @@ func TestCanUserLogin(t *testing.T) {
 		defer env.Cleanup(t)
 
 		ctx := context.Background()
-		t.Setenv("MAX_USERS", "1000000")
 
-		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com")
+		allowed, err := auth.CanUserLogin(ctx, env.DB, "newuser@example.com", 1000000)
 		if err != nil {
 			t.Fatalf("CanUserLogin failed: %v", err)
 		}
@@ -627,8 +612,6 @@ func TestCanUserLogin_EmailNormalization(t *testing.T) {
 
 	ctx := context.Background()
 
-	t.Setenv("MAX_USERS", "1")
-
 	// Create a user with lowercase email (as OAuth providers would after normalization)
 	info := models.OAuthUserInfo{
 		Provider:   models.ProviderGitHub,
@@ -642,7 +625,7 @@ func TestCanUserLogin_EmailNormalization(t *testing.T) {
 	}
 
 	// Now we're at cap (1 user). The same user with lowercase email should be allowed
-	allowed, err := auth.CanUserLogin(ctx, env.DB, "user@example.com")
+	allowed, err := auth.CanUserLogin(ctx, env.DB, "user@example.com", 1)
 	if err != nil {
 		t.Fatalf("CanUserLogin failed: %v", err)
 	}
@@ -651,7 +634,7 @@ func TestCanUserLogin_EmailNormalization(t *testing.T) {
 	}
 
 	// A different email should be rejected (cap reached)
-	allowed, err = auth.CanUserLogin(ctx, env.DB, "other@example.com")
+	allowed, err = auth.CanUserLogin(ctx, env.DB, "other@example.com", 1)
 	if err != nil {
 		t.Fatalf("CanUserLogin failed: %v", err)
 	}
@@ -960,10 +943,7 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@other.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, []string{"company.com"})
+		err := auth.BootstrapAdmin(ctx, env.DB, []string{"company.com"}, "admin@other.com", "adminpassword123")
 		if err == nil {
 			t.Error("BootstrapAdmin should fail when email domain not in allowed list")
 		}
@@ -978,10 +958,7 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@company.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, []string{"company.com"})
+		err := auth.BootstrapAdmin(ctx, env.DB, []string{"company.com"}, "admin@company.com", "adminpassword123")
 		if err != nil {
 			t.Fatalf("BootstrapAdmin should succeed when domain matches: %v", err)
 		}
@@ -1002,10 +979,7 @@ func TestEmailDomainRestriction_Bootstrap(t *testing.T) {
 
 		ctx := context.Background()
 
-		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@anything.com")
-		t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "adminpassword123")
-
-		err := auth.BootstrapAdmin(ctx, env.DB, nil)
+		err := auth.BootstrapAdmin(ctx, env.DB, nil, "admin@anything.com", "adminpassword123")
 		if err != nil {
 			t.Fatalf("BootstrapAdmin should succeed with no domain restrictions: %v", err)
 		}

@@ -68,7 +68,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 	}
 
 	// Connect to database
-	database, err := db.Connect(connStr)
+	database, err := db.Connect(connStr, db.Options{})
 	if err != nil {
 		t.Fatalf("Failed to connect to test database: %v", err)
 	}

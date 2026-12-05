@@ -55,8 +55,11 @@ type Worker struct {
 func runWorker() {
 	logger.Info("starting analytics precompute worker")
 
-	// Load worker configuration
-	workerConfig := loadWorkerConfig()
+	// Load worker configuration. The worker reads only worker/storage/recap
+	// vars (never FRONTEND_URL or auth): it shares no loader with the server
+	// beyond DB options and pricing.
+	lookup := lookupFunc(os.LookupEnv)
+	workerConfig := loadWorkerConfig(lookup)
 	logger.Info("worker configuration loaded",
 		"poll_interval", workerConfig.PollInterval,
 		"max_sessions", workerConfig.MaxSessions,
@@ -70,14 +73,14 @@ func runWorker() {
 	}
 
 	// Load required database/storage configuration
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL := lookup.get("DATABASE_URL")
 	if databaseURL == "" {
 		logFatal("missing required env var", "var", "DATABASE_URL")
 	}
 
 	// Initialize database connection with retry (handles DB not yet ready in containers)
 	dbCtx, dbCancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	database, err := db.ConnectWithRetry(dbCtx, databaseURL)
+	database, err := db.ConnectWithRetry(dbCtx, databaseURL, loadDBOptions(lookup))
 	dbCancel()
 	if err != nil {
 		logFatal("failed to connect to database after retries", "error", err)
@@ -85,14 +88,14 @@ func runWorker() {
 	defer database.Close()
 
 	// Initialize S3 storage
-	s3Config := loadS3Config()
+	s3Config := loadS3Config(lookup)
 	store, err := storage.NewS3Storage(s3Config)
 	if err != nil {
 		logFatal("failed to initialize storage", "error", err)
 	}
 
 	// Load smart recap configuration
-	precomputeConfig := loadPrecomputeConfig()
+	precomputeConfig := loadPrecomputeConfig(lookup)
 	logger.Info("smart recap configuration",
 		"enabled", precomputeConfig.SmartRecapEnabled,
 		"llm_provider", precomputeConfig.SmartRecapLLMProvider,
@@ -106,12 +109,13 @@ func runWorker() {
 
 	// Create and run worker. The pricing source pulls the freshest price table
 	// from code.confabulous.dev (disabled on the SaaS instance, which is the source).
+	saasFooter := lookup.get("ENABLE_SAAS_FOOTER") == "true"
 	worker := &Worker{
 		db:            database,
 		precomputer:   precomputer,
 		failures:      analyticsStore,
 		config:        workerConfig,
-		pricingSource: pricingsource.NewFromEnv(os.Getenv("ENABLE_SAAS_FOOTER") == "true"),
+		pricingSource: pricingsource.New(pricingsource.LoadConfig(lookup, saasFooter)),
 	}
 
 	// Setup graceful shutdown
@@ -484,13 +488,13 @@ func (w *Worker) sweepCrashedAttempts(ctx context.Context) {
 }
 
 // loadWorkerConfig loads worker configuration from environment variables.
-func loadWorkerConfig() WorkerConfig {
+func loadWorkerConfig(lookup lookupFunc) WorkerConfig {
 	config := WorkerConfig{
 		PollInterval:   30 * time.Minute,
 		ShareRetention: 30 * 24 * time.Hour,
 	}
 
-	if interval := os.Getenv("WORKER_POLL_INTERVAL"); interval != "" {
+	if interval := lookup.get("WORKER_POLL_INTERVAL"); interval != "" {
 		if parsed, err := time.ParseDuration(interval); err == nil && parsed > 0 {
 			config.PollInterval = parsed
 		}
@@ -499,14 +503,14 @@ func loadWorkerConfig() WorkerConfig {
 	// WORKER_SHARE_RETENTION: optional, defaults to 30 days. time.ParseDuration
 	// only accepts h/m/s units (not "30d"), so express overrides in hours
 	// (e.g. "720h" = 30 days).
-	if retention := os.Getenv("WORKER_SHARE_RETENTION"); retention != "" {
+	if retention := lookup.get("WORKER_SHARE_RETENTION"); retention != "" {
 		if parsed, err := time.ParseDuration(retention); err == nil && parsed > 0 {
 			config.ShareRetention = parsed
 		}
 	}
 
 	// MaxSessions is mandatory
-	maxSessions := os.Getenv("WORKER_MAX_SESSIONS")
+	maxSessions := lookup.get("WORKER_MAX_SESSIONS")
 	if maxSessions == "" {
 		logFatal("missing required env var", "var", "WORKER_MAX_SESSIONS")
 	}
@@ -518,14 +522,14 @@ func loadWorkerConfig() WorkerConfig {
 
 	// MaxSearchIndexSessions: optional, defaults to 200 (search indexing is cheap)
 	config.MaxSearchIndexSessions = 200
-	if maxSearch := os.Getenv("WORKER_MAX_SEARCH_INDEX_SESSIONS"); maxSearch != "" {
+	if maxSearch := lookup.get("WORKER_MAX_SEARCH_INDEX_SESSIONS"); maxSearch != "" {
 		if n, err := strconv.Atoi(maxSearch); err == nil && n > 0 {
 			config.MaxSearchIndexSessions = n
 		}
 	}
 
 	// Dry-run mode: log what would be done without actually precomputing
-	if dryRun := os.Getenv("WORKER_DRY_RUN"); dryRun == "true" || dryRun == "1" {
+	if dryRun := lookup.get("WORKER_DRY_RUN"); dryRun == "true" || dryRun == "1" {
 		config.DryRun = true
 	}
 
@@ -533,23 +537,23 @@ func loadWorkerConfig() WorkerConfig {
 }
 
 // loadS3Config loads S3 configuration from environment variables.
-func loadS3Config() storage.S3Config {
-	s3Endpoint := os.Getenv("S3_ENDPOINT")
+func loadS3Config(lookup lookupFunc) storage.S3Config {
+	s3Endpoint := lookup.get("S3_ENDPOINT")
 	if s3Endpoint == "" {
 		logFatal("missing required env var", "var", "S3_ENDPOINT")
 	}
 
-	awsAccessKeyID := os.Getenv("AWS_ACCESS_KEY_ID")
+	awsAccessKeyID := lookup.get("AWS_ACCESS_KEY_ID")
 	if awsAccessKeyID == "" {
 		logFatal("missing required env var", "var", "AWS_ACCESS_KEY_ID")
 	}
 
-	awsSecretAccessKey := os.Getenv("AWS_SECRET_ACCESS_KEY")
+	awsSecretAccessKey := lookup.get("AWS_SECRET_ACCESS_KEY")
 	if awsSecretAccessKey == "" {
 		logFatal("missing required env var", "var", "AWS_SECRET_ACCESS_KEY")
 	}
 
-	bucketName := os.Getenv("BUCKET_NAME")
+	bucketName := lookup.get("BUCKET_NAME")
 	if bucketName == "" {
 		logFatal("missing required env var", "var", "BUCKET_NAME")
 	}
@@ -559,15 +563,15 @@ func loadS3Config() storage.S3Config {
 		AccessKeyID:     awsAccessKeyID,
 		SecretAccessKey: awsSecretAccessKey,
 		BucketName:      bucketName,
-		UseSSL:          os.Getenv("S3_USE_SSL") != "false",
+		UseSSL:          lookup.get("S3_USE_SSL") != "false",
 	}
 }
 
 // loadPrecomputeConfig loads the precomputer configuration: the smart recap
 // settings shared with the API server (analytics.LoadSmartRecapConfig; an
 // invalid value is fatal) plus the worker-only staleness thresholds.
-func loadPrecomputeConfig() analytics.PrecomputeConfig {
-	recap, err := analytics.LoadSmartRecapConfig(os.Getenv)
+func loadPrecomputeConfig(lookup lookupFunc) analytics.PrecomputeConfig {
+	recap, err := analytics.LoadSmartRecapConfig(lookup.get)
 	if err != nil {
 		logFatal("invalid smart recap configuration", "error", err)
 	}
@@ -580,8 +584,8 @@ func loadPrecomputeConfig() analytics.PrecomputeConfig {
 		LockTimeoutSeconds:     recap.LockTimeoutSeconds,
 		MaxOutputTokens:        recap.MaxOutputTokens,
 		MaxTranscriptTokens:    recap.MaxTranscriptTokens,
-		RegularCardsThresholds: loadStalenessThresholds("WORKER_REGULAR", analytics.DefaultRegularCardsThresholds()),
-		SmartRecapThresholds:   loadStalenessThresholds("WORKER_RECAP", analytics.DefaultSmartRecapThresholds()),
+		RegularCardsThresholds: loadStalenessThresholds(lookup, "WORKER_REGULAR", analytics.DefaultRegularCardsThresholds()),
+		SmartRecapThresholds:   loadStalenessThresholds(lookup, "WORKER_RECAP", analytics.DefaultSmartRecapThresholds()),
 	}
 }
 
@@ -592,39 +596,39 @@ func loadPrecomputeConfig() analytics.PrecomputeConfig {
 // - WORKER_REGULAR_BASE_MIN_TIME (e.g., "3m")
 // - WORKER_REGULAR_MIN_INITIAL_LINES (e.g., "10")
 // - WORKER_REGULAR_MIN_SESSION_AGE (e.g., "10m")
-func loadStalenessThresholds(prefix string, defaults analytics.StalenessThresholds) analytics.StalenessThresholds {
+func loadStalenessThresholds(lookup lookupFunc, prefix string, defaults analytics.StalenessThresholds) analytics.StalenessThresholds {
 	th := defaults
 
 	// Parse threshold percentage (e.g., "0.20" for 20%)
-	if pctStr := os.Getenv(prefix + "_THRESHOLD_PCT"); pctStr != "" {
+	if pctStr := lookup.get(prefix + "_THRESHOLD_PCT"); pctStr != "" {
 		if pct, err := strconv.ParseFloat(pctStr, 64); err == nil && pct >= 0 && pct <= 1 {
 			th.ThresholdPct = pct
 		}
 	}
 
 	// Parse base minimum lines
-	if linesStr := os.Getenv(prefix + "_BASE_MIN_LINES"); linesStr != "" {
+	if linesStr := lookup.get(prefix + "_BASE_MIN_LINES"); linesStr != "" {
 		if lines, err := strconv.ParseInt(linesStr, 10, 64); err == nil && lines >= 0 {
 			th.BaseMinLines = lines
 		}
 	}
 
 	// Parse base minimum time (duration string like "3m", "15m")
-	if timeStr := os.Getenv(prefix + "_BASE_MIN_TIME"); timeStr != "" {
+	if timeStr := lookup.get(prefix + "_BASE_MIN_TIME"); timeStr != "" {
 		if dur, err := time.ParseDuration(timeStr); err == nil && dur >= 0 {
 			th.BaseMinTime = dur
 		}
 	}
 
 	// Parse minimum initial lines
-	if linesStr := os.Getenv(prefix + "_MIN_INITIAL_LINES"); linesStr != "" {
+	if linesStr := lookup.get(prefix + "_MIN_INITIAL_LINES"); linesStr != "" {
 		if lines, err := strconv.ParseInt(linesStr, 10, 64); err == nil && lines >= 0 {
 			th.MinInitialLines = lines
 		}
 	}
 
 	// Parse minimum session age (duration string like "10m")
-	if ageStr := os.Getenv(prefix + "_MIN_SESSION_AGE"); ageStr != "" {
+	if ageStr := lookup.get(prefix + "_MIN_SESSION_AGE"); ageStr != "" {
 		if dur, err := time.ParseDuration(ageStr); err == nil && dur >= 0 {
 			th.MinSessionAge = dur
 		}

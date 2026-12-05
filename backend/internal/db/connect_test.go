@@ -12,7 +12,7 @@ func TestConnectWithRetry_InvalidDSN_RespectsContextCancellation(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	_, err := ConnectWithRetry(ctx, "postgres://invalid:invalid@localhost:1/nonexistent")
+	_, err := ConnectWithRetry(ctx, "postgres://invalid:invalid@localhost:1/nonexistent", Options{})
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -32,7 +32,7 @@ func TestConnectWithRetry_AlreadyCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately
 
-	_, err := ConnectWithRetry(ctx, "postgres://invalid:invalid@localhost:1/nonexistent")
+	_, err := ConnectWithRetry(ctx, "postgres://invalid:invalid@localhost:1/nonexistent", Options{})
 	if err == nil {
 		t.Fatal("expected error from ConnectWithRetry with cancelled context")
 	}

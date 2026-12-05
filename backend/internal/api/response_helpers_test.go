@@ -124,14 +124,12 @@ func TestRespondStorageError(t *testing.T) {
 }
 
 func TestParseTrustedProxyHeaders(t *testing.T) {
-	t.Setenv("TRUSTED_PROXY_HEADERS", "")
-	if got := parseTrustedProxyHeaders(); got != nil {
+	if got := ParseTrustedProxyHeaders(""); got != nil {
 		t.Errorf("unset: got %#v, want nil (trust all headers)", got)
 	}
 
-	t.Setenv("TRUSTED_PROXY_HEADERS", " Fly-Client-IP , ,CF-Connecting-IP")
 	want := []string{"Fly-Client-IP", "CF-Connecting-IP"}
-	if got := parseTrustedProxyHeaders(); !slices.Equal(got, want) {
+	if got := ParseTrustedProxyHeaders(" Fly-Client-IP , ,CF-Connecting-IP"); !slices.Equal(got, want) {
 		t.Errorf("got %#v, want %#v", got, want)
 	}
 }

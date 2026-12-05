@@ -86,63 +86,33 @@ func requireFatalVar(t *testing.T, fc *fatalCalled, wantVar string) {
 	}
 }
 
-// serverEnvKeys is every env var read by main.go and worker.go. clearServerEnv
-// blanks each one so tests start from a known clean slate.
-var serverEnvKeys = []string{
-	"PORT", "HTTP_READ_TIMEOUT", "HTTP_WRITE_TIMEOUT",
-	"AUTH_PASSWORD_ENABLED",
-	"GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_REDIRECT_URL",
-	"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL",
-	"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
-	"OIDC_REDIRECT_URL", "OIDC_DISPLAY_NAME",
-	"OAUTH_AUTO_LINK_EMAIL", "DEMO_IDENTITY_EMAIL", "SUPER_ADMIN_EMAILS",
-	"ALLOWED_EMAIL_DOMAINS", "CSRF_SECRET_KEY", "DATABASE_URL",
-	"FRONTEND_URL", "ALLOWED_ORIGINS", "INSECURE_DEV_MODE",
-	"ADMIN_BOOTSTRAP_EMAIL", "ADMIN_BOOTSTRAP_PASSWORD",
-	"RESEND_API_KEY", "EMAIL_FROM_ADDRESS", "EMAIL_FROM_NAME",
-	"EMAIL_RATE_LIMIT_PER_HOUR",
-	"ENABLE_PPROF", "SHARE_ALL_SESSIONS_TO_AUTHENTICATED", "SESSION_IDLE_TIMEOUT",
-	"ENABLE_SHARE_CREATION", "ENABLE_SAAS_FOOTER",
-	"WORKER_POLL_INTERVAL", "WORKER_MAX_SESSIONS",
-	"WORKER_MAX_SEARCH_INDEX_SESSIONS", "WORKER_DRY_RUN",
-	"WORKER_SHARE_RETENTION",
-	"S3_ENDPOINT", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-	"BUCKET_NAME", "S3_USE_SSL",
-	"SMART_RECAP_ENABLED", "SMART_RECAP_LLM_PROVIDER",
-	"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "SMART_RECAP_MODEL",
-	"SMART_RECAP_QUOTA_LIMIT", "SMART_RECAP_MAX_OUTPUT_TOKENS",
-	"SMART_RECAP_MAX_TRANSCRIPT_TOKENS",
-	"WORKER_REGULAR_THRESHOLD_PCT", "WORKER_REGULAR_BASE_MIN_LINES",
-	"WORKER_REGULAR_BASE_MIN_TIME", "WORKER_REGULAR_MIN_INITIAL_LINES",
-	"WORKER_REGULAR_MIN_SESSION_AGE",
-	"WORKER_RECAP_THRESHOLD_PCT", "WORKER_RECAP_BASE_MIN_LINES",
-	"WORKER_RECAP_BASE_MIN_TIME", "WORKER_RECAP_MIN_INITIAL_LINES",
-	"WORKER_RECAP_MIN_SESSION_AGE",
+// testEnv is a map-backed environment for the lookup-injected loaders
+// (loadConfig, loadWorkerConfig, ...). A key that is present with an empty
+// value is "set but empty", distinct from a missing key, exactly like
+// os.LookupEnv. Tests never touch the real process environment.
+type testEnv map[string]string
+
+// Setenv sets key to value.
+func (e testEnv) Setenv(key, value string) { e[key] = value }
+
+// lookup is the os.LookupEnv-shaped reader the loaders take.
+func (e testEnv) lookup(key string) (string, bool) {
+	v, ok := e[key]
+	return v, ok
 }
 
-// clearServerEnv sets every server-related env var to "" via t.Setenv (which
-// also schedules restoration on cleanup). All production reads go through
-// os.Getenv, which treats "" and unset identically.
-func clearServerEnv(t *testing.T) {
-	t.Helper()
-	for _, k := range serverEnvKeys {
-		t.Setenv(k, "")
-	}
-}
-
-// setRequiredServerEnv populates the minimum env for loadConfig() to succeed.
-// loadConfig calls loadS3Config internally, so S3 vars are seeded too.
-func setRequiredServerEnv(t *testing.T) {
-	t.Helper()
-	t.Setenv("CSRF_SECRET_KEY", "this-is-a-32-character-long-secret-key")
-	t.Setenv("DATABASE_URL", "postgres://test")
-	t.Setenv("FRONTEND_URL", "http://localhost:5173")
-	t.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
-	t.Setenv("AUTH_PASSWORD_ENABLED", "true")
-	t.Setenv("S3_ENDPOINT", "s3.example.com")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
-	t.Setenv("BUCKET_NAME", "test-bucket")
+// setRequired populates the minimum env for loadConfig to succeed. loadConfig
+// calls loadS3Config internally, so S3 vars are seeded too.
+func (e testEnv) setRequired() {
+	e.Setenv("CSRF_SECRET_KEY", "this-is-a-32-character-long-secret-key")
+	e.Setenv("DATABASE_URL", "postgres://test")
+	e.Setenv("FRONTEND_URL", "http://localhost:5173")
+	e.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
+	e.Setenv("AUTH_PASSWORD_ENABLED", "true")
+	e.Setenv("S3_ENDPOINT", "s3.example.com")
+	e.Setenv("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE")
+	e.Setenv("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+	e.Setenv("BUCKET_NAME", "test-bucket")
 }
 
 // fakePrecomputer satisfies precomputerAPI with per-test function-field overrides.

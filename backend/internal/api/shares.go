@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -26,30 +25,16 @@ import (
 // maxShareRecipients is the maximum number of recipients allowed per share
 const maxShareRecipients = 50
 
-// defaultShareDailyQuota is the default per-user cap on shares created in a
-// rolling 24h window (CF-429 / H2). Overridable via SHARE_DAILY_QUOTA. Guards
-// storage exhaustion (unbounded share + recipient rows) from a scripted abuser.
-const defaultShareDailyQuota = 100
+// DefaultShareDailyQuota is the default per-user cap on shares created in a
+// rolling 24h window (CF-429 / H2). Overridable via SHARE_DAILY_QUOTA (parsed at
+// startup by cmd/server into Config.ShareDailyQuota; 0 disables the cap).
+// Guards storage exhaustion (unbounded share + recipient rows) from a scripted
+// abuser.
+const DefaultShareDailyQuota = 100
 
 // shareQuotaWindow is the rolling window the daily share-creation quota counts
 // over.
 const shareQuotaWindow = 24 * time.Hour
-
-// shareDailyQuotaFromEnv resolves the per-user daily share-creation quota from
-// SHARE_DAILY_QUOTA, falling back to defaultShareDailyQuota. A value of 0
-// disables the cap; a negative or non-numeric value is rejected at startup so a
-// misconfiguration fails loud instead of silently disabling the guard.
-func shareDailyQuotaFromEnv() int {
-	raw := os.Getenv("SHARE_DAILY_QUOTA")
-	if raw == "" {
-		return defaultShareDailyQuota
-	}
-	quota, err := strconv.Atoi(raw)
-	if err != nil || quota < 0 {
-		logger.Fatal("invalid SHARE_DAILY_QUOTA", "value", raw)
-	}
-	return quota
-}
 
 // CreateShareRequest is the request body for creating a share
 type CreateShareRequest struct {

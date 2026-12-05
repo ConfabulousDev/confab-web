@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
 	"github.com/ConfabulousDev/confab-web/internal/updatecheck"
 )
@@ -519,14 +520,11 @@ func TestAuthConfigSmartRecapEnabledReportsEffectiveState(t *testing.T) {
 		{"disabled with key and model", map[string]string{"ANTHROPIC_API_KEY": "ak", "SMART_RECAP_MODEL": "m"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("DISABLE_UPDATE_CHECK", "true")
-			for _, k := range []string{
-				"SMART_RECAP_ENABLED", "SMART_RECAP_LLM_PROVIDER", "ANTHROPIC_API_KEY",
-				"OPENAI_API_KEY", "SMART_RECAP_MODEL", "SMART_RECAP_QUOTA_LIMIT",
-			} {
-				t.Setenv(k, tt.env[k])
+			recap, err := analytics.LoadSmartRecapConfig(func(k string) string { return tt.env[k] })
+			if err != nil {
+				t.Fatalf("LoadSmartRecapConfig: %v", err)
 			}
-			s := NewServer(nil, nil, &auth.OAuthConfig{}, nil, BuildInfo{})
+			s := NewServer(nil, nil, Config{OAuth: &auth.OAuthConfig{}, SmartRecap: recap, UpdateCheckDisabled: true}, nil, BuildInfo{})
 			t.Cleanup(s.Close)
 			req := httptest.NewRequest("GET", "/api/v1/auth/config", nil)
 			rr := httptest.NewRecorder()

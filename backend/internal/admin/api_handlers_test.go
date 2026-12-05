@@ -29,17 +29,20 @@ import (
 func setupTestServer(t *testing.T, env *testutil.TestEnvironment) *testutil.TestServer {
 	t.Helper()
 
-	t.Setenv("CSRF_SECRET_KEY", "test-csrf-secret-key-32-bytes!!")
-	t.Setenv("ALLOWED_ORIGINS", "http://localhost:3000")
-	t.Setenv("ENABLE_SHARE_CREATION", "true")
-
 	oauthConfig := auth.OAuthConfig{
 		PasswordEnabled: true,
+		CSRFSecretKey:   "test-csrf-secret-key-32-bytes!!",
 		FrontendURL:     "http://localhost:3000",
 		InsecureDevMode: true,
 	}
 
-	apiServer := api.NewServer(env.DB, env.Storage, &oauthConfig, nil, api.BuildInfo{})
+	apiServer := api.NewServer(env.DB, env.Storage, api.Config{
+		OAuth:           &oauthConfig,
+		AllowedOrigins:  []string{"http://localhost:3000"},
+		SharesEnabled:   true,
+		ShareDailyQuota: api.DefaultShareDailyQuota,
+		InsecureDevMode: true,
+	}, nil, api.BuildInfo{})
 	t.Cleanup(apiServer.Close)
 	handler := apiServer.SetupRoutes()
 

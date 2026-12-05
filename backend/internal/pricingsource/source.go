@@ -16,7 +16,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -104,15 +103,46 @@ func NewSource(embedded Document, url string, refresh time.Duration) *Source {
 	}
 }
 
-// NewFromEnv builds a source from the embedded floor and PRICING_SOURCE_URL /
-// PRICING_REFRESH_INTERVAL. forceDisabled blanks the URL (the composition root
-// passes this when running as SaaS, so code.confabulous.dev serves its own table).
-func NewFromEnv(forceDisabled bool) *Source {
-	url := envSourceURL()
-	if forceDisabled {
-		url = ""
+// Config is the pricing source configuration, resolved once at startup by
+// cmd/server (LoadConfig). The zero value is a disabled source (no URL, never
+// egresses) on the default success TTL.
+type Config struct {
+	// URL is the remote pricing document; "" disables fetching.
+	URL string
+	// RefreshInterval is the success TTL; <= 0 means the default.
+	RefreshInterval time.Duration
+}
+
+// LoadConfig resolves PRICING_SOURCE_URL and PRICING_REFRESH_INTERVAL through
+// lookup (os.LookupEnv in production). PRICING_SOURCE_URL keeps presence
+// semantics: present (even empty) wins as-is, so PRICING_SOURCE_URL="" disables
+// fetching; absent falls back to the canonical default. An unset, unparseable
+// or non-positive PRICING_REFRESH_INTERVAL falls back to the success TTL.
+// forceDisabled blanks the URL (SaaS, so code.confabulous.dev serves its own
+// table). Pure: it reads nothing but lookup.
+func LoadConfig(lookup func(string) (string, bool), forceDisabled bool) Config {
+	cfg := Config{URL: defaultSourceURL}
+	if v, ok := lookup("PRICING_SOURCE_URL"); ok {
+		cfg.URL = v
 	}
-	return NewSource(Embedded(), url, envRefreshInterval())
+	if forceDisabled {
+		cfg.URL = ""
+	}
+	if v, _ := lookup("PRICING_REFRESH_INTERVAL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			cfg.RefreshInterval = d
+		}
+	}
+	return cfg
+}
+
+// New builds a source over the embedded floor from cfg.
+func New(cfg Config) *Source {
+	refresh := cfg.RefreshInterval
+	if refresh <= 0 {
+		refresh = successTTL
+	}
+	return NewSource(Embedded(), cfg.URL, refresh)
 }
 
 // RefreshInterval is the success TTL, exposed for the endpoint's Cache-Control.
@@ -225,25 +255,4 @@ func validate(d Document) error {
 		return errors.New("pricing table has no families")
 	}
 	return nil
-}
-
-// envSourceURL resolves PRICING_SOURCE_URL: present (even empty) wins as-is so
-// an operator can disable fetching with PRICING_SOURCE_URL=""; absent falls
-// back to the canonical default.
-func envSourceURL() string {
-	if v, ok := os.LookupEnv("PRICING_SOURCE_URL"); ok {
-		return v
-	}
-	return defaultSourceURL
-}
-
-// envRefreshInterval parses PRICING_REFRESH_INTERVAL as a Go duration; unset,
-// unparseable, or non-positive falls back to the success TTL.
-func envRefreshInterval() time.Duration {
-	if v := os.Getenv("PRICING_REFRESH_INTERVAL"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			return d
-		}
-	}
-	return successTTL
 }

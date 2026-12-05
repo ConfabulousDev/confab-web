@@ -66,6 +66,7 @@ type Server struct {
 	db                  *db.DB
 	storage             *storage.S3Storage
 	oauthConfig         *auth.OAuthConfig
+	cfg                 Config                     // Startup config (allowed origins, proxy headers, static dir, backend URL, dev mode)
 	emailService        *email.RateLimitedService  // Email service for share invitations (may be nil)
 	frontendURL         string                     // Base URL for the frontend (for building session URLs)
 	supportEmail        string                     // Support contact email address
@@ -85,34 +86,65 @@ type Server struct {
 	buildInfo           BuildInfo                  // Compile-time build identity served on /api/v1/version
 }
 
-// NewServer creates a new API server. build carries the running backend build
-// identity (set via -ldflags at release/deploy time, empty in dev); its version
-// drives both the /api/v1/version endpoint and the update check. The update
-// check is suppressed for SaaS deploys (ENABLE_SAAS_FOOTER) since those users
-// can't self-upgrade, and can be force-disabled via DISABLE_UPDATE_CHECK.
-func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAuthConfig, emailService *email.RateLimitedService, build BuildInfo) *Server {
-	supportEmail := os.Getenv("SUPPORT_EMAIL")
+// Config is everything NewServer needs from the environment, resolved once at
+// startup by cmd/server (the api package reads no env vars). The zero value is
+// safe for tests: no smart recap, shares off with no daily cap, no CORS
+// origins, HSTS on, the embedded price table with no remote fetch.
+type Config struct {
+	// OAuth is the shared auth configuration (required; never nil).
+	OAuth *auth.OAuthConfig
+	// SmartRecap is analytics.LoadSmartRecapConfig's result; Enabled is the
+	// effective state (flag + key + model).
+	SmartRecap analytics.SmartRecapConfig
+
+	SupportEmail    string // SUPPORT_EMAIL; "" means support@example.com
+	SharesEnabled   bool   // ENABLE_SHARE_CREATION
+	ShareDailyQuota int    // SHARE_DAILY_QUOTA (DefaultShareDailyQuota when unset); <= 0 disables the cap
+	SaaSFooter      bool   // ENABLE_SAAS_FOOTER; also disables the update check and the pricing fetch
+	OrgAnalytics    bool   // ENABLE_ORG_ANALYTICS
+	// UpdateCheckDisabled (DISABLE_UPDATE_CHECK) suppresses the release check.
+	// SaaSFooter suppresses it too, since SaaS users can't self-upgrade.
+	UpdateCheckDisabled bool
+	// InsecureDevMode (INSECURE_DEV_MODE) disables HSTS and lets the www
+	// redirect keep plain http. cmd/server sets it from the same value as
+	// OAuth.InsecureDevMode.
+	InsecureDevMode bool
+
+	// AllowedOrigins (ALLOWED_ORIGINS, normalized by ParseAllowedOrigins and
+	// with "*" rejected at startup) feeds CORS, the CSRF trusted origins and
+	// crossOriginGuard.
+	AllowedOrigins []string
+	// TrustedProxyHeaders (TRUSTED_PROXY_HEADERS, see ParseTrustedProxyHeaders)
+	// restricts which proxy headers yield the client IP; nil trusts all.
+	TrustedProxyHeaders []string
+	StaticFilesDir      string // STATIC_FILES_DIR; "" means API-only mode
+	BackendURL          string // BACKEND_URL for device-flow links; "" means http://localhost:8080
+	// Pricing configures the /api/v1/pricing source (pricingsource.LoadConfig).
+	Pricing pricingsource.Config
+}
+
+// NewServer creates a new API server from cfg. build carries the running
+// backend build identity (set via -ldflags at release/deploy time, empty in
+// dev); its version drives both the /api/v1/version endpoint and the update
+// check.
+func NewServer(database *db.DB, store *storage.S3Storage, cfg Config, emailService *email.RateLimitedService, build BuildInfo) *Server {
+	supportEmail := cfg.SupportEmail
 	if supportEmail == "" {
 		supportEmail = "support@example.com"
-	}
-	saasFooterEnabled := os.Getenv("ENABLE_SAAS_FOOTER") == "true"
-	updateCheckDisabled := os.Getenv("DISABLE_UPDATE_CHECK") == "true" || saasFooterEnabled
-	smartRecap, err := analytics.LoadSmartRecapConfig(os.Getenv)
-	if err != nil {
-		logger.Fatal("invalid smart recap configuration", "error", err)
 	}
 	return &Server{
 		db:                  database,
 		storage:             store,
-		oauthConfig:         oauthConfig,
+		oauthConfig:         cfg.OAuth,
+		cfg:                 cfg,
 		emailService:        emailService,
-		frontendURL:         oauthConfig.FrontendURL,
+		frontendURL:         cfg.OAuth.FrontendURL,
 		supportEmail:        supportEmail,
-		sharesEnabled:       os.Getenv("ENABLE_SHARE_CREATION") == "true",
-		shareDailyQuota:     shareDailyQuotaFromEnv(),
-		saasFooterEnabled:   saasFooterEnabled,
-		orgAnalyticsEnabled: os.Getenv("ENABLE_ORG_ANALYTICS") == "true",
-		smartRecap:          smartRecap,
+		sharesEnabled:       cfg.SharesEnabled,
+		shareDailyQuota:     cfg.ShareDailyQuota,
+		saasFooterEnabled:   cfg.SaaSFooter,
+		orgAnalyticsEnabled: cfg.OrgAnalytics,
+		smartRecap:          cfg.SmartRecap,
 		// Global rate limiter: 100 requests per second, burst of 200
 		// Generous limit to allow normal usage while preventing DoS.
 		// Keyed by client IP, so the bucket cap is sized for the widest fan-out.
@@ -132,10 +164,10 @@ func NewServer(database *db.DB, store *storage.S3Storage, oauthConfig *auth.OAut
 		// External API: 30 req/sec, burst of 60 per user
 		// Generous read-only limit for machine consumers (agents, CLI, scripts)
 		externalReadLimiter: ratelimit.NewInMemoryRateLimiter(30, 60, 20_000),
-		updateChecker:       updatecheck.NewChecker(build.Version, updateCheckDisabled),
-		// SaaS blanks the URL so the canonical instance serves its embedded
-		// table without fetching from itself; self-host pulls from code.confabulous.dev.
-		pricingSource: pricingsource.NewFromEnv(saasFooterEnabled),
+		updateChecker:       updatecheck.NewChecker(build.Version, cfg.UpdateCheckDisabled || cfg.SaaSFooter),
+		// cfg.Pricing comes from pricingsource.LoadConfig, which blanks the URL
+		// for SaaS so the canonical instance never fetches from itself.
+		pricingSource: pricingsource.New(cfg.Pricing),
 		buildInfo:     build,
 	}
 }
@@ -151,18 +183,18 @@ func (s *Server) Close() {
 	}
 }
 
-// parseAllowedOrigins parses the ALLOWED_ORIGINS env var into one list of
+// ParseAllowedOrigins parses an ALLOWED_ORIGINS value into one list of
 // normalized serialized origins ("scheme://host[:port]"), the exact form a
 // browser sends in the Origin header. The same list feeds the CORS middleware,
 // the CSRF library's TrustedOrigins (which needs the scheme: its gorilla shim
 // re-prefixes a schemeless entry with "https://") and crossOriginGuard (h25b).
 // Entries that are not origins are skipped with a warning. A "*" entry is
 // dropped because the CORS spec forbids a wildcard with AllowCredentials=true
-// (which this server uses for cookie auth). Startup validation in main.go
-// rejects "*" before reaching here; this is defense-in-depth.
-func parseAllowedOrigins() []string {
+// (which this server uses for cookie auth). cmd/server rejects "*" at startup
+// and calls this once; this is defense-in-depth.
+func ParseAllowedOrigins(raw string) []string {
 	var origins []string
-	for entry := range strings.SplitSeq(os.Getenv("ALLOWED_ORIGINS"), ",") {
+	for entry := range strings.SplitSeq(raw, ",") {
 		trimmed := strings.TrimSpace(entry)
 		if trimmed == "" || trimmed == "*" {
 			continue
@@ -200,14 +232,14 @@ func normalizeOrigin(raw string) (string, bool) {
 	return scheme + "://" + host, true
 }
 
-// parseTrustedProxyHeaders parses the TRUSTED_PROXY_HEADERS env var into the
+// ParseTrustedProxyHeaders parses a TRUSTED_PROXY_HEADERS value into the
 // list of proxy header names the client-IP middleware is allowed to honor.
 // Returns nil when unset/empty, which clientip.NewMiddleware treats as "trust
 // all headers" (the backward-compatible default). Operators behind a single
 // known proxy (e.g. Fly.io) should set this to that proxy's header so spoofed
 // headers from other sources are ignored.
-func parseTrustedProxyHeaders() []string {
-	return parseCommaSeparated(os.Getenv("TRUSTED_PROXY_HEADERS"))
+func ParseTrustedProxyHeaders(raw string) []string {
+	return parseCommaSeparated(raw)
 }
 
 // SetupRoutes configures HTTP routes
@@ -221,7 +253,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	//    Sets r.RemoteAddr and stores IP info in context for rate limiter, logger.
 	//    TRUSTED_PROXY_HEADERS restricts which proxy headers are honored; unset
 	//    means trust all known headers (default).
-	r.Use(clientip.NewMiddleware(parseTrustedProxyHeaders()))
+	r.Use(clientip.NewMiddleware(s.cfg.TrustedProxyHeaders))
 	// 3. Rate limiter: reject abusive requests early, before expensive work
 	//    Intentionally before RequestID - rejected requests don't need IDs allocated
 	r.Use(ratelimit.Middleware(s.globalLimiter))
@@ -230,8 +262,8 @@ func (s *Server) SetupRoutes() http.Handler {
 	// 5. Request-scoped logger: adds req_id to all logs within the request
 	r.Use(logger.Middleware)
 	// 6. Redirects and security headers
-	r.Use(wwwRedirectMiddleware(s.oauthConfig.InsecureDevMode))
-	r.Use(securityHeadersMiddleware(s.oauthConfig.InsecureDevMode))
+	r.Use(wwwRedirectMiddleware(s.cfg.InsecureDevMode))
+	r.Use(securityHeadersMiddleware(s.cfg.InsecureDevMode))
 
 	// 7. Compression: Brotli (preferred) + gzip (fallback)
 	// Brotli provides 15-25% better compression than gzip for JSON
@@ -247,8 +279,8 @@ func (s *Server) SetupRoutes() http.Handler {
 	r.Use(flyLogger)
 
 	// CORS configuration - CRITICAL SECURITY FIX
-	// Note: ALLOWED_ORIGINS is validated at startup in main.go
-	allowedOrigins := parseAllowedOrigins()
+	// ALLOWED_ORIGINS is parsed and validated once at startup (cmd/server).
+	allowedOrigins := s.cfg.AllowedOrigins
 	logger.Info("CORS configured", "allowed_origins", allowedOrigins)
 
 	r.Use(cors.Handler(cors.Options{
@@ -267,14 +299,15 @@ func (s *Server) SetupRoutes() http.Handler {
 	}))
 
 	// CSRF protection - CRITICAL SECURITY FIX
-	// Protects against Cross-Site Request Forgery attacks
-	// Note: CSRF_SECRET_KEY is validated at startup in main.go
-	csrfSecretKey := os.Getenv("CSRF_SECRET_KEY")
-
+	// Protects against Cross-Site Request Forgery attacks. Protection is
+	// Fetch-Metadata/Origin based: the filippo.io/csrf gorilla shim ignores the
+	// auth key, so the CSRF_SECRET_KEY passed here (validated at startup) is
+	// only for API compatibility.
+	//
 	// Only enforce CSRF on session-based routes (not API key routes)
 	// This is important because CLI uses API keys, not sessions
 	csrfMiddleware := csrf.Protect(
-		[]byte(csrfSecretKey),
+		[]byte(s.oauthConfig.CSRFSecretKey),
 		csrf.TrustedOrigins(allowedOrigins), // Trust the frontend origin(s)
 		csrf.ErrorHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			log := logger.Ctx(r.Context())
@@ -297,7 +330,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	r.Get("/help/delete-account", withMaxBody(MaxBodyXS, s.handleDeleteAccountHelp))
 
 	// Root endpoint - only serve API info if not serving static frontend
-	staticDir := os.Getenv("STATIC_FILES_DIR")
+	staticDir := s.cfg.StaticFilesDir
 	if staticDir == "" {
 		r.Get("/", withMaxBody(MaxBodyXS, s.handleRoot))
 	}
@@ -337,7 +370,7 @@ func (s *Server) SetupRoutes() http.Handler {
 	r.Get("/auth/cli/authorize", withMaxBody(MaxBodyXS, crossOriginGuard(allowedOrigins, ratelimit.HandlerFunc(s.authLimiter, auth.HandleCLIAuthorize(s.db, s.oauthConfig)))))
 
 	// Device code flow (for CLI on headless/remote machines)
-	backendURL := os.Getenv("BACKEND_URL")
+	backendURL := s.cfg.BackendURL
 	if backendURL == "" {
 		backendURL = "http://localhost:8080" // Default for local dev
 	}

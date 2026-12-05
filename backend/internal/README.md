@@ -39,6 +39,10 @@ Internal packages for the Confab backend server. All packages live under
 | `updatecheck` | Lazy GitHub-release fetch + TTL cache; reports whether the running backend is behind the latest release for the in-product "Update available" badge on `/api/v1/auth/config` | Changing the GitHub source, TTLs, semver semantics, or the response shape |
 | `validation` | Input validation (email normalization, field size limits, external ID) | Adding validation rules, changing DB constraints |
 
+## Configuration
+
+Packages under `internal/` read no environment variables. `cmd/server` reads the environment once (through an `os.LookupEnv`-shaped lookup) and passes typed config: `auth.OAuthConfig`, `api.Config`, `db.Options`, `pricingsource.Config`, `analytics.SmartRecapConfig`. `envguard_test.go` in this directory fails on any non-test `os.Getenv`/`os.LookupEnv`/`os.Setenv` under `internal/`; its allowlist is `logger` (`LOG_LEVEL` in `init`) and the `admin` `SUPER_ADMIN_EMAILS` test fallback.
+
 ## Dependency Map
 
 Arrows point from **importer** to **dependency**. Leaf packages at the bottom

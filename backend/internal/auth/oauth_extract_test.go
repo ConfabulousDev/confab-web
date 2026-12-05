@@ -161,7 +161,7 @@ func TestValidateOAuthCallback(t *testing.T) {
 func TestCheckUserEligibility(t *testing.T) {
 	t.Run("rejects disallowed domain with errEmailDomainNotPermitted", func(t *testing.T) {
 		// nil db proves the domain check runs first and short-circuits.
-		err := checkUserEligibility(context.Background(), nil, "user@evil.com", []string{"good.com"})
+		err := (&OAuthConfig{AllowedEmailDomains: []string{"good.com"}}).checkUserEligibility(context.Background(), nil, "user@evil.com")
 		if !errors.Is(err, errEmailDomainNotPermitted) {
 			t.Fatalf("err = %v, want errEmailDomainNotPermitted", err)
 		}
@@ -170,7 +170,7 @@ func TestCheckUserEligibility(t *testing.T) {
 	t.Run("rejects invalid email under domain restriction before DB access", func(t *testing.T) {
 		// With a domain allow-list, an invalid email fails the domain gate and
 		// short-circuits; nil db proves no DB hit.
-		err := checkUserEligibility(context.Background(), nil, "not-an-email", []string{"good.com"})
+		err := (&OAuthConfig{AllowedEmailDomains: []string{"good.com"}}).checkUserEligibility(context.Background(), nil, "not-an-email")
 		if !errors.Is(err, errEmailDomainNotPermitted) {
 			t.Fatalf("err = %v, want errEmailDomainNotPermitted", err)
 		}

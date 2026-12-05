@@ -287,7 +287,7 @@ All state-changing endpoints behind `csrfMiddleware`:
 **Settings:**
 - `Secure: true` - HTTPS only (except `INSECURE_DEV_MODE=true`)
 - `SameSite: Lax` - Compatible with OAuth redirects
-- `TrustedOrigins: <from ALLOWED_ORIGINS>` - Match CORS. `parseAllowedOrigins` (`internal/api/server.go`) normalizes each entry once to a full serialized origin (`scheme://host[:port]`: lower-cased, path dropped, default `:443`/`:80` port dropped) and skips entries without a scheme or host. That one list feeds CORS, `csrf.TrustedOrigins` and `crossOriginGuard`, so a trusted origin matches the browser's `Origin` header verbatim and an `http://` entry stays `http://` (the gorilla shim would turn a schemeless entry into `https://`) (h25b).
+- `TrustedOrigins: <from ALLOWED_ORIGINS>` - Match CORS. `api.ParseAllowedOrigins` (`internal/api/server.go`, called once at startup by `cmd/server`, which also rejects `*`) normalizes each entry once to a full serialized origin (`scheme://host[:port]`: lower-cased, path dropped, default `:443`/`:80` port dropped) and skips entries without a scheme or host. That one list feeds CORS, `csrf.TrustedOrigins` and `crossOriginGuard`, so a trusted origin matches the browser's `Origin` header verbatim and an `http://` entry stays `http://` (the gorilla shim would turn a schemeless entry into `https://`) (h25b).
 
 ---
 

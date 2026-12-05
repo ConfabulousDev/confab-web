@@ -141,7 +141,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 
 ### Environment variables
 
-Set env vars in tests with the standard library's `t.Setenv`. It restores the previous value, or unsets the variable if it was unset before, when the test (or subtest) ends. Don't hand-roll `os.Setenv` with a deferred restore, since that leaks if the test fails before the restore or restores an unset variable as `""`. `t.Setenv` panics in a test that has called `t.Parallel`, so tests that set env must not call `t.Parallel`. To simulate an unset variable read with `os.Getenv`, `t.Setenv(key, "")` is enough. For one read with `os.LookupEnv` (such as `PRICING_SOURCE_URL`), call `t.Setenv(key, "")` and then `os.Unsetenv(key)`; the `t.Setenv` cleanup still restores the original.
+Set env vars in tests with the standard library's `t.Setenv`. It restores the previous value, or unsets the variable if it was unset before, when the test (or subtest) ends. Don't hand-roll `os.Setenv` with a deferred restore, since that leaks if the test fails before the restore or restores an unset variable as `""`. `t.Setenv` panics in a test that has called `t.Parallel`, so tests that set env must not call `t.Parallel`. To simulate an unset variable read with `os.Getenv`, `t.Setenv(key, "")` is enough. Production packages under `internal/` read no env (config arrives as typed structs), so most tests set struct fields instead; env is only for test helpers that translate it into config. To test set-but-empty versus missing (such as `PRICING_SOURCE_URL`), pass a map-backed lookup to the package's loader (`pricingsource.LoadConfig`) rather than the process env.
 
 ### HTTP Integration Tests (Recommended)
 
