@@ -280,7 +280,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		env.CleanDB(t)
 		rec := httptest.NewRecorder()
 		res := auth.AutoImpersonateIfDemo(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil), env.DB, demoCfg)
-		userID, email, readOnly, ok := auth.SessionAuthResultForTest(res)
+		userID, email, readOnly, ok := auth.AuthResultForTest(res)
 		if !ok {
 			t.Fatal("expected demo auth result")
 		}
@@ -309,7 +309,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sharedID})
 		rec := httptest.NewRecorder()
-		_, _, readOnly, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg))
+		_, _, readOnly, ok := auth.AuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg))
 		if !ok || !readOnly {
 			t.Fatalf("expected read-only demo result, got ok=%v readOnly=%v", ok, readOnly)
 		}
@@ -326,7 +326,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "expired-real-session"})
 		rec := httptest.NewRecorder()
-		if _, _, _, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg)); !ok {
+		if _, _, _, ok := auth.AuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg)); !ok {
 			t.Fatal("expected demo auth result")
 		}
 		if c := findCookie(rec, auth.SessionCookieName); c == nil || c.Value != sharedID {
@@ -342,7 +342,7 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		cancel()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil).WithContext(cctx)
 		rec := httptest.NewRecorder()
-		if _, _, _, ok := auth.SessionAuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg)); ok {
+		if _, _, _, ok := auth.AuthResultForTest(auth.AutoImpersonateIfDemo(rec, req, env.DB, demoCfg)); ok {
 			t.Error("expected nil when the demo identity cannot be provisioned")
 		}
 		if c := findCookie(rec, auth.SessionCookieName); c != nil {

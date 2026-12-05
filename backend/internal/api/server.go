@@ -582,11 +582,14 @@ func (s *Server) SetupRoutes() http.Handler {
 // csrfWhenSession applies CSRF protection only when the request uses session cookie auth.
 // Requests with an API key (Authorization: Bearer ...) skip CSRF validation since
 // the Authorization header cannot be set cross-origin without CORS approval.
+// The skip uses auth.BearerToken, the same predicate by which the auth
+// middlewares authenticate a request by its API key alone (never the cookie),
+// so a CSRF-exempt request can never act with the session's authority.
 func csrfWhenSession(csrfHandler func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		withCSRF := csrfHandler(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			if _, bearer := auth.BearerToken(r); bearer {
 				next.ServeHTTP(w, r)
 				return
 			}

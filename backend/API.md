@@ -19,10 +19,10 @@ The `User-Agent` header includes CLI version, OS, and architecture.
 Used by the web frontend. Session cookie (`confab_session`) is set after OAuth or password login. CSRF protection is provided automatically via Fetch metadata validation (no token required). Requests without a valid session get `401`.
 
 ### 3. Session Cookie or API Key
-A few endpoints shared by the CLI and the web UI accept either credential (see [Session Cookie or API Key](#session-cookie-or-api-key)). CSRF validation runs only when the request authenticates with the session cookie; `Authorization: Bearer` requests skip it.
+A few endpoints shared by the CLI and the web UI accept either credential (see [Session Cookie or API Key](#session-cookie-or-api-key)). If the request carries `Authorization: Bearer`, the API key is the only credential considered: an invalid key is `401 Invalid API key` and a deactivated account's key `403 Account deactivated`, even when a valid session cookie is also sent. A bad key never falls back to the cookie, anonymous access or the demo identity. CSRF validation runs only for requests without a Bearer header, which are exactly the cookie-authenticated ones.
 
 ### 4. Optional Authentication (Canonical Session Access)
-Canonical session reads (see [Canonical Session Access](#canonical-session-access-optional-auth)) resolve the caller in this order: API key, then session cookie, then demo auto-impersonation (when `DEMO_IDENTITY_EMAIL` is set), then anonymous. Anonymous callers reach only public shares. When `ALLOWED_EMAIL_DOMAINS` is set, anonymous requests get `401` instead.
+Canonical session reads (see [Canonical Session Access](#canonical-session-access-optional-auth)) resolve the caller in this order: API key, then session cookie, then demo auto-impersonation (when `DEMO_IDENTITY_EMAIL` is set), then anonymous. If the request carries `Authorization: Bearer`, the API key is the only credential considered: an invalid key is `401 Invalid API key` and a deactivated account's key `403 Account deactivated`, even when a valid session cookie is also sent. A bad key never falls back to the cookie, anonymous access or the demo identity. Anonymous callers reach only public shares. When `ALLOWED_EMAIL_DOMAINS` is set, anonymous requests get `401` instead.
 
 ## Base URL
 
@@ -923,7 +923,7 @@ Requires `ENABLE_ORG_ANALYTICS=true`. Same privacy model and middleware chain as
 
 ## Session Cookie or API Key
 
-These endpoints accept either a session cookie or an `Authorization: Bearer` API key. CSRF validation runs only for cookie-authenticated requests.
+These endpoints accept either a session cookie or an `Authorization: Bearer` API key. If the request carries `Authorization: Bearer`, the API key is the only credential considered: an invalid key is `401 Invalid API key` and a deactivated account's key `403 Account deactivated`, even when a valid session cookie is also sent. A bad key never falls back to the cookie, anonymous access or the demo identity. CSRF validation runs only for cookie-authenticated requests.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -2005,7 +2005,7 @@ Some responses are `text/plain` instead (Go's `http.Error`: the bare message plu
 
 | Source | Statuses | Example body |
 |--------|----------|--------------|
-| Auth middlewares (`RequireAPIKey`, `RequireSession`, `RequireSessionOrAPIKey`, `OptionalAuth`) on every authenticated route | 401, 403 | `Unauthorized`, `Invalid API key`, `Account deactivated`, `Email domain not permitted` |
+| Auth middlewares (`RequireAPIKey`, `RequireSession`, `RequireSessionOrAPIKey`, `OptionalAuth`) on every authenticated route | 401, 403 | `Unauthorized`, `Missing Authorization header`, `Invalid Authorization header format`, `Invalid API key`, `Authentication required` (401); `Account deactivated`, `Email domain not permitted` (403) |
 | Admin middleware (`/api/v1/admin/*`) | 401, 403, 500 | `Forbidden` |
 | Rate limiters (global and per-group) | 429 | `Rate limit exceeded. Please try again later.` |
 | Content-Type check on `/api/v1` POST/PUT/PATCH | 415 | `Content-Type must be application/json` |

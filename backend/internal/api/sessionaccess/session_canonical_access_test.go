@@ -1294,8 +1294,9 @@ func TestHandleGetSession_APIKeyInvalidDenied(t *testing.T) {
 
 	resp := getSessionWithAPIKey(t, env, sessionID, "cfb_invalid_key_that_does_not_exist")
 
-	// Invalid API key = unauthenticated = 404 (no public share)
-	testutil.RequireStatus(t, resp, http.StatusNotFound)
+	// A Bearer request is authenticated by that key alone: OptionalAuth
+	// rejects an invalid key with 401 rather than continuing anonymously.
+	testutil.RequireStatus(t, resp, http.StatusUnauthorized)
 }
 
 // TestHandleGetSession_APIKeyInactiveUserDenied tests that API key for inactive user is rejected
@@ -1320,10 +1321,10 @@ func TestHandleGetSession_APIKeyInactiveUserDenied(t *testing.T) {
 
 	resp := getSessionWithAPIKey(t, env, sessionID, key.RawToken)
 
-	// Inactive user's API key = unauthenticated = 404 (falls through to no access).
-	// OptionalAuth (tryAPIKeyAuth) silently ignores inactive users' keys rather
-	// than returning 403.
-	testutil.RequireStatus(t, resp, http.StatusNotFound)
+	// A Bearer request is authenticated by that key alone: a deactivated
+	// account's key is rejected by OptionalAuth with 403 "Account deactivated"
+	// rather than continuing anonymously.
+	testutil.RequireStatus(t, resp, http.StatusForbidden)
 }
 
 // TestHandleGetSession_InactiveOwnerBlocksAllAccess tests that inactive owner blocks all access types

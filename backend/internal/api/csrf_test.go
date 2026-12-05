@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/ConfabulousDev/confab-web/internal/auth"
 )
 
 // TestCsrfWhenSession tests the conditional CSRF middleware that applies CSRF
@@ -44,14 +46,30 @@ func TestCsrfWhenSession(t *testing.T) {
 		}
 	})
 
-	t.Run("applies CSRF for non-Bearer Authorization", func(t *testing.T) {
-		req := httptest.NewRequest("POST", "/api/v1/test", nil)
-		req.Header.Set("Authorization", "Basic dXNlcjpwYXNz")
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
+	// The exemption is exactly auth.BearerToken's predicate, the same one the
+	// auth middlewares use to pick API-key-only auth.
+	for _, tc := range []struct {
+		name          string
+		authorization string
+		wantCSRF      bool
+	}{
+		{"non-Bearer Authorization", "Basic dXNlcjpwYXNz", true},
+		{"lowercase bearer is not Bearer", "bearer cfb_test_key_12345", true},
+		{"Bearer with no space is not Bearer", "Bearer", true},
+		{"Bearer with empty token is Bearer", "Bearer ", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/test", nil)
+			req.Header.Set("Authorization", tc.authorization)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
 
-		if rec.Header().Get("X-CSRF-Applied") != "true" {
-			t.Error("expected CSRF middleware to be applied for non-Bearer auth")
-		}
-	})
+			if got := rec.Header().Get("X-CSRF-Applied") == "true"; got != tc.wantCSRF {
+				t.Errorf("CSRF applied = %v, want %v", got, tc.wantCSRF)
+			}
+			if _, bearer := auth.BearerToken(req); bearer == tc.wantCSRF {
+				t.Errorf("auth.BearerToken = %v, but CSRF applied = %v; the two must agree", bearer, tc.wantCSRF)
+			}
+		})
+	}
 }
