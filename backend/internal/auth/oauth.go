@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	htmltemplate "html/template"
@@ -234,6 +235,19 @@ var (
 	errUserCapReached = errors.New("user cap reached")
 )
 
+// Sentinel errors returned (wrapped) by the provider user fetchers
+// (getGitHubUser, getGoogleUser, getOIDCUser). Each callback maps them to its
+// provider's login-page error.
+var (
+	// errEmailUnverified: the provider does not vouch for the user's email.
+	// Maps to email_unverified.
+	errEmailUnverified = errors.New("email not verified by provider")
+	// errInvalidProviderEmail: the provider's email fails validation. Only the
+	// OIDC callback gives it its own description; GitHub and Google fall
+	// through to their generic fetch error.
+	errInvalidProviderEmail = errors.New("invalid email from provider")
+)
+
 // checkUserEligibility performs the email-domain allow-list + user-cap checks
 // shared by every OAuth callback (GitHub/Google/OIDC). It returns:
 //   - errEmailDomainNotPermitted if the email's domain is not allowed,
@@ -259,37 +273,35 @@ func (c *OAuthConfig) checkUserEligibility(ctx context.Context, database *db.DB,
 	return nil
 }
 
-// redirectUserIneligible maps a checkUserEligibility error to the historical
-// per-provider log line + login-page redirect, then writes the redirect. It is
-// the caller's single response path when eligibility fails.
-func redirectUserIneligible(w http.ResponseWriter, r *http.Request, frontendURL, provider, email string, err error) {
-	log := logger.Ctx(r.Context())
+// redirectLoginError sends the browser to <FrontendURL>/login with the given
+// error code and human-readable description (307). Every OAuth-flow failure
+// that lands on the login page goes through here, so the query is always
+// built by url.Values and the two parameters are always escaped.
+func (c *OAuthConfig) redirectLoginError(w http.ResponseWriter, r *http.Request, code, description string) {
+	q := url.Values{"error": {code}, "error_description": {description}}
+	http.Redirect(w, r, c.FrontendURL+"/login?"+q.Encode(), http.StatusTemporaryRedirect)
+}
 
-	// Each branch picks the login-page error code + description for its failure
-	// mode; the redirect shape (and 307 status) is identical across all three.
-	var errorCode, description string
+// redirectUserIneligible maps a checkUserEligibility error to its log line and
+// login-page error, then writes the redirect. It is the caller's single
+// response path when eligibility fails.
+func (c *OAuthConfig) redirectUserIneligible(w http.ResponseWriter, r *http.Request, provider, email string, err error) {
+	log := logger.Ctx(r.Context())
 	switch {
 	case errors.Is(err, errEmailDomainNotPermitted):
 		log.Warn("Email domain not permitted", "email", email, "provider", provider)
-		errorCode = "access_denied"
-		description = "Your email domain is not permitted. Contact your administrator."
+		c.redirectLoginError(w, r, "access_denied", "Your email domain is not permitted. Contact your administrator.")
 	case errors.Is(err, errUserCapReached):
 		log.Warn("User cap reached, login denied", "email", email)
-		errorCode = "access_denied"
-		description = "This application has reached its user limit. Please contact the administrator."
+		c.redirectLoginError(w, r, "access_denied", "This application has reached its user limit. Please contact the administrator.")
 	default:
 		log.Error("Failed to check user login eligibility", "error", err, "email", email)
-		errorCode = "server_error"
-		description = "An error occurred. Please try again later."
+		c.redirectLoginError(w, r, "server_error", "An error occurred. Please try again later.")
 	}
-
-	errorURL := fmt.Sprintf("%s/login?error=%s&error_description=%s",
-		frontendURL, errorCode, url.QueryEscape(description))
-	http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
 }
 
 // redirectInactiveUser sends a deactivated user back to /login with a generic
-// "contact support" message (w8tz). The three OAuth callbacks call this after
+// "contact support" message (w8tz). completeOAuthLogin calls this after
 // FindOrCreateUserByOAuth resolves to a user whose status is inactive, BEFORE
 // CreateWebSession — so no session is minted and the app→401→login→app loop can
 // never start (re-login no longer silently succeeds for a deactivated account).
@@ -297,13 +309,99 @@ func redirectUserIneligible(w http.ResponseWriter, r *http.Request, frontendURL,
 // The copy is deliberately generic: it does not confirm the account is
 // deactivated (the ticket asks not to reveal too much), matching the
 // account-state opacity the password path already has via ErrInvalidCredentials.
-// Centralized so the three callbacks stay identical and a copy change touches
-// one place. Caller must already have logged the rejection.
-func redirectInactiveUser(w http.ResponseWriter, r *http.Request, frontendURL string) {
-	const message = "Your account is not active. Please contact support."
-	errorURL := fmt.Sprintf("%s/login?error=account_inactive&error_description=%s",
-		frontendURL, url.QueryEscape(message))
-	http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+// Caller must already have logged the rejection.
+func (c *OAuthConfig) redirectInactiveUser(w http.ResponseWriter, r *http.Request) {
+	c.redirectLoginError(w, r, "account_inactive", "Your account is not active. Please contact support.")
+}
+
+// providerErrorCode is the login-page error code for a provider's own
+// failures. Mapped explicitly (not built from the provider name) so the codes
+// stay stable if a provider constant is ever renamed.
+func providerErrorCode(p models.OAuthProvider) string {
+	switch p {
+	case models.ProviderGitHub:
+		return "github_error"
+	case models.ProviderGoogle:
+		return "google_error"
+	case models.ProviderOIDC:
+		return "oidc_error"
+	default:
+		return "server_error"
+	}
+}
+
+// completeOAuthLogin is the post-fetch tail shared by every OAuth callback.
+// info comes from the provider's fetcher, which has already verified the email
+// and normalized it to lowercase.
+//
+// SECURITY: the step order is load-bearing; do not reorder.
+//  1. Re-check the fetcher invariants (non-empty provider id, valid lowercase
+//     email). This duplicates the fetchers on purpose: defence in depth on the
+//     login path. It should never fire; do not delete it as redundant.
+//  2. Demo identity rejected (CF-483): before FindOrCreate, which would
+//     otherwise link the demo account by email.
+//  3. Eligibility (email domain + user cap): before FindOrCreate, so a
+//     rejected login never creates a user row.
+//  4. FindOrCreateUserByOAuth: ErrAutoLinkDisabled → account_exists redirect;
+//     any other error is a text/plain 500.
+//  5. Inactive user rejected (w8tz): before a session is minted.
+//  6. startWebSession, then the expected-email mismatch check and the
+//     post-login redirect.
+func (c *OAuthConfig) completeOAuthLogin(w http.ResponseWriter, r *http.Request, database *db.DB, info models.OAuthUserInfo) {
+	ctx := r.Context()
+	log := logger.Ctx(ctx)
+	provider := string(info.Provider)
+
+	if info.ProviderID == "" || info.Email != strings.ToLower(info.Email) || !validation.IsValidEmail(info.Email) {
+		log.Error("OAuth fetcher returned a user that breaks the login invariants",
+			"provider", provider, "provider_id", info.ProviderID, "email", info.Email)
+		c.redirectLoginError(w, r, providerErrorCode(info.Provider), "Failed to retrieve user information. Please try again.")
+		return
+	}
+
+	log.Info("OAuth user retrieved",
+		"provider", provider,
+		"provider_id", info.ProviderID,
+		"email", info.Email,
+		"name", info.Name)
+
+	if isDemoLoginEmail(c.DemoIdentityEmail, info.Email) {
+		log.Warn("OAuth login attempt for demo identity rejected", "email", info.Email, "provider", provider)
+		// Same copy as a domain rejection: don't reveal that this is the demo identity.
+		c.redirectLoginError(w, r, "access_denied", "Your email domain is not permitted. Contact your administrator.")
+		return
+	}
+
+	if err := c.checkUserEligibility(ctx, database, info.Email); err != nil {
+		c.redirectUserIneligible(w, r, provider, info.Email, err)
+		return
+	}
+
+	authStore := &dbauth.Store{DB: database}
+	dbUser, err := authStore.FindOrCreateUserByOAuth(ctx, info, c.AutoLinkEmail)
+	if err != nil {
+		if errors.Is(err, db.ErrAutoLinkDisabled) {
+			log.Warn("OAuth auto-link disabled; refusing to link to existing account", "email", info.Email, "provider", provider)
+			c.redirectLoginError(w, r, "account_exists", "An account with this email already exists. Sign in with your original method.")
+			return
+		}
+		log.Error("Failed to create/find user in database", "error", err, "provider", provider, "provider_id", info.ProviderID)
+		http.Error(w, "Failed to create user", http.StatusInternalServerError)
+		return
+	}
+
+	if dbUser.Status == models.UserStatusInactive {
+		log.Warn("OAuth login blocked for inactive user", "email", info.Email, "provider", provider)
+		c.redirectInactiveUser(w, r)
+		return
+	}
+
+	if !c.startWebSession(ctx, w, authStore, dbUser.ID) {
+		return
+	}
+
+	expectedEmail, emailMismatch := c.checkExpectedEmailMismatch(w, r, info.Email, provider)
+	c.handlePostLoginRedirect(w, r, info.Email, expectedEmail, emailMismatch)
 }
 
 // startWebSession mints a web session for userID and sets the session cookie
@@ -340,6 +438,33 @@ func oauthHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: oauthAPITimeout,
 	}
+}
+
+// getBearerJSON GETs a provider API endpoint with the user's access token and
+// decodes the JSON body into out. accept, when non-empty, is sent as the
+// Accept header. A non-2xx status is an error, checked before the body is
+// decoded. Used by the GitHub and Google fetchers; OIDC keeps its own stricter
+// 200-only check.
+func getBearerJSON(endpoint, accessToken, accept string, out any) error {
+	req, err := http.NewRequest("GET", endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+
+	resp, err := oauthHTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("GET %s returned status %d", endpoint, resp.StatusCode)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
 }
 
 // generatePKCE returns an RFC 7636 S256 PKCE pair: a high-entropy code verifier
@@ -800,17 +925,14 @@ func HandleCLIAuthorize(database *db.DB, config *OAuthConfig) http.HandlerFunc {
 		if session.userReadOnly {
 			log.Warn("CLI authorize blocked for read-only user", "user_id", session.userID)
 			config.clearCookie(w, SessionCookieName)
-			errorURL := fmt.Sprintf("%s/login?error=access_denied&error_description=%s",
-				frontendURL,
-				url.QueryEscape("This identity cannot create API keys. Log in with your own account."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "access_denied", "This identity cannot create API keys. Log in with your own account.")
 			return
 		}
 
 		// Email domain allow-list (no-op when AllowedEmailDomains is empty).
 		if !validation.IsAllowedEmailDomain(session.userEmail, config.AllowedEmailDomains) {
 			config.clearCookie(w, SessionCookieName)
-			redirectUserIneligible(w, r, frontendURL, "cli", session.userEmail, errEmailDomainNotPermitted)
+			config.redirectUserIneligible(w, r, "cli", session.userEmail, errEmailDomainNotPermitted)
 			return
 		}
 

@@ -1,11 +1,14 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
 // These tests exercise the GitHub and Google provider calls against httptest
@@ -137,19 +140,27 @@ func TestExchangeGitHubCode_Errors(t *testing.T) {
 // GitHub user + verified email
 // ---------------------------------------------------------------------------
 
-// newGitHubAPIFake serves /user and /user/emails with canned bodies and points
-// the package URL vars at it. It records the Authorization header seen on each
-// path.
+// newGitHubAPIFake serves /user and /user/emails with canned bodies (status
+// 200) and points the package URL vars at it. It records the Authorization
+// header seen on each path.
 func newGitHubAPIFake(t *testing.T, userBody, emailsBody string) map[string]string {
+	t.Helper()
+	return newGitHubAPIFakeStatus(t, http.StatusOK, userBody, http.StatusOK, emailsBody)
+}
+
+// newGitHubAPIFakeStatus is newGitHubAPIFake with an explicit status per path.
+func newGitHubAPIFakeStatus(t *testing.T, userStatus int, userBody string, emailsStatus int, emailsBody string) map[string]string {
 	t.Helper()
 	auths := map[string]string{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/user", func(w http.ResponseWriter, r *http.Request) {
 		auths["/user"] = r.Header.Get("Authorization")
+		w.WriteHeader(userStatus)
 		_, _ = w.Write([]byte(userBody))
 	})
 	mux.HandleFunc("/user/emails", func(w http.ResponseWriter, r *http.Request) {
 		auths["/user/emails"] = r.Header.Get("Authorization")
+		w.WriteHeader(emailsStatus)
 		_, _ = w.Write([]byte(emailsBody))
 	})
 	srv := httptest.NewServer(mux)
@@ -169,8 +180,16 @@ func TestGetGitHubUser_UsesVerifiedPrimaryEmailLowercased(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getGitHubUser: %v", err)
 	}
-	if user.ID != 42 || user.Login != "octo" || user.Name != "Octo Cat" {
-		t.Errorf("unexpected profile: %+v", user)
+	want := models.OAuthUserInfo{
+		Provider:         models.ProviderGitHub,
+		ProviderID:       "42",
+		ProviderUsername: "octo",
+		Email:            "octo@example.com",
+		Name:             "Octo Cat",
+		AvatarURL:        "https://a/x.png",
+	}
+	if user != want {
+		t.Errorf("user = %+v, want %+v", user, want)
 	}
 	// SECURITY: the public /user email must be ignored in favor of the
 	// primary+verified address from /user/emails, normalized to lowercase.
@@ -184,12 +203,70 @@ func TestGetGitHubUser_UsesVerifiedPrimaryEmailLowercased(t *testing.T) {
 	}
 }
 
+func TestGetGitHubUser_NameFallsBackToLogin(t *testing.T) {
+	newGitHubAPIFake(t,
+		`{"id":7,"login":"octo"}`,
+		`[{"email":"octo@example.com","primary":true,"verified":true}]`,
+	)
+	user, err := getGitHubUser("tok")
+	if err != nil {
+		t.Fatalf("getGitHubUser: %v", err)
+	}
+	if user.Name != "octo" {
+		t.Errorf("Name = %q, want login fallback %q", user.Name, "octo")
+	}
+}
+
+// A missing GitHub id (0) must surface as an empty ProviderID so the shared
+// login tail rejects it, never as the literal "0".
+func TestGetGitHubUser_MissingIDYieldsEmptyProviderID(t *testing.T) {
+	newGitHubAPIFake(t,
+		`{"login":"octo"}`,
+		`[{"email":"octo@example.com","primary":true,"verified":true}]`,
+	)
+	user, err := getGitHubUser("tok")
+	if err != nil {
+		t.Fatalf("getGitHubUser: %v", err)
+	}
+	if user.ProviderID != "" {
+		t.Errorf("ProviderID = %q, want empty for a missing id", user.ProviderID)
+	}
+}
+
+// TestGetGitHubUser_RejectsNonOKStatus: an error status from either GitHub
+// endpoint is a fetch failure, even when its body is valid JSON.
+func TestGetGitHubUser_RejectsNonOKStatus(t *testing.T) {
+	okUser := `{"id":1,"login":"a"}`
+	okEmails := `[{"email":"a@example.com","primary":true,"verified":true}]`
+	cases := []struct {
+		name         string
+		userStatus   int
+		emailsStatus int
+	}{
+		{name: "/user returns 401", userStatus: http.StatusUnauthorized, emailsStatus: http.StatusOK},
+		{name: "/user/emails returns 401", userStatus: http.StatusOK, emailsStatus: http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			newGitHubAPIFakeStatus(t, c.userStatus, okUser, c.emailsStatus, okEmails)
+			user, err := getGitHubUser("tok")
+			if err == nil {
+				t.Fatalf("expected error, got user %+v", user)
+			}
+			if !strings.Contains(err.Error(), "status 401") {
+				t.Errorf("error = %v, want it to mention status 401", err)
+			}
+		})
+	}
+}
+
 func TestGetGitHubUser_Errors(t *testing.T) {
 	cases := []struct {
 		name        string
 		userBody    string
 		emailsBody  string
 		wantErrText string
+		wantErrIs   error
 	}{
 		{
 			name:       "malformed user JSON",
@@ -207,6 +284,13 @@ func TestGetGitHubUser_Errors(t *testing.T) {
 			userBody:    `{"id":1,"login":"a"}`,
 			emailsBody:  `[{"email":"not an email","primary":true,"verified":true}]`,
 			wantErrText: "invalid email format",
+			wantErrIs:   errInvalidProviderEmail,
+		},
+		{
+			name:       "no primary verified email is errEmailUnverified",
+			userBody:   `{"id":1,"login":"a"}`,
+			emailsBody: `[{"email":"a@example.com","primary":true,"verified":false}]`,
+			wantErrIs:  errEmailUnverified,
 		},
 	}
 	for _, c := range cases {
@@ -218,6 +302,9 @@ func TestGetGitHubUser_Errors(t *testing.T) {
 			}
 			if c.wantErrText != "" && !strings.Contains(err.Error(), c.wantErrText) {
 				t.Errorf("error = %v, want it to mention %q", err, c.wantErrText)
+			}
+			if c.wantErrIs != nil && !errors.Is(err, c.wantErrIs) {
+				t.Errorf("error = %v, want errors.Is %v", err, c.wantErrIs)
 			}
 		})
 	}
@@ -234,10 +321,11 @@ func TestGetGitHubUser_Errors(t *testing.T) {
 // only an address that is BOTH primary and verified is trusted.
 func TestGetGitHubPrimaryEmail_RequiresPrimaryAndVerified(t *testing.T) {
 	cases := []struct {
-		name      string
-		body      string
-		wantEmail string
-		wantErr   string
+		name           string
+		body           string
+		wantEmail      string
+		wantErr        string
+		wantUnverified bool // the rejection must be errEmailUnverified
 	}{
 		{
 			name:      "picks the primary verified address",
@@ -245,14 +333,16 @@ func TestGetGitHubPrimaryEmail_RequiresPrimaryAndVerified(t *testing.T) {
 			wantEmail: "b@example.com",
 		},
 		{
-			name:    "primary unverified plus verified non-primary is rejected",
-			body:    `[{"email":"attacker@victim.com","primary":true,"verified":false},{"email":"real@example.com","primary":false,"verified":true}]`,
-			wantErr: "no verified email",
+			name:           "primary unverified plus verified non-primary is rejected",
+			body:           `[{"email":"attacker@victim.com","primary":true,"verified":false},{"email":"real@example.com","primary":false,"verified":true}]`,
+			wantErr:        "no verified email",
+			wantUnverified: true,
 		},
 		{
-			name:    "empty list is rejected",
-			body:    `[]`,
-			wantErr: "no verified email",
+			name:           "empty list is rejected",
+			body:           `[]`,
+			wantErr:        "no verified email",
+			wantUnverified: true,
 		},
 		{
 			name: "malformed body is rejected",
@@ -277,6 +367,9 @@ func TestGetGitHubPrimaryEmail_RequiresPrimaryAndVerified(t *testing.T) {
 			}
 			if c.wantErr != "" && !strings.Contains(err.Error(), c.wantErr) {
 				t.Errorf("error = %v, want it to mention %q", err, c.wantErr)
+			}
+			if got := errors.Is(err, errEmailUnverified); got != c.wantUnverified {
+				t.Errorf("errors.Is(err, errEmailUnverified) = %v, want %v (err=%v)", got, c.wantUnverified, err)
 			}
 		})
 	}
@@ -380,8 +473,22 @@ func TestGetGoogleUser(t *testing.T) {
 		if gotAuth != "Bearer ya29" {
 			t.Errorf("Authorization = %q, want Bearer ya29", gotAuth)
 		}
-		if user.ID != "g-1" || user.Email != "alice@example.com" || !user.VerifiedEmail {
-			t.Errorf("unexpected user: %+v", user)
+		want := models.OAuthUserInfo{
+			Provider:   models.ProviderGoogle,
+			ProviderID: "g-1",
+			Email:      "alice@example.com",
+			Name:       "Alice",
+			AvatarURL:  "https://p/x.png",
+		}
+		if user != want {
+			t.Errorf("user = %+v, want %+v", user, want)
+		}
+	})
+
+	t.Run("unverified email is errEmailUnverified", func(t *testing.T) {
+		serveStatic(t, &googleUserinfoURL, http.StatusOK, `{"id":"g-1","email":"alice@example.com","verified_email":false}`)
+		if _, err := getGoogleUser("tok"); !errors.Is(err, errEmailUnverified) {
+			t.Errorf("err = %v, want errEmailUnverified", err)
 		}
 	})
 
@@ -392,9 +499,11 @@ func TestGetGoogleUser(t *testing.T) {
 		wantErrText string
 	}{
 		{name: "malformed JSON", status: http.StatusOK, body: `not-json`},
-		// An error status from Google carries a JSON error object with no email,
-		// which must be rejected rather than treated as an (empty) user.
-		{name: "error status without email", status: http.StatusUnauthorized, body: `{"error":{"code":401}}`, wantErrText: "invalid email format"},
+		// An error status from Google is rejected on its status, before the
+		// body (a JSON error object) is decoded.
+		{name: "error status", status: http.StatusUnauthorized, body: `{"error":{"code":401}}`, wantErrText: "status 401"},
+		// Even a well-formed user body is rejected when the status is not 2xx.
+		{name: "error status with user body", status: http.StatusUnauthorized, body: `{"id":"g-1","email":"a@example.com","verified_email":true}`, wantErrText: "status 401"},
 		{name: "invalid email format", status: http.StatusOK, body: `{"id":"g-1","email":"nope","verified_email":true}`, wantErrText: "invalid email format"},
 	}
 	for _, c := range cases {

@@ -2,10 +2,13 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
 // newOIDCFakeServer stands up an httptest server that serves canned
@@ -149,20 +152,56 @@ func TestGetOIDCUser(t *testing.T) {
 		userBody    string
 		wantErr     bool
 		wantErrText string
-		check       func(t *testing.T, u *oidcUser)
+		wantErrIs   error
+		check       func(t *testing.T, u models.OAuthUserInfo)
 	}{
 		{
 			name:       "success",
 			userStatus: http.StatusOK,
-			userBody:   `{"sub":"u1","email":"alice@example.com","email_verified":true,"name":"Alice"}`,
-			check: func(t *testing.T, u *oidcUser) {
-				if u.Sub != "u1" || u.Email != "alice@example.com" {
-					t.Errorf("unexpected user: %+v", u)
+			userBody:   `{"sub":"u1","email":"alice@example.com","email_verified":true,"name":"Alice","picture":"https://p/a.png"}`,
+			check: func(t *testing.T, u models.OAuthUserInfo) {
+				want := models.OAuthUserInfo{
+					Provider:   models.ProviderOIDC,
+					ProviderID: "u1",
+					Email:      "alice@example.com",
+					Name:       "Alice",
+					AvatarURL:  "https://p/a.png",
 				}
-				if !u.IsEmailVerified() {
-					t.Error("expected IsEmailVerified=true for bool true")
+				if u != want {
+					t.Errorf("user = %+v, want %+v", u, want)
 				}
 			},
+		},
+		{
+			name:       "email is lowercased",
+			userStatus: http.StatusOK,
+			userBody:   `{"sub":"u1","email":"Alice@Example.COM","email_verified":"true"}`,
+			check: func(t *testing.T, u models.OAuthUserInfo) {
+				if u.Email != "alice@example.com" {
+					t.Errorf("email = %q, want alice@example.com", u.Email)
+				}
+			},
+		},
+		{
+			name:       "unverified email is errEmailUnverified",
+			userStatus: http.StatusOK,
+			userBody:   `{"sub":"u1","email":"alice@example.com","email_verified":false}`,
+			wantErr:    true,
+			wantErrIs:  errEmailUnverified,
+		},
+		{
+			name:       "missing email_verified is errEmailUnverified",
+			userStatus: http.StatusOK,
+			userBody:   `{"sub":"u1","email":"alice@example.com"}`,
+			wantErr:    true,
+			wantErrIs:  errEmailUnverified,
+		},
+		{
+			name:       "invalid email is errInvalidProviderEmail",
+			userStatus: http.StatusOK,
+			userBody:   `{"sub":"u1","email":"not-an-email","email_verified":true}`,
+			wantErr:    true,
+			wantErrIs:  errInvalidProviderEmail,
 		},
 		{
 			name:        "non-200 returns error",
@@ -206,6 +245,9 @@ func TestGetOIDCUser(t *testing.T) {
 				}
 				if c.wantErrText != "" && !strings.Contains(err.Error(), c.wantErrText) {
 					t.Errorf("error should mention %q, got %v", c.wantErrText, err)
+				}
+				if c.wantErrIs != nil && !errors.Is(err, c.wantErrIs) {
+					t.Errorf("error = %v, want errors.Is %v", err, c.wantErrIs)
 				}
 				return
 			}

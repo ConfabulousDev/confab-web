@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
-	"github.com/ConfabulousDev/confab-web/internal/db/dbauth"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/validation"
@@ -28,8 +27,9 @@ type googleUser struct {
 // Google OAuth endpoints. Package-level vars (not consts) only so in-package
 // tests can point them at httptest servers; production never reassigns them.
 var (
-	googleTokenURL    = "https://oauth2.googleapis.com/token"
-	googleUserinfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
+	googleAuthorizeURL = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleTokenURL     = "https://oauth2.googleapis.com/token"
+	googleUserinfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
 // HandleGoogleLogin initiates Google OAuth flow
@@ -41,131 +41,47 @@ func HandleGoogleLogin(config *OAuthConfig) http.HandlerFunc {
 			return
 		}
 
-		authURL := fmt.Sprintf(
-			"https://accounts.google.com/o/oauth2/v2/auth?client_id=%s&redirect_uri=%s&response_type=code&state=%s&scope=%s",
-			url.QueryEscape(config.GoogleClientID),
-			url.QueryEscape(config.GoogleRedirectURL),
-			url.QueryEscape(state),
-			url.QueryEscape("openid email profile"),
-		)
-
-		// PKCE (S256): bind the auth code to this browser's verifier cookie (r9zn).
-		authURL += "&code_challenge=" + url.QueryEscape(challenge) + "&code_challenge_method=S256"
-
+		q := oidcAuthorizeQuery(config.GoogleClientID, config.GoogleRedirectURL, state, challenge)
 		if validEmail {
-			authURL += "&login_hint=" + url.QueryEscape(expectedEmail)
+			q.Set("login_hint", expectedEmail)
 		}
 
-		http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
+		http.Redirect(w, r, googleAuthorizeURL+"?"+q.Encode(), http.StatusTemporaryRedirect)
 	}
 }
 
-// HandleGoogleCallback handles the OAuth callback from Google.
-// Cross-provider validation (state+PKCE+code) and eligibility (email-domain +
-// user-cap) live in shared helpers (validateOAuthCallback, checkUserEligibility);
-// the provider-specific code exchange and user creation stay here.
+// HandleGoogleCallback handles the OAuth callback from Google: shared
+// state+PKCE validation, the Google code exchange and user fetch, then the
+// shared post-login tail (completeOAuthLogin).
 func HandleGoogleCallback(config *OAuthConfig, database *db.DB) http.HandlerFunc {
-	authStore := &dbauth.Store{DB: database}
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
-		ctx := r.Context()
-		frontendURL := config.FrontendURL
 
-		// Validate state + PKCE verifier + code (shared across providers).
 		code, codeVerifier, err := config.validateOAuthCallback(w, r)
 		if err != nil {
 			return
 		}
 
-		// Exchange code for access token
 		accessToken, err := exchangeGoogleCode(code, codeVerifier, config)
 		if err != nil {
 			log.Error("Failed to exchange Google code", "error", err)
-			errorURL := fmt.Sprintf("%s/login?error=google_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Failed to complete Google authentication. Please try again."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "google_error", "Failed to complete Google authentication. Please try again.")
 			return
 		}
 
-		// Get user info from Google
-		user, err := getGoogleUser(accessToken)
+		info, err := getGoogleUser(accessToken)
+		if errors.Is(err, errEmailUnverified) {
+			log.Warn("Google email not verified", "error", err)
+			config.redirectLoginError(w, r, "email_unverified", "Your Google email is not verified. Please verify your email and try again.")
+			return
+		}
 		if err != nil {
 			log.Error("Failed to get Google user", "error", err)
-			errorURL := fmt.Sprintf("%s/login?error=google_error&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Failed to retrieve user information from Google. Please try again."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
+			config.redirectLoginError(w, r, "google_error", "Failed to retrieve user information from Google. Please try again.")
 			return
 		}
 
-		// SECURITY: Reject unverified emails
-		if !user.VerifiedEmail {
-			log.Warn("Google email not verified", "email", user.Email)
-			errorURL := fmt.Sprintf("%s/login?error=email_unverified&error_description=%s",
-				frontendURL,
-				url.QueryEscape("Your Google email is not verified. Please verify your email and try again."))
-			http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
-			return
-		}
-
-		log.Info("Google OAuth user retrieved",
-			"google_id", user.ID,
-			"email", user.Email,
-			"name", user.Name)
-
-		// CF-483: never let the demo email log in via OAuth.
-		if isDemoLoginEmail(config.DemoIdentityEmail, user.Email) {
-			log.Warn("Google OAuth login attempt for demo identity rejected", "email", user.Email)
-			redirectDemoLoginRejected(w, r, frontendURL)
-			return
-		}
-
-		// Check email domain restriction + user cap (shared across providers).
-		if err := config.checkUserEligibility(ctx, database, user.Email); err != nil {
-			redirectUserIneligible(w, r, frontendURL, "google", user.Email, err)
-			return
-		}
-
-		// Find or create user in database
-		oauthInfo := models.OAuthUserInfo{
-			Provider:   models.ProviderGoogle,
-			ProviderID: user.ID,
-			Email:      user.Email,
-			Name:       user.Name,
-			AvatarURL:  user.Picture,
-		}
-		dbUser, err := authStore.FindOrCreateUserByOAuth(ctx, oauthInfo, config.AutoLinkEmail)
-		if err != nil {
-			if errors.Is(err, db.ErrAutoLinkDisabled) {
-				log.Warn("OAuth auto-link disabled; refusing to link to existing account", "email", oauthInfo.Email, "provider", "google")
-				errorURL := fmt.Sprintf("%s/login?error=account_exists&error_description=%s",
-					frontendURL,
-					url.QueryEscape("An account with this email already exists. Sign in with your original method."))
-				http.Redirect(w, r, errorURL, http.StatusTemporaryRedirect)
-				return
-			}
-			log.Error("Failed to create/find user in database", "error", err, "google_id", user.ID)
-			http.Error(w, "Failed to create user", http.StatusInternalServerError)
-			return
-		}
-
-		// w8tz: reject deactivated accounts BEFORE minting a session, so the
-		// login loop (app→401→login→app) can never start for an inactive user.
-		if dbUser.Status == models.UserStatusInactive {
-			log.Warn("OAuth login blocked for inactive user", "email", user.Email, "provider", "google")
-			redirectInactiveUser(w, r, frontendURL)
-			return
-		}
-
-		// Create web session and set the session cookie
-		if !config.startWebSession(ctx, w, authStore, dbUser.ID) {
-			return
-		}
-
-		// Handle email mismatch check and post-login redirect
-		expectedEmail, emailMismatch := config.checkExpectedEmailMismatch(w, r, user.Email, "google")
-		config.handlePostLoginRedirect(w, r, user.Email, expectedEmail, emailMismatch)
+		config.completeOAuthLogin(w, r, database, info)
 	}
 }
 
@@ -211,33 +127,30 @@ func exchangeGoogleCode(code, codeVerifier string, config *OAuthConfig) (string,
 	return result.AccessToken, nil
 }
 
-// getGoogleUser fetches user info from Google
-func getGoogleUser(accessToken string) (*googleUser, error) {
-	req, err := http.NewRequest("GET", googleUserinfoURL, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-
-	resp, err := oauthHTTPClient().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
+// getGoogleUser fetches the Google profile as a normalized OAuthUserInfo
+// (lowercased, validated email). An invalid email is errInvalidProviderEmail;
+// an unverified one is errEmailUnverified (both wrapped).
+func getGoogleUser(accessToken string) (models.OAuthUserInfo, error) {
 	var user googleUser
-	if err := json.NewDecoder(resp.Body).Decode(&user); err != nil {
-		return nil, err
+	if err := getBearerJSON(googleUserinfoURL, accessToken, "", &user); err != nil {
+		return models.OAuthUserInfo{}, err
 	}
 
 	// Normalize email to lowercase - emails are case-insensitive by convention (RFC 5321)
-	user.Email = strings.ToLower(user.Email)
-
-	// Validate email format
-	if !validation.IsValidEmail(user.Email) {
-		return nil, fmt.Errorf("invalid email format from Google: %q", user.Email)
+	email := strings.ToLower(user.Email)
+	if !validation.IsValidEmail(email) {
+		return models.OAuthUserInfo{}, fmt.Errorf("invalid email format from Google: %q: %w", email, errInvalidProviderEmail)
+	}
+	// SECURITY: Reject unverified emails
+	if !user.VerifiedEmail {
+		return models.OAuthUserInfo{}, fmt.Errorf("google email %q: %w", email, errEmailUnverified)
 	}
 
-	return &user, nil
+	return models.OAuthUserInfo{
+		Provider:   models.ProviderGoogle,
+		ProviderID: user.ID,
+		Email:      email,
+		Name:       user.Name,
+		AvatarURL:  user.Picture,
+	}, nil
 }

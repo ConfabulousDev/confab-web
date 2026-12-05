@@ -39,13 +39,19 @@ type fakeIdP struct {
 type callbackProvider struct {
 	name      string // "github" | "google" | "oidc"
 	errorCode string // provider-specific error code on exchange/user failure
-	path      string
-	handler   func(*auth.OAuthConfig, *db.DB) http.HandlerFunc
-	setup     func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig
-	// supportsUnverified is false for GitHub, whose unverified emails are
-	// rejected inside getGitHubUser (covered by the provider unit tests).
-	supportsUnverified bool
+	// Pinned error_description for each provider-specific rejection branch.
+	exchangeDesc   string // token exchange failed
+	fetchDesc      string // userinfo fetch failed
+	unverifiedDesc string // email_unverified
+	emptyIDDesc    string // the IdP returned no user id
+	path           string
+	handler        func(*auth.OAuthConfig, *db.DB) http.HandlerFunc
+	setup          func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig
 }
+
+// tailInvariantDesc is the shared login tail's description when a fetcher
+// hands it a user with no provider id (defence in depth).
+const tailInvariantDesc = "Failed to retrieve user information. Please try again."
 
 func tokenHandler(idp *fakeIdP) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -77,10 +83,14 @@ func writeJSONOrFail(w http.ResponseWriter, fail bool, v any) {
 
 var callbackProviders = []callbackProvider{
 	{
-		name:      "github",
-		errorCode: "github_error",
-		path:      "/auth/github/callback",
-		handler:   auth.HandleGitHubCallback,
+		name:           "github",
+		errorCode:      "github_error",
+		exchangeDesc:   "Failed to complete GitHub authentication. Please try again.",
+		fetchDesc:      "Failed to retrieve user information from GitHub. Please try again.",
+		unverifiedDesc: "Your GitHub email is not verified. Please verify your email and try again.",
+		emptyIDDesc:    tailInvariantDesc,
+		path:           "/auth/github/callback",
+		handler:        auth.HandleGitHubCallback,
 		setup: func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/token", tokenHandler(idp))
@@ -93,7 +103,7 @@ var callbackProviders = []callbackProvider{
 			})
 			mux.HandleFunc("/user/emails", func(w http.ResponseWriter, r *http.Request) {
 				writeJSONOrFail(w, idp.userFails, []map[string]any{
-					{"email": idp.identity.email, "primary": true, "verified": true},
+					{"email": idp.identity.email, "primary": true, "verified": idp.identity.verified},
 				})
 			})
 			srv := httptest.NewServer(mux)
@@ -103,11 +113,14 @@ var callbackProviders = []callbackProvider{
 		},
 	},
 	{
-		name:               "google",
-		errorCode:          "google_error",
-		path:               "/auth/google/callback",
-		handler:            auth.HandleGoogleCallback,
-		supportsUnverified: true,
+		name:           "google",
+		errorCode:      "google_error",
+		exchangeDesc:   "Failed to complete Google authentication. Please try again.",
+		fetchDesc:      "Failed to retrieve user information from Google. Please try again.",
+		unverifiedDesc: "Your Google email is not verified. Please verify your email and try again.",
+		emptyIDDesc:    tailInvariantDesc,
+		path:           "/auth/google/callback",
+		handler:        auth.HandleGoogleCallback,
 		setup: func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/token", tokenHandler(idp))
@@ -126,11 +139,15 @@ var callbackProviders = []callbackProvider{
 		},
 	},
 	{
-		name:               "oidc",
-		errorCode:          "oidc_error",
-		path:               "/auth/oidc/callback",
-		handler:            auth.HandleOIDCCallback,
-		supportsUnverified: true,
+		name:           "oidc",
+		errorCode:      "oidc_error",
+		exchangeDesc:   "Failed to complete SSO authentication. Please try again.",
+		fetchDesc:      "Failed to retrieve user information from SSO provider. Please try again.",
+		unverifiedDesc: "Your email is not verified by the SSO provider. Please verify your email and try again.",
+		// OIDC's fetcher already requires the sub claim, so this is a fetch failure.
+		emptyIDDesc: "Failed to retrieve user information from SSO provider. Please try again.",
+		path:        "/auth/oidc/callback",
+		handler:     auth.HandleOIDCCallback,
 		setup: func(t *testing.T, idp *fakeIdP) *auth.OAuthConfig {
 			var srv *httptest.Server
 			mux := http.NewServeMux()
@@ -195,6 +212,19 @@ func assertRedirect(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int
 func parseLoginRedirect(t *testing.T, rec *httptest.ResponseRecorder) url.Values {
 	t.Helper()
 	return assertRedirect(t, rec, http.StatusTemporaryRedirect, callbackFrontendURL+"/login")
+}
+
+// assertLoginError asserts a 307 to <frontend>/login carrying exactly the given
+// error code and description.
+func assertLoginError(t *testing.T, rec *httptest.ResponseRecorder, wantCode, wantDesc string) {
+	t.Helper()
+	q := parseLoginRedirect(t, rec)
+	if got := q.Get("error"); got != wantCode {
+		t.Errorf("error = %q, want %q", got, wantCode)
+	}
+	if got := q.Get("error_description"); got != wantDesc {
+		t.Errorf("error_description = %q, want %q", got, wantDesc)
+	}
 }
 
 func findCookie(rec *httptest.ResponseRecorder, name string) *http.Cookie {
@@ -275,9 +305,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				idp := alice()
 				idp.tokenFails = true
 				rec := serve(prepare(t, idp, nil))
-				if got := parseLoginRedirect(t, rec).Get("error"); got != p.errorCode {
-					t.Errorf("error = %q, want %q", got, p.errorCode)
-				}
+				assertLoginError(t, rec, p.errorCode, p.exchangeDesc)
 				assertNoSessionMinted(t, env, rec)
 			})
 
@@ -285,34 +313,37 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				idp := alice()
 				idp.userFails = true
 				rec := serve(prepare(t, idp, nil))
-				if got := parseLoginRedirect(t, rec).Get("error"); got != p.errorCode {
-					t.Errorf("error = %q, want %q", got, p.errorCode)
-				}
+				assertLoginError(t, rec, p.errorCode, p.fetchDesc)
 				assertNoSessionMinted(t, env, rec)
 			})
 
-			if p.supportsUnverified {
-				t.Run("unverified email is rejected", func(t *testing.T) {
-					idp := alice()
-					idp.identity.verified = false
-					rec := serve(prepare(t, idp, nil))
-					if got := parseLoginRedirect(t, rec).Get("error"); got != "email_unverified" {
-						t.Errorf("error = %q, want email_unverified", got)
-					}
-					assertNoSessionMinted(t, env, rec)
-					if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
-						t.Errorf("unverified login created %d user rows", n)
-					}
-				})
-			}
+			t.Run("unverified email is rejected", func(t *testing.T) {
+				idp := alice()
+				idp.identity.verified = false
+				rec := serve(prepare(t, idp, nil))
+				assertLoginError(t, rec, "email_unverified", p.unverifiedDesc)
+				assertNoSessionMinted(t, env, rec)
+				if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
+					t.Errorf("unverified login created %d user rows", n)
+				}
+			})
+
+			t.Run("missing provider user id is rejected", func(t *testing.T) {
+				idp := alice()
+				idp.identity.id = "" // GitHub: id 0; Google: id ""; OIDC: no sub
+				rec := serve(prepare(t, idp, nil))
+				assertLoginError(t, rec, p.errorCode, p.emptyIDDesc)
+				assertNoSessionMinted(t, env, rec)
+				if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
+					t.Errorf("id-less login created %d user rows", n)
+				}
+			})
 
 			t.Run("demo identity email is rejected", func(t *testing.T) {
 				config := prepare(t, alice(), nil)
 				config.DemoIdentityEmail = "Alice@Example.com"
 				rec := serve(config)
-				if got := parseLoginRedirect(t, rec).Get("error"); got != "access_denied" {
-					t.Errorf("error = %q, want access_denied", got)
-				}
+				assertLoginError(t, rec, "access_denied", "Your email domain is not permitted. Contact your administrator.")
 				assertNoSessionMinted(t, env, rec)
 				if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
 					t.Errorf("demo-email login created %d user rows", n)
@@ -323,13 +354,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				config := prepare(t, alice(), nil)
 				config.AllowedEmailDomains = []string{"corp.test"}
 				rec := serve(config)
-				q := parseLoginRedirect(t, rec)
-				if got := q.Get("error"); got != "access_denied" {
-					t.Errorf("error = %q, want access_denied", got)
-				}
-				if desc := q.Get("error_description"); desc != "Your email domain is not permitted. Contact your administrator." {
-					t.Errorf("error_description = %q", desc)
-				}
+				assertLoginError(t, rec, "access_denied", "Your email domain is not permitted. Contact your administrator.")
 				assertNoSessionMinted(t, env, rec)
 			})
 
@@ -338,13 +363,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				config := prepare(t, alice(), &one)
 				testutil.CreateTestUser(t, env, "existing@example.com", "Existing")
 				rec := serve(config)
-				q := parseLoginRedirect(t, rec)
-				if got := q.Get("error"); got != "access_denied" {
-					t.Errorf("error = %q, want access_denied", got)
-				}
-				if desc := q.Get("error_description"); desc != "This application has reached its user limit. Please contact the administrator." {
-					t.Errorf("error_description = %q", desc)
-				}
+				assertLoginError(t, rec, "access_denied", "This application has reached its user limit. Please contact the administrator.")
 				if n := countUsersByEmail(t, env, "alice@example.com"); n != 0 {
 					t.Errorf("over-cap login created %d user rows", n)
 				}
@@ -360,9 +379,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				existing := testutil.CreateTestUser(t, env, "alice@example.com", "Existing Alice")
 				config.AutoLinkEmail = false
 				rec := serve(config)
-				if got := parseLoginRedirect(t, rec).Get("error"); got != "account_exists" {
-					t.Errorf("error = %q, want account_exists", got)
-				}
+				assertLoginError(t, rec, "account_exists", "An account with this email already exists. Sign in with your original method.")
 				assertNoSessionMinted(t, env, rec)
 				if identities := countRows(t, env, `SELECT count(*) FROM user_identities WHERE user_id = $1`, existing.ID); identities != 1 {
 					t.Errorf("identities for existing user = %d, want 1 (no link)", identities)
@@ -388,9 +405,7 @@ func TestOAuthCallbacks_Integration(t *testing.T) {
 				}
 
 				rec := serve(config)
-				if got := parseLoginRedirect(t, rec).Get("error"); got != "account_inactive" {
-					t.Errorf("error = %q, want account_inactive", got)
-				}
+				assertLoginError(t, rec, "account_inactive", "Your account is not active. Please contact support.")
 				assertNoSessionMinted(t, env, rec)
 			})
 
@@ -460,9 +475,7 @@ func TestHandleOIDCCallback_DiscoveryFailure(t *testing.T) {
 	rec := httptest.NewRecorder()
 	auth.HandleOIDCCallback(config, nil).ServeHTTP(rec, callbackRequest("/auth/oidc/callback"))
 
-	if got := parseLoginRedirect(t, rec).Get("error"); got != "oidc_error" {
-		t.Errorf("error = %q, want oidc_error", got)
-	}
+	assertLoginError(t, rec, "oidc_error", "SSO provider is temporarily unavailable. Please try again later.")
 	if c := findCookie(rec, auth.SessionCookieName); c != nil {
 		t.Errorf("session cookie set on discovery failure: %+v", c)
 	}
@@ -476,11 +489,5 @@ func TestHandleOIDCCallback_InvalidEmailRejected(t *testing.T) {
 	rec := httptest.NewRecorder()
 	auth.HandleOIDCCallback(config, nil).ServeHTTP(rec, callbackRequest(oidc.path))
 
-	q := parseLoginRedirect(t, rec)
-	if got := q.Get("error"); got != "oidc_error" {
-		t.Errorf("error = %q, want oidc_error", got)
-	}
-	if desc := q.Get("error_description"); desc != "Invalid email received from SSO provider." {
-		t.Errorf("error_description = %q", desc)
-	}
+	assertLoginError(t, rec, "oidc_error", "Invalid email received from SSO provider.")
 }

@@ -715,6 +715,62 @@ func TestHandleGitHubLogin_AuthorizeURLRoundTrips(t *testing.T) {
 	}
 }
 
+// TestHandleGoogleLogin_AuthorizeURLRoundTrips: like the GitHub test, every
+// Google authorize-URL parameter survives a parse of the Location unchanged.
+func TestHandleGoogleLogin_AuthorizeURLRoundTrips(t *testing.T) {
+	config := OAuthConfig{
+		GoogleClientID:    "id&x=1",
+		GoogleRedirectURL: "http://localhost:8080/auth/google/callback?next=a&b=c#frag",
+	}
+	const email = "alice+tag@example.com"
+
+	req := httptest.NewRequest("GET", "/auth/google/login?email="+url.QueryEscape(email), nil)
+	rec := httptest.NewRecorder()
+	HandleGoogleLogin(&config).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTemporaryRedirect)
+	}
+	var stateCookie string
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "oauth_state" {
+			stateCookie = c.Value
+		}
+	}
+
+	u, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("authorize URL does not parse: %v", err)
+	}
+	if got := u.Scheme + "://" + u.Host + u.Path; got != "https://accounts.google.com/o/oauth2/v2/auth" {
+		t.Errorf("authorize endpoint = %q", got)
+	}
+	if u.Fragment != "" {
+		t.Errorf("authorize URL must have no fragment: %q", u.Fragment)
+	}
+	q := u.Query()
+	want := map[string]string{
+		"client_id":             config.GoogleClientID,
+		"redirect_uri":          config.GoogleRedirectURL,
+		"response_type":         "code",
+		"state":                 stateCookie,
+		"scope":                 "openid email profile",
+		"code_challenge_method": "S256",
+		"login_hint":            email,
+	}
+	for k, v := range want {
+		if got := q.Get(k); got != v {
+			t.Errorf("authorize URL param %s = %q, want %q", k, got, v)
+		}
+	}
+	if q.Get("code_challenge") == "" {
+		t.Error("authorize URL param code_challenge must be non-empty")
+	}
+	if len(q) != 8 {
+		t.Errorf("authorize URL has %d params, want exactly 8: %v", len(q), q)
+	}
+}
+
 // TestHandleGoogleLogin_EmailHint tests Google email login hint
 func TestHandleGoogleLogin_EmailHint(t *testing.T) {
 	config := OAuthConfig{

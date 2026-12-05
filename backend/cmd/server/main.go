@@ -307,10 +307,7 @@ func loadConfig(lookup lookupFunc) Config {
 		oauthConfig.OIDCClientID = oidcClientID
 		oauthConfig.OIDCClientSecret = oidcClientSecret
 		oauthConfig.OIDCRedirectURL = oidcRedirectURL
-		oauthConfig.OIDCDisplayName = lookup.get("OIDC_DISPLAY_NAME")
-		if oauthConfig.OIDCDisplayName == "" {
-			oauthConfig.OIDCDisplayName = "SSO"
-		}
+		oauthConfig.OIDCDisplayName = lookup.get("OIDC_DISPLAY_NAME") // empty → "SSO" (auth.EnabledOAuthProviders)
 		logger.Info("OIDC enabled (discovery deferred)", "issuer", oidcIssuerURL, "display_name", oauthConfig.OIDCDisplayName)
 	}
 
