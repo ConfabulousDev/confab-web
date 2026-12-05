@@ -39,7 +39,7 @@ In-memory token-bucket rate limiter with HTTP middleware for per-IP and per-user
 | Name | rps | burst | maxBuckets | Key func | Applied to |
 |------|-----|-------|------------|----------|------------|
 | `globalLimiter` | 100 | 200 | 100,000 | client IP (`Middleware`) | every request |
-| `authLimiter` | 1 | 30 | 5,000 | client IP (`HandlerFunc`) | login/callback, logout, password login, CLI authorize, device-code flow |
+| `authLimiter` | 1 | 30 | 5,000 | client IP (`Middleware` on the `/auth` route group) | every `/auth/*` route: login/callback, logout, password login, CLI authorize, device-code flow (including the `GET /auth/device` page) |
 | `uploadLimiter` | 2.78 | 2000 | 50,000 | `UserKeyFunc(auth.GetUserID)` | `/api/v1/sync/*` |
 | `validationLimiter` | 0.5 | 10 | 5,000 | client IP (`HandlerFunc`) | `GET /api/v1/auth/validate` |
 | `clientErrorLimiter` | 0.5 | 5 | 5,000 | client IP (`HandlerFunc`) | `POST /api/v1/client-errors` |

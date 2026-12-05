@@ -199,7 +199,7 @@ ALLOWED_ORIGINS=https://confab.yourdomain.com,https://staging.confab.yourdomain.
 **Settings:**
 ```go
 AllowedOrigins:   // From ALLOWED_ORIGINS env var
-AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
+AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"}
 ExposedHeaders:   []string{"Link"}
 AllowCredentials: true  // Allow cookies
@@ -329,11 +329,11 @@ UUIDs are parsed and validated by chi + Postgres; external IDs and emails go thr
 
 ### Request Body Validation
 
-Every route in [`internal/api/server.go`](internal/api/server.go) is wrapped with `withMaxBody(limit, handler)`. T-shirt-sized constants are defined in `server.go`:
+Every request body is size-capped in [`internal/api/server.go`](internal/api/server.go). A router-level middleware (`limitBodyForMethods`) caps every GET/HEAD/DELETE at `MaxBodyXS`; every POST/PUT/PATCH route wraps its handler in `withMaxBody(limit, handler)`. T-shirt-sized constants are defined in `server.go`:
 
 | Constant | Size | Typical use |
 |---|---|---|
-| `MaxBodyXS` | 2 KB | GETs, simple lookups |
+| `MaxBodyXS` | 2 KB | Every GET/HEAD/DELETE (router-wide), small POSTs |
 | `MaxBodyS` | 16 KB | Small POSTs (login, share create) |
 | `MaxBodyM` | 128 KB | Mid-sized writes (sync init/event, summary patch) |
 | `MaxBodyL` | 2 MB | Admin smart-recap prompt body |

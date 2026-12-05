@@ -147,3 +147,34 @@ func TestDeleteAccountHelpPage_ProviderNeutral(t *testing.T) {
 		t.Errorf("privacy page missing the neutral phrase 'session transcripts you've uploaded'")
 	}
 }
+
+// TestCORSPreflight_AllowsPATCH: browsers preflight PATCH (e.g. PATCH
+// /api/v1/sessions/{id}/title) in split-origin deployments, so the CORS
+// middleware must list it among the allowed methods (p0gh D1).
+func TestCORSPreflight_AllowsPATCH(t *testing.T) {
+	const origin = "https://app.example.com"
+	server := NewServer(&db.DB{}, &storage.S3Storage{}, Config{OAuth: &auth.OAuthConfig{}, AllowedOrigins: []string{origin}}, nil, BuildInfo{})
+	t.Cleanup(server.Close)
+	h := server.SetupRoutes()
+
+	preflight := func(method, reqOrigin string) string {
+		req := httptest.NewRequest(http.MethodOptions, "/api/v1/sessions/abc/title", nil)
+		req.Header.Set("Origin", reqOrigin)
+		req.Header.Set("Access-Control-Request-Method", method)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr.Header().Get("Access-Control-Allow-Methods")
+	}
+
+	for _, m := range []string{http.MethodPatch, http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+		if got := preflight(m, origin); !strings.Contains(got, m) {
+			t.Errorf("preflight %s from allowed origin: Access-Control-Allow-Methods = %q, want it to include %s", m, got, m)
+		}
+	}
+	if got := preflight(http.MethodPatch, "https://evil.example.com"); got != "" {
+		t.Errorf("preflight PATCH from disallowed origin: Access-Control-Allow-Methods = %q, want empty", got)
+	}
+	if got := preflight("TRACE", origin); got != "" {
+		t.Errorf("preflight TRACE: Access-Control-Allow-Methods = %q, want empty", got)
+	}
+}
