@@ -61,7 +61,7 @@ func TestSmartRecapLiveCompare(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			result, err := analyzer.Analyze(ctx, GenerateInput{Transcript: transcript, IDMap: idMap}, nil)
+			result, err := analyzer.Analyze(ctx, GenerateInput{Transcript: transcript, IDMap: idMap})
 			if err != nil {
 				t.Fatalf("%s (%s) failed: %v", v.provider, model, err)
 			}

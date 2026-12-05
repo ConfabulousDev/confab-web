@@ -293,3 +293,54 @@ func regenerateItems(t *testing.T, env *testutil.TestEnvironment, ownerID int64,
 	}
 	return items
 }
+
+// D3: a successful regenerate releases the worker's smart_recap quarantine,
+// as a successful first-view generation already does.
+func TestRegenerateSmartRecap_SuccessReleasesSmartRecapQuarantine(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	llm := newRegenLLM(t)
+	setRegenEnv(t, llm.URL, 20)
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user, sessionID := seedRegenClaudeSession(t, env, "regen-release")
+	quarantineBucket(t, env, sessionID, analytics.BucketSmartRecap)
+	quarantineBucket(t, env, sessionID, analytics.BucketSearchIndex)
+	token := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+
+	resp := postRegenerate(t, env, token, sessionID)
+	testutil.RequireStatus(t, resp, http.StatusOK)
+
+	if isQuarantined(t, env, sessionID, analytics.BucketSmartRecap) {
+		t.Error("a successful regenerate must release the smart_recap quarantine")
+	}
+	if !isQuarantined(t, env, sessionID, analytics.BucketSearchIndex) {
+		t.Error("regenerate must not release buckets it did not compute (search_index)")
+	}
+}
+
+// A refused regenerate (lock held) leaves the quarantine in place.
+func TestRegenerateSmartRecap_LockHeldKeepsQuarantine(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	llm := newRegenLLM(t)
+	setRegenEnv(t, llm.URL, 20)
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user, sessionID := seedRegenClaudeSession(t, env, "regen-release-locked")
+	quarantineBucket(t, env, sessionID, analytics.BucketSmartRecap)
+	if ok, err := analytics.NewStore(env.DB.Conn()).AcquireSmartRecapLock(context.Background(), sessionID, analytics.SmartRecapLockTimeoutSecs); err != nil || !ok {
+		t.Fatalf("AcquireSmartRecapLock = %v, %v; want true, nil", ok, err)
+	}
+	token := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+
+	resp := postRegenerate(t, env, token, sessionID)
+	testutil.RequireStatus(t, resp, http.StatusConflict)
+	if !isQuarantined(t, env, sessionID, analytics.BucketSmartRecap) {
+		t.Error("a regenerate refused with 409 must not release the smart_recap quarantine")
+	}
+}

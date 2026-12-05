@@ -81,6 +81,10 @@ type GenerateInput struct {
 	Transcript string         // pre-built XML transcript
 	IDMap      map[int]string // sequential ID -> message ID map
 	CardStats  map[string]any
+	// ClearMessageIDs zeroes every annotated item's MessageID before saving.
+	// Set from SessionProvider.ClearMessageIDs(): providers without stable
+	// frontend anchors (Codex) get plain-text items instead of broken links.
+	ClearMessageIDs bool
 }
 
 // GenerateResult contains the result of a generation attempt.
@@ -96,18 +100,8 @@ type GenerateResult struct {
 // If the lock cannot be acquired, it returns Skipped=true without an error.
 // The caller is responsible for checking staleness and quota before calling this.
 // If skipQuota is true, the quota increment is skipped (used for admin-triggered regeneration).
+// If input.ClearMessageIDs is true, annotated item message IDs are cleared before saving.
 func (g *SmartRecapGenerator) Generate(ctx context.Context, input GenerateInput, lockTimeoutSeconds int, skipQuota bool) *GenerateResult {
-	return g.generate(ctx, input, lockTimeoutSeconds, skipQuota, false)
-}
-
-// GenerateWithMessageIDClearing generates a smart recap and clears annotated
-// item message IDs before saving. Use this for providers that lack stable
-// frontend anchors.
-func (g *SmartRecapGenerator) GenerateWithMessageIDClearing(ctx context.Context, input GenerateInput, lockTimeoutSeconds int, skipQuota bool) *GenerateResult {
-	return g.generate(ctx, input, lockTimeoutSeconds, skipQuota, true)
-}
-
-func (g *SmartRecapGenerator) generate(ctx context.Context, input GenerateInput, lockTimeoutSeconds int, skipQuota bool, clearIDs bool) *GenerateResult {
 	// Build the vendor client first so a config error never takes the lock.
 	llm, err := newRecapLLM(g.config.Provider, g.config.APIKey, g.config.BaseURL)
 	if err != nil {
@@ -137,7 +131,7 @@ func (g *SmartRecapGenerator) generate(ctx context.Context, input GenerateInput,
 
 	genCtx, genCancel := context.WithTimeout(ctx, g.config.GenerationTimeout)
 	defer genCancel()
-	result, err := analyzer.Analyze(genCtx, input, input.CardStats)
+	result, err := analyzer.Analyze(genCtx, input)
 	if err != nil {
 		// Clear the lock so another request can try
 		// Use background context to ensure cleanup happens even if request was canceled
@@ -150,7 +144,7 @@ func (g *SmartRecapGenerator) generate(ctx context.Context, input GenerateInput,
 	// Providers whose ClearMessageIDs() is true have no stable per-message id.
 	// Zero MessageID on every annotated item so the frontend's SmartRecapCard
 	// short-circuit renders items as plain text instead of broken anchor links.
-	if clearIDs {
+	if input.ClearMessageIDs {
 		clearMessageIDs(result)
 	}
 

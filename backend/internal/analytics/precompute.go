@@ -354,7 +354,7 @@ func (p *Precomputer) parseInput(session StaleSession) ParseInput {
 
 // precomputeSmartRecap handles smart recap generation with line count and quota checks.
 // Returns an error if smart recap generation fails. Returns nil if skipped (up-to-date, quota exceeded, lock held).
-func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSession, input GenerateInput, clearMessageIDs bool) error {
+func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSession, input GenerateInput) error {
 	isAdminRegen := session.RegenRequestedAt != nil
 
 	// Get current smart recap card to check if up-to-date
@@ -381,13 +381,13 @@ func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSes
 		if err != nil {
 			return err
 		}
-		if p.config.SmartRecapQuota > 0 && quota.ComputeCount >= p.config.SmartRecapQuota {
+		if quota.Exceeded(p.config.SmartRecapQuota) {
 			return ErrQuotaExceeded
 		}
 	}
 
 	// Use the shared generator for the actual generation (handles lock, LLM call, save, quota increment)
-	result := p.smartRecapGenerator.generate(ctx, input, p.config.LockTimeoutSeconds, isAdminRegen, clearMessageIDs)
+	result := p.smartRecapGenerator.Generate(ctx, input, p.config.LockTimeoutSeconds, isAdminRegen)
 
 	// A lock-held skip is logged by the generator itself, which covers every
 	// caller (worker and API), so it needs no second line here.
@@ -764,11 +764,12 @@ func (p *Precomputer) PrecomputeSmartRecapOnly(ctx context.Context, session Stal
 	}
 
 	return p.precomputeSmartRecap(ctx, session, GenerateInput{
-		SessionID:  session.SessionID,
-		UserID:     session.UserID,
-		LineCount:  session.TotalLines,
-		Transcript: transcript,
-		IDMap:      idMap,
-		CardStats:  cardStats,
-	}, sp.ClearMessageIDs())
+		SessionID:       session.SessionID,
+		UserID:          session.UserID,
+		LineCount:       session.TotalLines,
+		Transcript:      transcript,
+		IDMap:           idMap,
+		CardStats:       cardStats,
+		ClearMessageIDs: sp.ClearMessageIDs(),
+	})
 }

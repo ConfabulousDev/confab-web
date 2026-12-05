@@ -193,7 +193,7 @@ Precomputes analytics and smart recaps in the background.
 
 ### Sessions that keep failing
 
-If a session fails the same kind of background work (analytics cards, smart recap, search index or title repair) 5 times in a row, the worker quarantines it for that work and stops retrying, so other sessions keep getting processed. A worker crash during an attempt counts as a failure; a smart recap quota skip doesn't. Super-admins can see quarantined sessions, with their last error, under **Admin → Precompute Failures**, and release one or all of them once the cause is fixed. Viewing a session also releases its analytics and smart recap quarantines when the on-view compute succeeds. After an outage (database, storage or LLM provider down for a few hours), use **Release all**.
+If a session fails the same kind of background work (analytics cards, smart recap, search index or title repair) 5 times in a row, the worker quarantines it for that work and stops retrying, so other sessions keep getting processed. A worker crash during an attempt counts as a failure; a smart recap quota skip doesn't. Super-admins can see quarantined sessions, with their last error, under **Admin → Precompute Failures**, and release one or all of them once the cause is fixed. Viewing a session also releases its analytics and smart recap quarantines when the on-view compute succeeds, and a successful smart recap regenerate releases its smart recap quarantine. After an outage (database, storage or LLM provider down for a few hours), use **Release all**.
 
 Run one worker process. On startup the worker counts any attempt left unfinished as a crash, so a second concurrent worker would count the first one's work as failures.
 

@@ -585,7 +585,7 @@ func TestSmartRecapAnalyzer_AnalyzeParsesAnyVendorOutput(t *testing.T) {
 	result, err := analyzer.Analyze(context.Background(), GenerateInput{
 		Transcript: "<transcript>hello</transcript>",
 		IDMap:      map[int]string{1: "uuid-1"},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("Analyze: %v", err)
 	}
@@ -609,7 +609,7 @@ func TestSmartRecapAnalyzer_AnalyzeParsesAnyVendorOutput(t *testing.T) {
 func TestSmartRecapAnalyzer_AnalyzePropagatesLLMError(t *testing.T) {
 	boom := errors.New("boom")
 	analyzer := newSmartRecapAnalyzer(&fakeRecapLLM{err: boom}, "m", smartRecapAnalyzerConfig{})
-	_, err := analyzer.Analyze(context.Background(), GenerateInput{Transcript: "x"}, nil)
+	_, err := analyzer.Analyze(context.Background(), GenerateInput{Transcript: "x"})
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want wrapped boom", err)
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -92,40 +93,80 @@ func providerParseInput(database *db.DB, store *storage.S3Storage, sessionID str
 	}
 }
 
-// providerTranscriptForRecap walks the provider through Parse →
-// PrepareTranscript and returns the XML + idMap for the smart-recap LLM.
-// Returns ("", nil) on any error or empty session.
-func providerTranscriptForRecap(ctx context.Context, database *db.DB, store *storage.S3Storage, sessionID string, sessionUserID int64, sessionProvider, externalID string, log *slog.Logger) (string, map[int]string) {
-	sp, err := analytics.ProviderFor(sessionProvider)
-	if err != nil {
-		log.Error("provider lookup failed for smart recap transcript", "error", err, "session_id", sessionID)
-		return "", nil
+// recapDeps are a handler's dependencies for smart recap generation.
+type recapDeps struct {
+	database       *db.DB
+	analyticsStore *analytics.Store
+	store          *storage.S3Storage
+	generator      *analytics.SmartRecapGenerator
+	config         analytics.SmartRecapConfig
+}
+
+// newRecapDeps builds a handler's smart recap dependencies, including its generator.
+func newRecapDeps(database *db.DB, analyticsStore *analytics.Store, store *storage.S3Storage, config analytics.SmartRecapConfig) recapDeps {
+	return recapDeps{
+		database:       database,
+		analyticsStore: analyticsStore,
+		store:          store,
+		generator:      analytics.NewSmartRecapGenerator(analyticsStore, database, config.GeneratorConfig()),
+		config:         config,
 	}
-	rollout, err := sp.Parse(ctx, providerParseInput(database, store, sessionID, sessionUserID, sessionProvider, externalID))
+}
+
+// recapSession is the session a smart recap is generated for, plus the
+// computed cards the LLM sees as context.
+type recapSession struct {
+	id         string
+	userID     int64 // the owner; generation is charged to their quota
+	provider   string
+	externalID string
+	lineCount  int64
+	cardStats  map[string]any
+}
+
+// buildRecapInput walks the session's provider through Parse →
+// PrepareTranscript and returns the generator input, with ClearMessageIDs
+// taken from the provider. Returns false on any error or an empty transcript.
+func buildRecapInput(ctx context.Context, d recapDeps, s recapSession, log *slog.Logger) (analytics.GenerateInput, bool) {
+	sp, err := analytics.ProviderFor(s.provider)
 	if err != nil {
-		log.Error("Failed to parse session for smart recap", "error", err, "session_id", sessionID)
-		return "", nil
+		log.Error("provider lookup failed for smart recap transcript", "error", err, "session_id", s.id)
+		return analytics.GenerateInput{}, false
+	}
+	rollout, err := sp.Parse(ctx, providerParseInput(d.database, d.store, s.id, s.userID, s.provider, s.externalID))
+	if err != nil {
+		log.Error("Failed to parse session for smart recap", "error", err, "session_id", s.id)
+		return analytics.GenerateInput{}, false
 	}
 	if rollout == nil {
-		return "", nil
+		return analytics.GenerateInput{}, false
 	}
 	transcript, idMap, err := sp.PrepareTranscript(ctx, rollout)
 	if err != nil {
-		log.Error("Failed to prepare transcript for smart recap", "error", err, "session_id", sessionID)
-		return "", nil
+		log.Error("Failed to prepare transcript for smart recap", "error", err, "session_id", s.id)
+		return analytics.GenerateInput{}, false
 	}
-	return transcript, idMap
+	if transcript == "" {
+		return analytics.GenerateInput{}, false
+	}
+	return analytics.GenerateInput{
+		SessionID:       s.id,
+		UserID:          s.userID,
+		LineCount:       s.lineCount,
+		Transcript:      transcript,
+		IDMap:           idMap,
+		CardStats:       s.cardStats,
+		ClearMessageIDs: sp.ClearMessageIDs(),
+	}, true
 }
 
-// providerClearMessageIDs reports whether the smart recap card should clear
-// per-item MessageIDs. Unregistered providers default to false (preserves
-// historical Claude behavior).
-func providerClearMessageIDs(provider string) bool {
-	sp, err := analytics.ProviderFor(provider)
-	if err != nil {
-		return false
+// quotaInfo is the owner-only quota summary for used computes against limit.
+func quotaInfo(used, limit int) *analytics.SmartRecapQuotaInfo {
+	return &analytics.SmartRecapQuotaInfo{
+		Used:     used,
+		Limit:    limit,
+		Exceeded: (&recapquota.Quota{ComputeCount: used}).Exceeded(limit),
 	}
-	return sp.ClearMessageIDs()
 }
 
 // HandleGetSessionAnalytics returns computed analytics for a session.
@@ -147,7 +188,7 @@ func providerClearMessageIDs(provider string) bool {
 func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapConfig analytics.SmartRecapConfig) http.HandlerFunc {
 	analyticsStore := analytics.NewStore(database.Conn())
 	sessionStore := &dbsession.Store{DB: database}
-	smartRecapGenerator := analytics.NewSmartRecapGenerator(analyticsStore, database, recapConfig.GeneratorConfig())
+	recap := newRecapDeps(database, analyticsStore, store, recapConfig)
 	computer := &analyticsComputer{database: database, store: store, analyticsStore: analyticsStore, sessionStore: sessionStore}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -239,21 +280,18 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 				log.Error("Failed to get session info for smart recap", "error", err, "session_id", sessionID)
 			} else {
 				attachOrGenerateSmartRecap(r.Context(), &smartRecapContext{
-					database:        database,
-					analyticsStore:  analyticsStore,
-					store:           store,
-					config:          recapConfig,
-					generator:       smartRecapGenerator,
-					sessionID:       sessionID,
-					sessionUserID:   sessionUserID,
-					sessionProvider: sessionProvider,
-					externalID:      externalID,
-					lineCount:       totalLineCount,
-					cardStats:       response.Cards,
-					response:        response,
-					log:             log,
-					isOwner:         result.AccessInfo.AccessType == db.SessionAccessOwner,
-					clearMessageIDs: providerClearMessageIDs(sessionProvider),
+					deps: recap,
+					session: recapSession{
+						id:         sessionID,
+						userID:     sessionUserID,
+						provider:   sessionProvider,
+						externalID: externalID,
+						lineCount:  totalLineCount,
+						cardStats:  response.Cards,
+					},
+					response: response,
+					log:      log,
+					isOwner:  result.AccessInfo.AccessType == db.SessionAccessOwner,
 				})
 			}
 		}
@@ -370,25 +408,43 @@ func releasePrecomputeQuarantine(ctx context.Context, store *analytics.Store, se
 
 // smartRecapContext groups the parameters needed for smart recap attachment/generation.
 type smartRecapContext struct {
-	database        *db.DB
-	analyticsStore  *analytics.Store
-	store           *storage.S3Storage
-	config          analytics.SmartRecapConfig
-	generator       *analytics.SmartRecapGenerator
-	sessionID       string
-	sessionUserID   int64
-	sessionProvider string
-	externalID      string
-	lineCount       int64
-	cardStats       map[string]any // computed card data for LLM context
-	response        *analytics.AnalyticsResponse
-	log             *slog.Logger
-	isOwner         bool
-	// clearMessageIDs zeroes out the per-item MessageID in the generated recap.
-	// Set from SessionProvider.ClearMessageIDs() — providers without stable
-	// frontend anchors (Codex) request this so the SmartRecapCard renders
-	// items as plain text instead of broken deep-links.
-	clearMessageIDs bool
+	deps     recapDeps
+	session  recapSession
+	response *analytics.AnalyticsResponse
+	log      *slog.Logger
+	isOwner  bool
+}
+
+var (
+	// errRecapLockHeld: another generation holds the session's recap lock.
+	errRecapLockHeld = errors.New("smart recap lock held")
+	// errRecapNoTranscript: the transcript could not be built (logged by buildRecapInput).
+	errRecapNoTranscript = errors.New("smart recap transcript unavailable")
+)
+
+// generateSmartRecap runs the lock precheck, input build, generation and
+// quarantine release shared by the first-view attach path and the owner
+// regenerate endpoint. Callers do their own auth and quota gating and map the
+// returned error to their response. existing is the stored card, or nil.
+func generateSmartRecap(ctx context.Context, d recapDeps, s recapSession, existing *analytics.SmartRecapCardRecord, log *slog.Logger) (*analytics.GenerateResult, error) {
+	if existing != nil && !existing.CanAcquireLock(d.config.LockTimeoutSeconds) {
+		return nil, errRecapLockHeld
+	}
+	input, ok := buildRecapInput(ctx, d, s, log)
+	if !ok {
+		return nil, errRecapNoTranscript
+	}
+	result := d.generator.Generate(ctx, input, d.config.LockTimeoutSeconds, false)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.Skipped {
+		return nil, errRecapLockHeld
+	}
+	releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(ctx), DatabaseTimeout)
+	releasePrecomputeQuarantine(releaseCtx, d.analyticsStore, s.id, analytics.BucketSmartRecap, log)
+	releaseCancel()
+	return result, nil
 }
 
 // attachOrGenerateSmartRecap adds smart recap to the analytics response.
@@ -397,7 +453,7 @@ type smartRecapContext struct {
 // Staleness-based regeneration is handled by background worker and manual regenerate endpoint.
 // The transcript is downloaded and built via streaming only when generation is needed.
 // isOwner controls whether quota info is included in the response (private to owner).
-// cardStats contains the computed analytics cards to include in the LLM prompt for context.
+// session.cardStats contains the computed analytics cards to include in the LLM prompt for context.
 // If smart recap generation fails, an error is added to response.CardErrors for graceful degradation.
 func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 	addCardError := func(errMsg string) {
@@ -406,13 +462,14 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 		}
 		sc.response.CardErrors["smart_recap"] = errMsg
 	}
+	cfg := sc.deps.config
 
 	dbCtx, cancel := context.WithTimeout(ctx, DatabaseTimeout)
 	defer cancel()
 
-	smartCard, err := sc.analyticsStore.GetSmartRecapCard(dbCtx, sc.sessionID)
+	smartCard, err := sc.deps.analyticsStore.GetSmartRecapCard(dbCtx, sc.session.id)
 	if err != nil {
-		sc.log.Error("Failed to get smart recap card", "error", err, "session_id", sc.sessionID)
+		sc.log.Error("Failed to get smart recap card", "error", err, "session_id", sc.session.id)
 		addCardError("Failed to load smart recap")
 		return
 	}
@@ -420,15 +477,11 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 	// Get quota info — needed for generation decisions, but only expose to owner.
 	// Quota is tracked against the session owner, not the viewer.
 	// GetOrCreate atomically resets count if month is stale.
-	quota, err := recapquota.GetOrCreate(dbCtx, sc.database.Conn(), sc.sessionUserID)
+	quota, err := recapquota.GetOrCreate(dbCtx, sc.deps.database.Conn(), sc.session.userID)
 	if err != nil {
-		sc.log.Error("Failed to get smart recap quota", "error", err, "user_id", sc.sessionUserID)
-	} else if quotaEnabled(sc.config) && sc.isOwner {
-		sc.response.SmartRecapQuota = &analytics.SmartRecapQuotaInfo{
-			Used:     quota.ComputeCount,
-			Limit:    sc.config.QuotaLimit,
-			Exceeded: quota.ComputeCount >= sc.config.QuotaLimit,
-		}
+		sc.log.Error("Failed to get smart recap quota", "error", err, "user_id", sc.session.userID)
+	} else if quotaEnabled(cfg) && sc.isOwner {
+		sc.response.SmartRecapQuota = quotaInfo(quota.ComputeCount, cfg.QuotaLimit)
 	}
 
 	if smartCard.HasValidVersion() {
@@ -436,8 +489,9 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 		return
 	}
 
-	// No valid card exists — generate first-time if quota allows.
-	if quotaEnabled(sc.config) && quota != nil && quota.ComputeCount >= sc.config.QuotaLimit {
+	// No valid card exists — generate first-time if quota allows. A nil quota
+	// (lookup failed above) is never exceeded, so generation still runs.
+	if quota.Exceeded(cfg.QuotaLimit) {
 		if smartCard != nil {
 			addSmartRecapToResponse(sc.response, smartCard)
 		} else {
@@ -450,45 +504,19 @@ func attachOrGenerateSmartRecap(ctx context.Context, sc *smartRecapContext) {
 		return
 	}
 
-	if smartCard != nil && !smartCard.CanAcquireLock(sc.config.LockTimeoutSeconds) {
+	genResult, err := generateSmartRecap(ctx, sc.deps, sc.session, smartCard, sc.log)
+	switch {
+	case errors.Is(err, errRecapLockHeld):
 		return
-	}
-
-	transcript, idMap := providerTranscriptForRecap(ctx, sc.database, sc.store, sc.sessionID, sc.sessionUserID, sc.sessionProvider, sc.externalID, sc.log)
-	if transcript == "" {
+	case errors.Is(err, errRecapNoTranscript):
 		addCardError("Failed to download transcript for smart recap")
 		return
-	}
-
-	input := analytics.GenerateInput{
-		SessionID:  sc.sessionID,
-		UserID:     sc.sessionUserID,
-		LineCount:  sc.lineCount,
-		Transcript: transcript,
-		IDMap:      idMap,
-		CardStats:  sc.cardStats,
-	}
-	var genResult *analytics.GenerateResult
-	if sc.clearMessageIDs {
-		genResult = sc.generator.GenerateWithMessageIDClearing(ctx, input, sc.config.LockTimeoutSeconds, false)
-	} else {
-		genResult = sc.generator.Generate(ctx, input, sc.config.LockTimeoutSeconds, false)
-	}
-	if genResult.Error != nil {
-		sc.log.Error("Failed to generate smart recap", "error", genResult.Error, "session_id", sc.sessionID)
+	case err != nil:
+		sc.log.Error("Failed to generate smart recap", "error", err, "session_id", sc.session.id)
 		addCardError("Failed to generate smart recap")
 		return
 	}
-	if genResult.Skipped {
-		return
-	}
-	releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(ctx), DatabaseTimeout)
-	releasePrecomputeQuarantine(releaseCtx, sc.analyticsStore, sc.sessionID, analytics.BucketSmartRecap, sc.log)
-	releaseCancel()
-	addSmartRecapToResponse(sc.response, genResult.Card)
-	if genResult.SuggestedTitle != "" {
-		sc.response.SuggestedSessionTitle = &genResult.SuggestedTitle
-	}
+	addGeneratedRecapToResponse(sc.response, genResult)
 }
 
 // attachSuggestedTitle fetches and attaches the suggested session title to the response.
@@ -506,6 +534,15 @@ func attachSuggestedTitle(database *db.DB, sessionID string, response *analytics
 		`SELECT suggested_session_title FROM sessions WHERE id = $1`, sessionID,
 	).Scan(&suggestedTitle); err == nil && suggestedTitle.Valid {
 		response.SuggestedSessionTitle = &suggestedTitle.String
+	}
+}
+
+// addGeneratedRecapToResponse adds a freshly generated recap and its
+// suggested title (if the LLM produced one) to the response.
+func addGeneratedRecapToResponse(response *analytics.AnalyticsResponse, result *analytics.GenerateResult) {
+	addSmartRecapToResponse(response, result.Card)
+	if result.SuggestedTitle != "" {
+		response.SuggestedSessionTitle = &result.SuggestedTitle
 	}
 }
 
@@ -531,7 +568,7 @@ func addSmartRecapToResponse(response *analytics.AnalyticsResponse, card *analyt
 func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recapConfig analytics.SmartRecapConfig) http.HandlerFunc {
 	analyticsStore := analytics.NewStore(database.Conn())
 	sessionStore := &dbsession.Store{DB: database}
-	smartRecapGenerator := analytics.NewSmartRecapGenerator(analyticsStore, database, recapConfig.GeneratorConfig())
+	recap := newRecapDeps(database, analyticsStore, store, recapConfig)
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
@@ -588,7 +625,7 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 			return
 		}
 
-		if quotaEnabled(recapConfig) && quota.ComputeCount >= recapConfig.QuotaLimit {
+		if quota.Exceeded(recapConfig.QuotaLimit) {
 			respondError(w, http.StatusForbidden, "Recap generation limit reached")
 			return
 		}
@@ -596,10 +633,6 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 		smartCard, err := analyticsStore.GetSmartRecapCard(dbCtx, sessionID)
 		if err != nil {
 			log.Error("Failed to get smart recap card", "error", err, "session_id", sessionID)
-		}
-		if smartCard != nil && !smartCard.CanAcquireLock(recapConfig.LockTimeoutSeconds) {
-			respondError(w, http.StatusConflict, "Generation already in progress")
-			return
 		}
 
 		cached, err := analyticsStore.GetCards(dbCtx, sessionID)
@@ -611,40 +644,24 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 			cardStats = cached.ToResponse().Cards
 		}
 
-		sp, err := analytics.ProviderFor(sessionProvider)
-		if err != nil {
-			log.Error("provider lookup failed for smart recap regenerate", "error", err, "session_id", sessionID, "provider", sessionProvider)
-			respondError(w, http.StatusInternalServerError, "unsupported provider")
+		genResult, err := generateSmartRecap(r.Context(), recap, recapSession{
+			id:         sessionID,
+			userID:     sessionUserID,
+			provider:   sessionProvider,
+			externalID: externalID,
+			lineCount:  totalLineCount,
+			cardStats:  cardStats,
+		}, smartCard, log)
+		switch {
+		case errors.Is(err, errRecapLockHeld):
+			respondError(w, http.StatusConflict, "Generation already in progress")
 			return
-		}
-
-		transcript, idMap := providerTranscriptForRecap(r.Context(), database, store, sessionID, sessionUserID, sessionProvider, externalID, log)
-		if transcript == "" {
+		case errors.Is(err, errRecapNoTranscript):
 			respondError(w, http.StatusInternalServerError, "Failed to download transcript")
 			return
-		}
-
-		input := analytics.GenerateInput{
-			SessionID:  sessionID,
-			UserID:     sessionUserID,
-			LineCount:  totalLineCount,
-			Transcript: transcript,
-			IDMap:      idMap,
-			CardStats:  cardStats,
-		}
-		var genResult *analytics.GenerateResult
-		if sp.ClearMessageIDs() {
-			genResult = smartRecapGenerator.GenerateWithMessageIDClearing(r.Context(), input, recapConfig.LockTimeoutSeconds, false)
-		} else {
-			genResult = smartRecapGenerator.Generate(r.Context(), input, recapConfig.LockTimeoutSeconds, false)
-		}
-		if genResult.Error != nil {
-			log.Error("Failed to generate smart recap", "error", genResult.Error, "session_id", sessionID)
+		case err != nil:
+			log.Error("Failed to generate smart recap", "error", err, "session_id", sessionID)
 			respondError(w, http.StatusInternalServerError, "Failed to generate smart recap")
-			return
-		}
-		if genResult.Skipped {
-			respondError(w, http.StatusConflict, "Generation already in progress")
 			return
 		}
 
@@ -652,16 +669,10 @@ func HandleRegenerateSmartRecap(database *db.DB, store *storage.S3Storage, recap
 			Cards: make(map[string]any),
 		}
 		if quotaEnabled(recapConfig) {
-			response.SmartRecapQuota = &analytics.SmartRecapQuotaInfo{
-				Used:     quota.ComputeCount + 1,
-				Limit:    recapConfig.QuotaLimit,
-				Exceeded: quota.ComputeCount+1 >= recapConfig.QuotaLimit,
-			}
+			// This generation spent one compute after quota was read.
+			response.SmartRecapQuota = quotaInfo(quota.ComputeCount+1, recapConfig.QuotaLimit)
 		}
-		addSmartRecapToResponse(response, genResult.Card)
-		if genResult.SuggestedTitle != "" {
-			response.SuggestedSessionTitle = &genResult.SuggestedTitle
-		}
+		addGeneratedRecapToResponse(response, genResult)
 		respondJSON(w, http.StatusOK, response)
 	}
 }

@@ -16,6 +16,12 @@ type Quota struct {
 	CreatedAt     time.Time
 }
 
+// Exceeded reports whether q has used up a cap of limit computes. A nil quota
+// (unknown usage) or a limit <= 0 (no cap configured) is never exceeded.
+func (q *Quota) Exceeded(limit int) bool {
+	return q != nil && limit > 0 && q.ComputeCount >= limit
+}
+
 // CurrentMonth returns the current month string in "YYYY-MM" format (UTC).
 func CurrentMonth() string {
 	return time.Now().UTC().Format("2006-01")
