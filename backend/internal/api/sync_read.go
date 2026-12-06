@@ -75,15 +75,6 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 	session := result.Session
 	isOwner := result.AccessInfo.AccessType == db.SessionAccessOwner
 
-	// Get the session's user_id, external_id, and provider for the S3 path
-	sessionStore := &dbsession.Store{DB: s.db}
-	sessionUserID, externalID, provider, err := sessionStore.GetSessionOwnerExternalIDAndProvider(dbCtx, sessionID)
-	if err != nil {
-		log.Error("Failed to get session info", "error", err, "session_id", sessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to get session info")
-		return
-	}
-
 	// Find file in session and get last_synced_line for short-circuit optimization
 	var fileInfo *db.SyncFileDetail
 	for i := range session.Files {
@@ -109,7 +100,8 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 	listCtx, listCancel := context.WithTimeout(r.Context(), StorageTimeout)
 	defer listCancel()
 
-	chunkKeys, err := s.storage.ListChunks(listCtx, sessionUserID, provider, externalID, fileName)
+	owner := result.owner()
+	chunkKeys, err := s.storage.ListChunks(listCtx, owner.userID, owner.provider, owner.externalID, fileName)
 	if err != nil {
 		log.Error("Failed to list chunks", "error", err, "session_id", sessionID, "file_name", fileName)
 		respondStorageError(w, err, "Failed to list chunks")
@@ -125,6 +117,7 @@ func (s *Server) handleCanonicalSyncFileRead(w http.ResponseWriter, r *http.Requ
 	// This corrects any drift from races or failed uploads
 	// Only do this when lineOffset == 0 (full read) to avoid extra DB calls on incremental fetches
 	if isOwner && lineOffset == 0 {
+		sessionStore := &dbsession.Store{DB: s.db}
 		// Get current chunk_count from DB for comparison
 		syncState, err := sessionStore.GetSyncFileState(dbCtx, sessionID, fileName)
 		if err == nil {

@@ -11,7 +11,6 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/db"
-	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
@@ -87,17 +86,10 @@ func (s *Server) handleCondensedTranscript(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Get session owner info for S3 path
-	sessionStore := &dbsession.Store{DB: s.db}
-	sessionUserID, externalID, sessionProvider, err := sessionStore.GetSessionOwnerExternalIDAndProvider(dbCtx, sessionID)
-	if err != nil {
-		log.Error("Failed to get session owner info", "error", err, "session_id", sessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to get session info")
-		return
-	}
+	owner := result.owner()
 
 	// Download and build condensed transcript (no per-message truncation)
-	mainTF, dlErr := downloadMainFromFiles(r.Context(), s.storage, files, sessionUserID, sessionProvider, externalID)
+	mainTF, dlErr := downloadMainFromFiles(r.Context(), s.storage, files, owner.userID, owner.provider, owner.externalID)
 	if dlErr != nil || mainTF == nil {
 		log.Error("Failed to download transcript", "error", dlErr, "session_id", sessionID)
 		respondError(w, http.StatusInternalServerError, "Failed to download transcript")
@@ -109,7 +101,7 @@ func (s *Server) handleCondensedTranscript(w http.ResponseWriter, r *http.Reques
 
 	// Stream agent files one at a time (same pattern as analytics handler)
 	agentInfos := agentInfosFromFiles(files)
-	download := newAPIAgentDownloader(s.storage, sessionUserID, sessionProvider, externalID)
+	download := newAPIAgentDownloader(s.storage, owner.userID, owner.provider, owner.externalID)
 	provider := analytics.NewAgentProvider(agentInfos, download, storage.MaxAgentFiles)
 	for {
 		agent, err := provider(r.Context())
@@ -289,22 +281,14 @@ func (s *Server) handleDownloadSessionFile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Get session owner info for S3 path
-	sessionStore := &dbsession.Store{DB: s.db}
-	sessionUserID, externalID, sessionProvider, err := sessionStore.GetSessionOwnerExternalIDAndProvider(dbCtx, sessionID)
-	if err != nil {
-		log.Error("Failed to get session owner info", "error", err, "session_id", sessionID)
-		respondError(w, http.StatusInternalServerError, "Failed to get session info")
-		return
-	}
-
 	// Download and validate all chunks before writing headers, so storage and
 	// merge-limit errors are still reported as a 500. The merge itself is
 	// streamed into the response below.
 	listCtx, listCancel := context.WithTimeout(r.Context(), StorageTimeout)
 	defer listCancel()
 
-	chunkKeys, err := s.storage.ListChunks(listCtx, sessionUserID, sessionProvider, externalID, fileName)
+	owner := result.owner()
+	chunkKeys, err := s.storage.ListChunks(listCtx, owner.userID, owner.provider, owner.externalID, fileName)
 	var chunks []storage.ChunkInfo
 	if err == nil {
 		chunks, err = s.downloadChunksScaled(w, r, chunkKeys)

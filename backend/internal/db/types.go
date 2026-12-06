@@ -251,9 +251,14 @@ const (
 	SessionAccessAdmin SessionAccessType = "admin"
 )
 
-// SessionAccessInfo contains information about how a user can access a session
+// SessionAccessInfo contains information about how a user can access a
+// session. Internal only: it is never serialized.
 type SessionAccessInfo struct {
 	AccessType  SessionAccessType
 	ShareID     *int64 // The share ID that granted access (for updating last_accessed_at)
 	AuthMayHelp bool   // True if session has non-public shares that require authentication
+	// OwnerUserID is the session owner's user id, whatever the viewer's
+	// access type. Read handlers use it for the owner's S3 path and recap
+	// quota instead of looking the session up again (es1d).
+	OwnerUserID int64
 }

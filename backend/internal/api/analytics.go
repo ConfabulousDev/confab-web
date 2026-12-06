@@ -187,7 +187,7 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 	analyticsStore := analytics.NewStore(database.Conn())
 	sessionStore := &dbsession.Store{DB: database}
 	recap := newRecapDeps(database, analyticsStore, store, recapConfig)
-	computer := &analyticsComputer{database: database, store: store, analyticsStore: analyticsStore, sessionStore: sessionStore}
+	computer := &analyticsComputer{database: database, store: store, analyticsStore: analyticsStore}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Ctx(r.Context())
@@ -206,6 +206,7 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 		}
 
 		session := result.Session
+		owner := result.owner()
 
 		// Empty session (no transcript file yet) → empty response.
 		totalLineCount := totalTranscriptAndAgentLines(session.Files)
@@ -247,14 +248,14 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 			// polling) and refresh in the background at most once per cooldown.
 			response = cached.ToResponse()
 			if time.Since(oldest) > time.Duration(analyticsRefreshCooldown.Load()) {
-				computer.start(r.Context(), sessionID, totalLineCount)
+				computer.start(r.Context(), sessionID, owner, totalLineCount)
 			}
 		} else {
 			// No servable cards (first view, card version bump, missing card):
 			// wait on the deduped compute. A departing client stops waiting, but
 			// the detached compute still finishes and persists the cards.
 			select {
-			case res := <-computer.start(r.Context(), sessionID, totalLineCount):
+			case res := <-computer.start(r.Context(), sessionID, owner, totalLineCount):
 				computed, _ := res.Val.(*computedCards)
 				if res.Err != nil || computed == nil {
 					respondJSON(w, http.StatusOK, &analytics.AnalyticsResponse{})
@@ -270,27 +271,20 @@ func HandleGetSessionAnalytics(database *db.DB, store *storage.S3Storage, recapC
 		// Smart recap (if enabled). The recap transcript is built lazily inside
 		// attachOrGenerateSmartRecap, only when a first-time generation runs.
 		if recapConfig.Enabled {
-			ownerCtx, ownerCancel := context.WithTimeout(r.Context(), DatabaseTimeout)
-			sessionUserID, externalID, sessionProvider, err := sessionStore.GetSessionOwnerExternalIDAndProvider(ownerCtx, sessionID)
-			ownerCancel()
-			if err != nil {
-				log.Error("Failed to get session info for smart recap", "error", err, "session_id", sessionID)
-			} else {
-				attachOrGenerateSmartRecap(r.Context(), &smartRecapContext{
-					deps: recap,
-					session: recapSession{
-						id:         sessionID,
-						userID:     sessionUserID,
-						provider:   sessionProvider,
-						externalID: externalID,
-						lineCount:  totalLineCount,
-						cardStats:  response.Cards,
-					},
-					response: response,
-					log:      log,
-					isOwner:  result.AccessInfo.AccessType == db.SessionAccessOwner,
-				})
-			}
+			attachOrGenerateSmartRecap(r.Context(), &smartRecapContext{
+				deps: recap,
+				session: recapSession{
+					id:         sessionID,
+					userID:     owner.userID,
+					provider:   owner.provider,
+					externalID: owner.externalID,
+					lineCount:  totalLineCount,
+					cardStats:  response.Cards,
+				},
+				response: response,
+				log:      log,
+				isOwner:  result.AccessInfo.AccessType == db.SessionAccessOwner,
+			})
 		}
 
 		attachSuggestedTitle(sessionStore, sessionID, response)
@@ -304,22 +298,22 @@ type computedCards struct {
 	validationErrorCount int
 }
 
-// analyticsComputer runs the analytics cache-miss path: owner lookup, provider
-// Parse, ComputeCards, persist. Computes are detached from the request,
+// analyticsComputer runs the analytics cache-miss path: provider Parse,
+// ComputeCards, persist. Computes are detached from the request,
 // bounded by analyticsComputeTimeout, and deduped per session ID through
 // analyticsComputeGroup.
 type analyticsComputer struct {
 	database       *db.DB
 	store          *storage.S3Storage
 	analyticsStore *analytics.Store
-	sessionStore   *dbsession.Store
 }
 
 // start joins (or starts) the in-flight compute for sessionID and returns its
 // result channel. The channel is buffered, so callers that don't wait (the
 // background refresh) leak nothing. parent supplies the logger; its
-// cancellation is ignored.
-func (c *analyticsComputer) start(parent context.Context, sessionID string, lineCount int64) <-chan singleflight.Result {
+// cancellation is ignored. owner is fixed per session, so sessionID alone
+// stays the dedup key.
+func (c *analyticsComputer) start(parent context.Context, sessionID string, owner sessionOwner, lineCount int64) <-chan singleflight.Result {
 	return analyticsComputeGroup.DoChan(sessionID, func() (val any, err error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), analyticsComputeTimeout)
 		defer cancel()
@@ -332,31 +326,23 @@ func (c *analyticsComputer) start(parent context.Context, sessionID string, line
 				val, err = nil, fmt.Errorf("analytics compute panicked: %v", p)
 			}
 		}()
-		return c.compute(logger.WithLogger(ctx, log), sessionID, lineCount)
+		return c.compute(logger.WithLogger(ctx, log), sessionID, owner, lineCount)
 	})
 }
 
 // compute parses the session, computes its cards and persists them. It logs
 // its own failures. A nil result with nil error means there is nothing to
 // compute (unknown provider, no transcript).
-func (c *analyticsComputer) compute(ctx context.Context, sessionID string, lineCount int64) (*computedCards, error) {
+func (c *analyticsComputer) compute(ctx context.Context, sessionID string, owner sessionOwner, lineCount int64) (*computedCards, error) {
 	log := logger.Ctx(ctx)
 
-	ownerCtx, ownerCancel := context.WithTimeout(ctx, DatabaseTimeout)
-	sessionUserID, externalID, sessionProvider, err := c.sessionStore.GetSessionOwnerExternalIDAndProvider(ownerCtx, sessionID)
-	ownerCancel()
+	sp, err := analytics.ProviderFor(owner.provider)
 	if err != nil {
-		log.Error("Failed to get session info", "error", err)
-		return nil, err
-	}
-
-	sp, err := analytics.ProviderFor(sessionProvider)
-	if err != nil {
-		log.Error("provider lookup failed for analytics", "error", err, "provider", sessionProvider)
+		log.Error("provider lookup failed for analytics", "error", err, "provider", owner.provider)
 		return nil, nil
 	}
 
-	rollout, err := sp.Parse(ctx, providerParseInput(c.database, c.store, sessionID, sessionUserID, sessionProvider, externalID))
+	rollout, err := sp.Parse(ctx, providerParseInput(c.database, c.store, sessionID, owner.userID, owner.provider, owner.externalID))
 	if err != nil {
 		log.Error("Failed to parse session for analytics", "error", err)
 		return nil, err
@@ -367,7 +353,7 @@ func (c *analyticsComputer) compute(ctx context.Context, sessionID string, lineC
 
 	// Enrich the ctx logger so any unknown-model pricing warning emitted deep
 	// in the compute path is traceable to this session.
-	computed := sp.ComputeCards(logger.WithLogger(ctx, log.With("provider", sessionProvider)), rollout)
+	computed := sp.ComputeCards(logger.WithLogger(ctx, log.With("provider", owner.provider)), rollout)
 	if computed.ValidationErrorCount > 0 {
 		log.Warn("Transcript validation errors detected", "validation_error_count", computed.ValidationErrorCount)
 	}

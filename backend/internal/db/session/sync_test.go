@@ -10,7 +10,6 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
-	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -871,93 +870,6 @@ func fmtNullable(s *string) string {
 		return "NULL"
 	}
 	return fmt.Sprintf("%q", *s)
-}
-
-// =============================================================================
-// GetSessionOwnerExternalIDAndProvider Tests
-// =============================================================================
-
-// TestGetSessionOwnerExternalIDAndProvider_Success tests successful retrieval
-func TestGetSessionOwnerExternalIDAndProvider_Success(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	user := testutil.CreateTestUser(t, env, "owner@test.com", "Owner User")
-	sessionID := testutil.CreateTestSession(t, env, user.ID, "test-external-id")
-
-	ctx := context.Background()
-
-	userID, externalID, provider, err := store.GetSessionOwnerExternalIDAndProvider(ctx, sessionID)
-	if err != nil {
-		t.Fatalf("GetSessionOwnerExternalIDAndProvider failed: %v", err)
-	}
-	if userID != user.ID {
-		t.Errorf("userID = %d, want %d", userID, user.ID)
-	}
-	if externalID != "test-external-id" {
-		t.Errorf("externalID = %s, want test-external-id", externalID)
-	}
-	if provider != models.ProviderClaudeCode {
-		t.Errorf("provider = %q, want %q", provider, models.ProviderClaudeCode)
-	}
-}
-
-// TestGetSessionOwnerExternalIDAndProvider_NotFound tests non-existent session
-func TestGetSessionOwnerExternalIDAndProvider_NotFound(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	ctx := context.Background()
-
-	_, _, _, err := store.GetSessionOwnerExternalIDAndProvider(ctx, "00000000-0000-0000-0000-000000000000")
-	if !errors.Is(err, db.ErrSessionNotFound) {
-		t.Errorf("expected ErrSessionNotFound, got %v", err)
-	}
-}
-
-// TestGetSessionOwnerExternalIDAndProvider_NormalizesLegacy asserts that a
-// session row written with the legacy display value 'Claude Code' is
-// surfaced as canonical models.ProviderClaudeCode. This is the CF-351
-// contract that downstream chunk-storage paths can rely on without doing
-// their own normalization.
-func TestGetSessionOwnerExternalIDAndProvider_NormalizesLegacy(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	user := testutil.CreateTestUser(t, env, "legacy@test.com", "Legacy Owner")
-	sessionID := testutil.CreateTestSession(t, env, user.ID, "legacy-external-id")
-
-	ctx := context.Background()
-
-	// Directly write the legacy display value bypassing any normalization path.
-	if _, err := env.DB.Exec(ctx,
-		`UPDATE sessions SET session_type = 'Claude Code' WHERE id = $1`,
-		sessionID); err != nil {
-		t.Fatalf("failed to set legacy session_type: %v", err)
-	}
-
-	_, _, provider, err := store.GetSessionOwnerExternalIDAndProvider(ctx, sessionID)
-	if err != nil {
-		t.Fatalf("GetSessionOwnerExternalIDAndProvider failed: %v", err)
-	}
-	if provider != models.ProviderClaudeCode {
-		t.Errorf("provider = %q, want canonical %q (legacy 'Claude Code' should normalize)", provider, models.ProviderClaudeCode)
-	}
 }
 
 // =============================================================================

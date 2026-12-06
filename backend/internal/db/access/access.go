@@ -35,7 +35,8 @@ func isAdmin(ctx context.Context, viewerUserID *int64, check AdminCheck) (bool, 
 // Checks in order of specificity: owner, share-all (system), recipient,
 // system, public, admin. Admin is the fallback before none, so an admin who
 // also has owner or share access keeps those semantics.
-// Returns the access type and the share ID (if applicable).
+// Returns the access type, the share ID (if applicable) and the session
+// owner's user id (set for every access type, including none).
 // viewerUserID can be nil for unauthenticated users.
 func (s *Store) GetSessionAccessType(ctx context.Context, sessionID string, viewerUserID *int64, adminCheck AdminCheck) (*db.SessionAccessInfo, error) {
 	// First, check if session exists and get owner
@@ -49,6 +50,17 @@ func (s *Store) GetSessionAccessType(ctx context.Context, sessionID string, view
 		return nil, fmt.Errorf("failed to get session: %w", err)
 	}
 
+	info, err := s.classifyAccess(ctx, sessionID, ownerUserID, viewerUserID, adminCheck)
+	if err != nil {
+		return nil, err
+	}
+	info.OwnerUserID = ownerUserID
+	return info, nil
+}
+
+// classifyAccess is GetSessionAccessType after the owner lookup: it decides
+// the viewer's access type for an existing session owned by ownerUserID.
+func (s *Store) classifyAccess(ctx context.Context, sessionID string, ownerUserID int64, viewerUserID *int64, adminCheck AdminCheck) (*db.SessionAccessInfo, error) {
 	// Check if viewer is the owner (most specific)
 	if viewerUserID != nil && *viewerUserID == ownerUserID {
 		return &db.SessionAccessInfo{AccessType: db.SessionAccessOwner}, nil
@@ -66,7 +78,7 @@ func (s *Store) GetSessionAccessType(ctx context.Context, sessionID string, view
 	var shareID int64
 	var authMayHelp bool
 
-	err = s.conn().QueryRowContext(ctx, `
+	err := s.conn().QueryRowContext(ctx, `
 		SELECT
 			CASE
 				WHEN ssr.user_id IS NOT NULL THEN 'recipient'

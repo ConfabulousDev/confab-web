@@ -1318,3 +1318,87 @@ func TestGetSessionAccessType_ShareAllSessions_Disabled(t *testing.T) {
 		t.Errorf("expected AccessType = %s (no shares, flag disabled), got %s", db.SessionAccessNone, accessInfo.AccessType)
 	}
 }
+
+// TestGetSessionAccessType_OwnerUserIDIsSessionOwner: every access path
+// reports the session OWNER's user id, never the viewer's, so read handlers
+// can build the owner's S3 path and charge the owner's recap quota without a
+// second session lookup (es1d).
+func TestGetSessionAccessType_OwnerUserIDIsSessionOwner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+	viewer := testutil.CreateTestUser(t, env, "viewer@example.com", "Viewer")
+	recipient := testutil.CreateTestUser(t, env, "recipient@example.com", "Recipient")
+
+	cases := []struct {
+		name       string
+		setup      func(sessionID string) // shares for the session
+		shareAll   bool
+		viewer     *int64
+		adminCheck access.AdminCheck
+		want       db.SessionAccessType
+	}{
+		{name: "owner", viewer: &owner.ID, want: db.SessionAccessOwner},
+		{
+			name:  "public share, anonymous",
+			setup: func(id string) { testutil.CreateTestShare(t, env, id, true, nil, nil) },
+			want:  db.SessionAccessPublic,
+		},
+		{
+			name:   "public share, authenticated non-owner",
+			setup:  func(id string) { testutil.CreateTestShare(t, env, id, true, nil, nil) },
+			viewer: &viewer.ID,
+			want:   db.SessionAccessPublic,
+		},
+		{
+			name:   "system share",
+			setup:  func(id string) { testutil.CreateTestSystemShare(t, env, id, nil) },
+			viewer: &viewer.ID,
+			want:   db.SessionAccessSystem,
+		},
+		{
+			name:   "recipient share",
+			setup:  func(id string) { testutil.CreateTestShare(t, env, id, false, nil, []string{"recipient@example.com"}) },
+			viewer: &recipient.ID,
+			want:   db.SessionAccessRecipient,
+		},
+		{name: "share-all", shareAll: true, viewer: &viewer.ID, want: db.SessionAccessSystem},
+		{name: "admin, no shares", viewer: &viewer.ID, adminCheck: adminCheck(true, nil), want: db.SessionAccessAdmin},
+		{
+			name:       "admin, uncovered shares",
+			setup:      func(id string) { testutil.CreateTestShare(t, env, id, false, nil, []string{"someone@example.com"}) },
+			viewer:     &viewer.ID,
+			adminCheck: adminCheck(true, nil),
+			want:       db.SessionAccessAdmin,
+		},
+		{name: "no access", viewer: &viewer.ID, want: db.SessionAccessNone},
+	}
+
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sessionID := testutil.CreateTestSession(t, env, owner.ID, "owner-id-session-"+string(rune('a'+i)))
+			if tc.setup != nil {
+				tc.setup(sessionID)
+			}
+			env.DB.ShareAllSessions = tc.shareAll
+			defer func() { env.DB.ShareAllSessions = false }()
+
+			info, err := store.GetSessionAccessType(context.Background(), sessionID, tc.viewer, tc.adminCheck)
+			if err != nil {
+				t.Fatalf("GetSessionAccessType failed: %v", err)
+			}
+			if info.AccessType != tc.want {
+				t.Fatalf("AccessType = %s, want %s", info.AccessType, tc.want)
+			}
+			if info.OwnerUserID != owner.ID {
+				t.Errorf("OwnerUserID must be the session owner (%d) for %s access, got %d", owner.ID, tc.want, info.OwnerUserID)
+			}
+		})
+	}
+}

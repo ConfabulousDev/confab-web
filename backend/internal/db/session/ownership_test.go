@@ -103,20 +103,3 @@ func TestOwnerOnlyStoreMethods_SentinelContract(t *testing.T) {
 		}
 	})
 }
-
-// TestGetSessionOwnerExternalIDAndProvider_MalformedID: a non-UUID id means
-// "not found", like every other sessions-row lookup (3489).
-func TestGetSessionOwnerExternalIDAndProvider_MalformedID(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-
-	_, _, _, err := store.GetSessionOwnerExternalIDAndProvider(context.Background(), ownershipMalformedID)
-	if !errors.Is(err, db.ErrSessionNotFound) {
-		t.Errorf("got %v, want db.ErrSessionNotFound", err)
-	}
-}
