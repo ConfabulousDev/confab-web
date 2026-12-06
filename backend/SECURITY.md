@@ -229,14 +229,12 @@ fetch('https://confab.dev/api/v1/sessions', {
 
 **Implementation:** Fetch metadata validation using `filippo.io/csrf` (successor to gorilla/csrf)
 
-**Configuration:**
-```bash
-# Required: 32-byte secret key (use openssl rand -base64 32)
-CSRF_SECRET_KEY=<random-32-byte-key>
-
-# Development only (disable HTTPS requirement)
-INSECURE_DEV_MODE=true
-```
+**Configuration:** none. The middleware needs no secret: `api.SetupRoutes` passes
+`CSRF_SECRET_KEY` to `csrf.Protect` from the `filippo.io/csrf/gorilla` shim, which
+ignores its auth key. Despite its name, `CSRF_SECRET_KEY` is not a CSRF token key.
+It is still required (set, ≥ 32 chars) and today keys the HMAC that derives the demo
+identity's shared session cookie ID (`auth.DemoSessionCookieID`). Trusted origins
+come from `ALLOWED_ORIGINS` (see **Settings** below).
 
 **Startup guard against default secrets:** the shipped `docker-compose.yml` and
 `.env.example` use a public default `CSRF_SECRET_KEY` so `docker compose up` works
@@ -285,9 +283,7 @@ All state-changing endpoints behind `csrfMiddleware`:
 <!-- ❌ Blocked: Sec-Fetch-Site: cross-site (not same-origin/trusted) -->
 ```
 
-**Settings:**
-- `Secure: true` - HTTPS only (except `INSECURE_DEV_MODE=true`)
-- `SameSite: Lax` - Compatible with OAuth redirects
+**Settings:** the shim sets no CSRF cookie, so there are no cookie options. The one setting is:
 - `TrustedOrigins: <from ALLOWED_ORIGINS>` - Match CORS. `api.ParseAllowedOrigins` (`internal/api/server.go`, called once at startup by `cmd/server`, which also rejects `*`) normalizes each entry once to a full serialized origin (`scheme://host[:port]`: lower-cased, path dropped, default `:443`/`:80` port dropped) and skips entries without a scheme or host. That one list feeds CORS, `csrf.TrustedOrigins` and `crossOriginGuard`, so a trusted origin matches the browser's `Origin` header verbatim and an `http://` entry stays `http://` (the gorilla shim would turn a schemeless entry into `https://`) (h25b).
 
 ---
@@ -771,8 +767,8 @@ go test ./...
 # CORS tests
 go test -v ./internal/api -run TestCORS
 
-# CSRF tests
-go test -v ./internal/auth -run TestCSRF
+# CSRF tests (the HTTP integration test needs Docker)
+go test -v ./internal/api/... -run CSRF
 
 # Input validation tests
 go test -v ./internal/validation -run TestValidate
@@ -792,7 +788,7 @@ See [`../CONFIGURATION.md`](../CONFIGURATION.md) for the canonical reference. Th
 - `CSRF_SECRET_KEY` — must be ≥ 32 chars; required.
 - `DATABASE_URL` — should use `sslmode=require` (or stricter) in production.
 - `FRONTEND_URL` / `ALLOWED_ORIGINS` — must list only trusted production domains; wildcard `*` is rejected at startup because cookie-based auth requires `AllowCredentials=true`.
-- `INSECURE_DEV_MODE` — leave unset or `false` in production. When `true`, session/CSRF cookies skip the Secure flag, HSTS is disabled, and the server logs a WARN at startup.
+- `INSECURE_DEV_MODE` — leave unset or `false` in production. When `true`, session cookies skip the Secure flag, HSTS is disabled, and the server logs a WARN at startup.
 - `S3_USE_SSL` — must be `true` (default) for any non-local-MinIO deployment.
 - At least one auth provider (`AUTH_PASSWORD_ENABLED`, `GITHUB_*`, `GOOGLE_*`, or `OIDC_*`) must be configured.
 

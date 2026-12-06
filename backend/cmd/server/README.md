@@ -35,7 +35,7 @@ This package is intentionally thin. Request handlers live in [`internal/api`](..
 ### Required
 | Var | Default | Purpose |
 |---|---|---|
-| `CSRF_SECRET_KEY` | (required, ≥ 32 chars) | Signing secret for CSRF tokens. |
+| `CSRF_SECRET_KEY` | (required, ≥ 32 chars) | Required server secret, despite the name not a CSRF token key: `api.SetupRoutes` passes it to the `filippo.io/csrf/gorilla` shim, which ignores its auth key (CSRF is Fetch Metadata/Origin based). Its real uses: the ≥ 32-char startup check, the insecure-default guard below, and the HMAC key for the demo shared-session cookie (`auth.DemoSessionCookieID`). |
 | `DATABASE_URL` | (required) | Postgres DSN. |
 | `FRONTEND_URL` | (required) | Public origin of the frontend, used in emails, CORS and the absolute `og:image` URL. `loadConfig` strips trailing slashes once and stores the result on `auth.OAuthConfig.FrontendURL` (it no longer writes it back to the environment); the api server, email service and security guard all use that value. A value of only slashes is fatal. |
 | `ALLOWED_ORIGINS` | (required) | Comma-separated CORS allow-list. A `*` entry fails startup (credentials are allowed, so origins must be explicit). |

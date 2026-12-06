@@ -51,7 +51,7 @@ func main() {
 	config := loadConfig(os.LookupEnv)
 
 	if config.OAuthConfig.InsecureDevMode {
-		logger.Warn("INSECURE_DEV_MODE=true: session/CSRF cookies will not require HTTPS and HSTS is disabled — do NOT use in production")
+		logger.Warn("INSECURE_DEV_MODE=true: session cookies will not require HTTPS and HSTS is disabled — do NOT use in production")
 	}
 
 	// Validate SUPER_ADMIN_EMAILS once at startup and cache the normalized set so

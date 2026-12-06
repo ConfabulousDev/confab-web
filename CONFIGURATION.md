@@ -19,7 +19,7 @@ See [`backend/.env.example`](backend/.env.example) for a copy-paste-ready templa
 | `FRONTEND_URL` | `http://localhost:5173` | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL. A trailing slash is ignored |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Yes | Comma-separated list of allowed CORS origins |
 | `STATIC_FILES_DIR` | `/app/static` | No | Directory for serving the built frontend |
-| `CSRF_SECRET_KEY` | *(none)* | Yes | CSRF protection secret; must be at least 32 characters |
+| `CSRF_SECRET_KEY` | *(none)* | Yes | Required server secret; must be at least 32 characters. Despite the name, it does not sign CSRF tokens: CSRF protection uses Fetch Metadata/Origin checks and needs no secret. It keys the HMAC that derives the demo identity's shared session cookie (`DEMO_IDENTITY_EMAIL`). Set a unique random value anyway; the server refuses to start with a template default once it detects production intent |
 | `INSECURE_DEV_MODE` | `false` | No | Set to `true` to disable secure-cookie requirements (local dev without HTTPS) |
 | `TRUSTED_PROXY_HEADERS` | *(all)* | No | Comma-separated list of proxy header names to honor for client-IP extraction (e.g. `Fly-Client-IP,CF-Connecting-IP`). When unset, all known proxy headers are trusted. Set this to only the header your edge proxy sets so attackers can't spoof other headers to bypass IP rate limits. |
 

@@ -223,7 +223,7 @@ resp, err := client.Post("/api/v1/sync/init", body)
 sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
 client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 
-// CSRF tokens are automatically handled for state-changing requests
+// Every request carries Origin and Sec-Fetch-Site: same-origin, so CSRF checks pass
 resp, err := client.Patch("/api/v1/sessions/"+sessionID+"/title", body)
 ```
 
@@ -291,7 +291,11 @@ docker logs <container_id>
 
 ### "CSRF validation failed" error
 
-Ensure your test uses `WithSession()` which automatically fetches CSRF tokens:
+CSRF is Fetch Metadata/Origin based (no tokens). Send requests through
+`testutil.TestClient`, which sets `Origin: http://localhost:3000` and
+`Sec-Fetch-Site: same-origin` on every request; a hand-built `http.Request` needs
+both headers, and the origin must be one the server trusts (`apitest.NewServer`
+allows `http://localhost:3000`):
 ```go
 client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
 ```

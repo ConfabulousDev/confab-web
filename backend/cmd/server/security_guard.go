@@ -2,10 +2,12 @@ package main
 
 import "strings"
 
-// knownDefaultCSRFSecrets are the placeholder CSRF keys shipped in the repo's
-// templates (docker-compose.yml and the .env.example files). They are public, so
-// an instance running with one outside local dev has effectively no CSRF/session
-// protection — the demo-session cookie is also HMAC-derived from this key.
+// knownDefaultCSRFSecrets are the placeholder CSRF_SECRET_KEY values shipped in
+// the repo's templates (docker-compose.yml and the .env.example files). Despite
+// its name the key does not protect CSRF (filippo.io/csrf is Fetch Metadata/Origin
+// based and ignores it); it keys the HMAC that derives the demo shared-session
+// cookie ID. A public default makes that ID predictable, so an exposed instance
+// must not run with one.
 var knownDefaultCSRFSecrets = map[string]bool{
 	"local-dev-csrf-secret-change-me-32chars": true, // docker-compose.yml eval default
 	"your-csrf-secret-key-at-least-32-chars":  true, // backend/.env.example placeholder
