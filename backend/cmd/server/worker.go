@@ -96,10 +96,10 @@ func runWorker() {
 	// Load smart recap configuration
 	precomputeConfig := loadPrecomputeConfig(lookup)
 	logger.Info("smart recap configuration",
-		"enabled", precomputeConfig.SmartRecapEnabled,
-		"llm_provider", precomputeConfig.SmartRecapLLMProvider,
-		"model", precomputeConfig.SmartRecapModel,
-		"quota", precomputeConfig.SmartRecapQuota,
+		"enabled", precomputeConfig.SmartRecap.Enabled,
+		"llm_provider", precomputeConfig.SmartRecap.Provider,
+		"model", precomputeConfig.SmartRecap.Model,
+		"quota", precomputeConfig.SmartRecap.QuotaLimit,
 	)
 
 	// Create analytics store and precomputer
@@ -539,16 +539,8 @@ func loadS3Config(lookup lookupFunc) storage.S3Config {
 // settings shared with the API server (analytics.LoadSmartRecapConfig; an
 // invalid value is fatal) plus the worker-only staleness thresholds.
 func loadPrecomputeConfig(lookup lookupFunc) analytics.PrecomputeConfig {
-	recap := loadSmartRecapConfig(lookup)
 	return analytics.PrecomputeConfig{
-		SmartRecapEnabled:      recap.Enabled,
-		SmartRecapLLMProvider:  recap.Provider,
-		SmartRecapAPIKey:       recap.APIKey,
-		SmartRecapModel:        recap.Model,
-		SmartRecapQuota:        recap.QuotaLimit,
-		LockTimeoutSeconds:     recap.LockTimeoutSeconds,
-		MaxOutputTokens:        recap.MaxOutputTokens,
-		MaxTranscriptTokens:    recap.MaxTranscriptTokens,
+		SmartRecap:             loadSmartRecapConfig(lookup),
 		RegularCardsThresholds: loadStalenessThresholds(lookup, "WORKER_REGULAR", analytics.DefaultRegularCardsThresholds()),
 		SmartRecapThresholds:   loadStalenessThresholds(lookup, "WORKER_RECAP", analytics.DefaultSmartRecapThresholds()),
 	}

@@ -76,16 +76,9 @@ func DefaultSmartRecapThresholds() StalenessThresholds {
 
 // PrecomputeConfig holds configuration for the precomputer.
 type PrecomputeConfig struct {
-	SmartRecapEnabled     bool
-	SmartRecapLLMProvider string // LLMProviderAnthropic or LLMProviderOpenAI
-	SmartRecapAPIKey      string // API key for SmartRecapLLMProvider
-	SmartRecapModel       string
-	SmartRecapQuota       int
-	LockTimeoutSeconds    int
-
-	// LLM token limits (0 means use defaults)
-	MaxOutputTokens     int
-	MaxTranscriptTokens int
+	// SmartRecap is LoadSmartRecapConfig's result: the same struct the API
+	// server holds as api.Config.SmartRecap.
+	SmartRecap SmartRecapConfig
 
 	// Staleness thresholds for each bucket
 	RegularCardsThresholds StalenessThresholds
@@ -112,22 +105,14 @@ func NewPrecomputer(database *db.DB, store *storage.S3Storage, analyticsStore *S
 		config:         config,
 	}
 
-	// Create the shared smart recap generator if enabled. The 60s generation
-	// timeout is deliberately longer than the API's 30s default: the API
-	// generates inside a synchronous HTTP request, the worker in the background.
-	if config.SmartRecapEnabled {
-		p.smartRecapGenerator = NewSmartRecapGenerator(
-			analyticsStore,
-			database,
-			SmartRecapGeneratorConfig{
-				Provider:            config.SmartRecapLLMProvider,
-				APIKey:              config.SmartRecapAPIKey,
-				Model:               config.SmartRecapModel,
-				GenerationTimeout:   60 * time.Second,
-				MaxOutputTokens:     config.MaxOutputTokens,
-				MaxTranscriptTokens: config.MaxTranscriptTokens,
-			},
-		)
+	// Create the shared smart recap generator if enabled, from the same
+	// GeneratorConfig mapping the API uses. The 60s generation timeout is
+	// deliberately longer than the API's 30s default: the API generates inside
+	// a synchronous HTTP request, the worker in the background.
+	if config.SmartRecap.Enabled {
+		gc := config.SmartRecap.GeneratorConfig()
+		gc.GenerationTimeout = 60 * time.Second
+		p.smartRecapGenerator = NewSmartRecapGenerator(analyticsStore, database, gc)
 	}
 
 	return p
@@ -381,13 +366,13 @@ func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSes
 		if err != nil {
 			return err
 		}
-		if quota.Exceeded(p.config.SmartRecapQuota) {
+		if quota.Exceeded(p.config.SmartRecap.QuotaLimit) {
 			return ErrQuotaExceeded
 		}
 	}
 
 	// Use the shared generator for the actual generation (handles lock, LLM call, save, quota increment)
-	result := p.smartRecapGenerator.Generate(ctx, input, p.config.LockTimeoutSeconds, isAdminRegen)
+	result := p.smartRecapGenerator.Generate(ctx, input, p.config.SmartRecap.LockTimeoutSeconds, isAdminRegen)
 
 	// A lock-held skip is logged by the generator itself, which covers every
 	// caller (worker and API), so it needs no second line here.
@@ -406,7 +391,7 @@ func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSes
 //
 // This complements FindStaleSessions which finds sessions with stale regular cards.
 func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int) ([]StaleSession, error) {
-	if !p.config.SmartRecapEnabled {
+	if !p.config.SmartRecap.Enabled {
 		logger.Ctx(ctx).Debug("smart recap disabled: skipping stale smart recap scan")
 		return nil, nil
 	}
@@ -577,7 +562,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 		th.MinInitialLines,                // $12
 		th.MinSessionAge.Seconds(),        // $13
 		limit,                             // $14
-		p.config.SmartRecapQuota,          // $15
+		p.config.SmartRecap.QuotaLimit,    // $15
 		pq.Array(models.AllowedProviders), // $16
 		WorkflowsCardVersion,              // $17
 	)
@@ -736,7 +721,7 @@ func (p *Precomputer) PrecomputeSmartRecapOnly(ctx context.Context, session Stal
 		return err
 	}
 
-	if !p.config.SmartRecapEnabled {
+	if !p.config.SmartRecap.Enabled {
 		return nil
 	}
 

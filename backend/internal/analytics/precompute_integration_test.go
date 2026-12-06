@@ -28,11 +28,13 @@ func defaultTestConfig() analytics.PrecomputeConfig {
 // model, the shared lock timeout) and the given per-user quota (0 = unlimited).
 func recapConfig(quota int) analytics.PrecomputeConfig {
 	cfg := defaultTestConfig()
-	cfg.SmartRecapEnabled = true
-	cfg.SmartRecapAPIKey = "test-key"
-	cfg.SmartRecapModel = "test-model"
-	cfg.SmartRecapQuota = quota
-	cfg.LockTimeoutSeconds = analytics.SmartRecapLockTimeoutSecs
+	cfg.SmartRecap = analytics.SmartRecapConfig{
+		Enabled:            true,
+		APIKey:             "test-key",
+		Model:              "test-model",
+		QuotaLimit:         quota,
+		LockTimeoutSeconds: analytics.SmartRecapLockTimeoutSecs,
+	}
 	return cfg
 }
 
@@ -1876,7 +1878,7 @@ func TestFindStaleSmartRecapSessions_NewRecap_BelowMinLines_Young_Skipped(t *tes
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
 	cfg := recapConfig(100)
-	cfg.SmartRecapThresholds = testThresholds() // Using test thresholds
+	cfg.SmartRecapThresholds = testThresholds()
 	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
@@ -3003,8 +3005,7 @@ func TestFindStaleSmartRecapSessions_QuotaExceeded_Excluded(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	cfg := recapConfig(5) // quota = 5, user has 5 → at limit
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(5)) // quota = 5, user has 5 → at limit
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -3043,8 +3044,7 @@ func TestFindStaleSmartRecapSessions_QuotaUnderLimit_Included(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	cfg := recapConfig(5) // quota = 5, user has 3 → under limit
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(5)) // quota = 5, user has 3 → under limit
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -3086,8 +3086,7 @@ func TestFindStaleSmartRecapSessions_QuotaDisabled_Included(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	cfg := recapConfig(0) // 0 = unlimited
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(0)) // 0 = unlimited
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {

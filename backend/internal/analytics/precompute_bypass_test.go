@@ -45,7 +45,7 @@ func seedAdminCardInvalidation(t *testing.T, env *testutil.TestEnvironment, sess
 // error, before the lock or any vendor call.
 func bypassTestConfig(quota int) analytics.PrecomputeConfig {
 	cfg := recapConfig(quota)
-	cfg.SmartRecapLLMProvider = "test-no-llm"
+	cfg.SmartRecap.Provider = "test-no-llm"
 	return cfg
 }
 
