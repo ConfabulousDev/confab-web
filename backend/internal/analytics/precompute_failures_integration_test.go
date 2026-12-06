@@ -189,15 +189,7 @@ func TestFindStaleSmartRecapSessions_ExcludesQuarantined(t *testing.T) {
 	}
 	failAttempts(t, store, quarantined, analytics.BucketSmartRecap, analytics.QuarantineAfterAttempts)
 
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, recapConfig(100))
 	found, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 10)
 	if err != nil {
 		t.Fatalf("FindStaleSmartRecapSessions: %v", err)
