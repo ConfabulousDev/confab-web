@@ -1,7 +1,9 @@
 package sessions_test
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -714,6 +716,90 @@ func TestUpdateSessionTitle_HTTP_Integration(t *testing.T) {
 		}
 	})
 
+	// fs3n: a blank title is stored as NULL (reverting to the auto-derived
+	// title), and surrounding whitespace is trimmed, matching the web UI.
+	normalizeCases := []struct {
+		name  string
+		input string
+		want  *string // nil means NULL in the DB and absent in the response
+	}{
+		{"stores empty string as NULL", "", nil},
+		{"stores whitespace-only as NULL", "   \t ", nil},
+		{"trims surrounding whitespace", "  My Title  ", new("My Title")},
+		{"accepts a max-length title padded with spaces", "  " + strings.Repeat("x", db.MaxCustomTitleLength) + "  ", new(strings.Repeat("x", db.MaxCustomTitleLength))},
+	}
+	for _, tc := range normalizeCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env.CleanDB(t)
+
+			user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
+			sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+			sessionID := testutil.CreateTestSession(t, env, user.ID, "session-1")
+
+			// Seed a custom title so a blank PATCH has something to clear.
+			initial := "Initial Title"
+			sessionStore := &dbsession.Store{DB: env.DB}
+			if err := sessionStore.UpdateSessionCustomTitle(env.Ctx, sessionID, user.ID, &initial); err != nil {
+				t.Fatalf("failed to set initial custom title: %v", err)
+			}
+
+			ts := setupTestServerWithEnv(t, env)
+			client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
+
+			resp, err := client.Patch("/api/v1/sessions/"+sessionID+"/title", map[string]any{"custom_title": tc.input})
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			testutil.RequireStatus(t, resp, http.StatusOK)
+
+			var result db.SessionDetail
+			testutil.ParseJSON(t, resp, &result)
+
+			var stored *string
+			if err := env.DB.QueryRow(env.Ctx, `SELECT custom_title FROM sessions WHERE id = $1`, sessionID).Scan(&stored); err != nil {
+				t.Fatalf("failed to read stored custom_title: %v", err)
+			}
+
+			if tc.want == nil {
+				if result.CustomTitle != nil {
+					t.Errorf("response custom_title = %q, want absent", *result.CustomTitle)
+				}
+				if stored != nil {
+					t.Errorf("stored custom_title = %q, want NULL", *stored)
+				}
+				return
+			}
+			if result.CustomTitle == nil || *result.CustomTitle != *tc.want {
+				t.Errorf("response custom_title = %s, want %q", fmtTitle(result.CustomTitle), *tc.want)
+			}
+			if stored == nil || *stored != *tc.want {
+				t.Errorf("stored custom_title = %s, want %q", fmtTitle(stored), *tc.want)
+			}
+		})
+	}
+
+	t.Run("rejects a title over the max length after trimming", func(t *testing.T) {
+		env.CleanDB(t)
+
+		user := testutil.CreateTestUser(t, env, "test@example.com", "Test User")
+		sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+		sessionID := testutil.CreateTestSession(t, env, user.ID, "session-1")
+
+		ts := setupTestServerWithEnv(t, env)
+		client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
+
+		body := map[string]any{"custom_title": " " + strings.Repeat("x", db.MaxCustomTitleLength+1) + " "}
+		resp, err := client.Patch("/api/v1/sessions/"+sessionID+"/title", body)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		testutil.RequireStatus(t, resp, http.StatusBadRequest)
+	})
+
 	t.Run("returns 403 for session owned by another user", func(t *testing.T) {
 		env.CleanDB(t)
 
@@ -859,4 +945,12 @@ func TestLookupSessionByExternalID_HTTP_Integration(t *testing.T) {
 
 		testutil.RequireStatus(t, resp, http.StatusUnauthorized)
 	})
+}
+
+// fmtTitle renders an optional title for test failure messages.
+func fmtTitle(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%q", *p)
 }

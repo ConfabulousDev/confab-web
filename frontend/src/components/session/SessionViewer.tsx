@@ -9,6 +9,7 @@ import SessionSummaryPanel from './SessionSummaryPanel';
 import TranscriptThreadTabs from './TranscriptThreadTabs';
 import ThreadBreadcrumb from './ThreadBreadcrumb';
 import { threadPath } from './threadDetails';
+import { getSessionTitle, getAutoSessionTitle } from '@/utils/sessionTitle';
 import styles from './SessionViewer.module.css';
 
 export type ViewTab = 'summary' | 'transcript';
@@ -278,17 +279,9 @@ function SessionViewer({
       <div className={styles.mainContent}>
         <SessionHeader
           sessionId={session.id}
-          title={
-            session.custom_title ??
-            session.suggested_session_title ??
-            session.summary ??
-            session.first_user_message ??
-            undefined
-          }
+          title={getSessionTitle(session) ?? undefined}
           hasCustomTitle={!!session.custom_title}
-          autoTitle={
-            session.suggested_session_title ?? session.summary ?? session.first_user_message ?? undefined
-          }
+          autoTitle={getAutoSessionTitle(session) ?? undefined}
           externalId={session.external_id}
           provider={session.provider}
           ownerEmail={session.owner_email}

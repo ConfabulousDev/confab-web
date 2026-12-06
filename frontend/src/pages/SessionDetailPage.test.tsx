@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SessionDetail } from '@/types';
 import SessionDetailPage from './SessionDetailPage';
+import { useDocumentTitle } from '@/hooks';
 import { makeSessionDetailFixture } from '@/test-fixtures/session';
 
 // CF-367: parameterized over both providers via `describe.each` to prove the
@@ -190,5 +191,41 @@ describe('SessionDetailPage subagent thread param', () => {
     });
     expect(lastProps().activeThreadId).toBeNull();
     expect(lastProps().targetId).toBe('launch-row');
+  });
+});
+
+// fs3n: the browser tab title skips an empty custom title the same way the
+// session list and header do.
+describe('SessionDetailPage document title', () => {
+  function lastTitle() {
+    const calls = vi.mocked(useDocumentTitle).mock.calls;
+    return calls[calls.length - 1]?.[0];
+  }
+
+  beforeEach(() => {
+    vi.mocked(useDocumentTitle).mockClear();
+  });
+
+  it('uses the suggested title when custom_title is an empty string', () => {
+    sessionRef.current = makeSessionDetailFixture('claude-code', {
+      id: 'test-session-uuid',
+      custom_title: '',
+      suggested_session_title: 'Suggested',
+    });
+    renderWithRouter('/sessions/test-session-uuid');
+    expect(lastTitle()).toBe('Suggested');
+  });
+
+  it('falls back to "Session <id8>" when every title source is empty', () => {
+    sessionRef.current = makeSessionDetailFixture('claude-code', {
+      id: 'test-session-uuid',
+      external_id: 'abcdef1234567890',
+      custom_title: '',
+      suggested_session_title: '',
+      summary: '',
+      first_user_message: '',
+    });
+    renderWithRouter('/sessions/test-session-uuid');
+    expect(lastTitle()).toBe('Session abcdef12');
   });
 });

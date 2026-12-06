@@ -748,6 +748,51 @@ describe('SessionViewer / Codex deep-link filter reset', () => {
   });
 });
 
+// fs3n: an empty-string custom_title (storable via a direct API call) must not
+// hide the suggested title / summary behind SessionHeader's "Session <id8>"
+// fallback.
+describe('SessionViewer / header title', () => {
+  function renderWith(overrides: Partial<SessionDetail>) {
+    headerProps.current = undefined;
+    render(
+      <MemoryRouter>
+        <SessionViewer
+          session={makeSession(overrides)}
+          activeTab="summary"
+          onTabChange={() => {}}
+          initialAnalytics={codexAnalytics}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it('shows the suggested title when custom_title is an empty string', () => {
+    renderWith({ custom_title: '', suggested_session_title: 'Suggested', summary: 'Summary' });
+    expect(headerProps.current?.title).toBe('Suggested');
+    expect(headerProps.current?.autoTitle).toBe('Suggested');
+    expect(headerProps.current?.hasCustomTitle).toBe(false);
+  });
+
+  it('shows the summary when custom and suggested titles are empty strings', () => {
+    renderWith({ custom_title: '', suggested_session_title: '', summary: 'Summary' });
+    expect(headerProps.current?.title).toBe('Summary');
+    expect(headerProps.current?.autoTitle).toBe('Summary');
+  });
+
+  it('keeps a non-empty custom title over the auto title', () => {
+    renderWith({ custom_title: 'Mine', suggested_session_title: 'Suggested' });
+    expect(headerProps.current?.title).toBe('Mine');
+    expect(headerProps.current?.autoTitle).toBe('Suggested');
+    expect(headerProps.current?.hasCustomTitle).toBe(true);
+  });
+
+  it('passes undefined title when every source is empty, so the header falls back to the id', () => {
+    renderWith({ custom_title: '', suggested_session_title: '', summary: '', first_user_message: '' });
+    expect(headerProps.current?.title).toBeUndefined();
+    expect(headerProps.current?.autoTitle).toBeUndefined();
+  });
+});
+
 // fk34: the "$" cost-breakdown toggle is offered only for providers whose
 // synced transcripts carry token/cost data (`isTokensMeasurable`). Cursor
 // (tokensMeasurable: false) has no cost rail or badges, so the toggle would

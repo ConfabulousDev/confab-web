@@ -369,6 +369,22 @@ export const WithCustomTitle: Story = {
 };
 
 /**
+ * fs3n: an empty-string custom title (storable before the PATCH endpoint
+ * normalized it) is skipped, so the header shows the suggested title rather
+ * than "Session abc123de".
+ */
+export const EmptyCustomTitle: Story = {
+  args: {
+    ...WithCustomTitle.args,
+    session: {
+      ...mockSession,
+      custom_title: '',
+      suggested_session_title: 'Suggested: session analytics feature',
+    },
+  },
+};
+
+/**
  * et0r: Claude session that launched subagents. Opens on the Transcript tab;
  * the subtab strip lists Main + each subagent. Click a card's
  * "Open transcript →" or a tab to switch threads; the nested helper inside
