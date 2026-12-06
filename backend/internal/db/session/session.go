@@ -597,26 +597,6 @@ func (s *Store) updateOwned(ctx context.Context, query string, column sessionKey
 	return nil
 }
 
-// GetSessionOwnerExternalIDAndProvider returns the user_id, external_id, and
-// canonical provider for a session. Legacy 'Claude Code' rows are normalized
-// to models.ProviderClaudeCode via models.NormalizeProvider so callers can
-// pass the returned provider straight into the chunk-storage methods without
-// further massaging. Used by canonical-access read paths (analytics, sync
-// file read, transcript download) that don't go through the owner-only
-// VerifySessionOwnership route.
-func (s *Store) GetSessionOwnerExternalIDAndProvider(ctx context.Context, sessionID string) (userID int64, externalID string, provider string, err error) {
-	query := `SELECT user_id, external_id, session_type FROM sessions WHERE id = $1`
-	err = s.conn().QueryRowContext(ctx, query, sessionID).Scan(&userID, &externalID, &provider)
-	if err != nil {
-		if db.IsSessionNotFound(err) {
-			return 0, "", "", db.ErrSessionNotFound
-		}
-		return 0, "", "", fmt.Errorf("failed to get session: %w", err)
-	}
-	provider = models.NormalizeProvider(provider)
-	return userID, externalID, provider, nil
-}
-
 // GetSessionIDByExternalID looks up the internal session ID by external_id for a specific user.
 func (s *Store) GetSessionIDByExternalID(ctx context.Context, externalID string, userID int64) (sessionID string, err error) {
 	query := `SELECT id FROM sessions WHERE external_id = $1 AND user_id = $2`

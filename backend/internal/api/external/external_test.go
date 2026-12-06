@@ -570,6 +570,39 @@ func TestSessionFileDownload_HTTP_Integration(t *testing.T) {
 		testutil.RequireStatus(t, resp, http.StatusBadRequest)
 	})
 
+	t.Run("recipient share downloads the owner's file", func(t *testing.T) {
+		env.CleanDB(t)
+
+		owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+		recipient := testutil.CreateTestUser(t, env, "recipient@example.com", "Recipient")
+		recipientKey := testutil.CreateTestAPIKeyWithToken(t, env, recipient.ID, "Recipient Key")
+
+		sessionID := testutil.CreateTestSessionFull(t, env, owner.ID, "ext-dl-shared", testutil.TestSessionFullOpts{
+			Summary: "Shared download",
+		})
+		transcript := validTestTranscript()
+		testutil.UploadTestTranscript(t, env, owner.ID, models.ProviderClaudeCode, "ext-dl-shared", "transcript.jsonl", transcript)
+		testutil.CreateTestShare(t, env, sessionID, false, nil, []string{"recipient@example.com"})
+
+		ts := apitest.NewServer(t, env, apitest.Options{})
+		client := testutil.NewTestClient(t, ts).WithAPIKey(recipientKey.RawToken)
+
+		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/files/download?file_name=transcript.jsonl")
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+		testutil.RequireStatus(t, resp, http.StatusOK)
+
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("failed to read response body: %v", err)
+		}
+		if string(body) != string(transcript) {
+			t.Errorf("recipient must download the owner's file bytes: got %d bytes, want %d", len(body), len(transcript))
+		}
+	})
+
 	t.Run("non-owner without share cannot download", func(t *testing.T) {
 		env.CleanDB(t)
 

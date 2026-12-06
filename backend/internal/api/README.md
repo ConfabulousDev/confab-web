@@ -35,7 +35,7 @@ HTTP API layer for Confab. Defines all routes, middleware, and request handlers 
 ## Key Types
 
 - **`Server`** -- holds all dependencies (DB, S3 storage, OAuth config, email service, rate limiters, feature flags). Created by `NewServer`, routes configured by `SetupRoutes`. `Close` stops the six rate limiters' cleanup goroutines; call it after the HTTP server shuts down (`cmd/server` does, and test servers do via `t.Cleanup`).
-- **`canonicalAccessResult`** -- result of `checkCanonicalAccess`: viewer identity, access type (owner/recipient/system/public/admin/none), and session detail.
+- **`canonicalAccessResult`** -- result of `checkCanonicalAccess`: viewer identity, access type (owner/recipient/system/public/admin/none) with the session owner's user id, and session detail. `owner()` returns the `sessionOwner` (owner user id, external_id, canonical provider) that locates the session's chunks in S3; read handlers (analytics cards + smart recap, sync file read, condensed transcript, file download) use it instead of a second session lookup, so a shared or admin viewer still reads the owner's data and recap generation is charged to the owner's quota (es1d).
 - **`Server.smartRecap`** -- `Config.SmartRecap`, the `analytics.SmartRecapConfig` that `cmd/server` loads once at startup (fatal there on an invalid provider or quota; `api` never exits). Passed to `HandleGetSessionAnalytics` and `HandleRegenerateSmartRecap`; its `Enabled` (flag + key + model) is what `/api/v1/auth/config` reports as `features.smart_recap_enabled`.
 - **Request/Response types** -- `SyncInitRequest`, `SyncChunkRequest`, `SyncEventRequest`, `CreateShareRequest`, `CreateAPIKeyRequest`, etc. Each handler file defines its own request/response structs.
 

@@ -672,8 +672,21 @@ func TestSmartRecap_CacheMissTriggersGeneration(t *testing.T) {
 		t.Skip("Skipping integration test in short mode")
 	}
 
-	// Set up a mock Anthropic server
-	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mockServer := newAnthropicRecapMock()
+	defer mockServer.Close()
+
+	card := runCacheMissGeneration(t, mockServer.URL, map[string]string{
+		"ANTHROPIC_API_KEY": "test-key",
+	}, analytics.LLMProviderAnthropic)
+	if card.InputTokens != 200 || card.OutputTokens != 80 {
+		t.Errorf("saved tokens = %d/%d, want 200/80", card.InputTokens, card.OutputTokens)
+	}
+}
+
+// newAnthropicRecapMock serves one fixed smart-recap generation (200 input,
+// 80 output tokens) in the Anthropic Messages format.
+func newAnthropicRecapMock() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := anthropic.MessagesResponse{
 			ID:         "msg_test",
 			Type:       "message",
@@ -693,13 +706,75 @@ func TestSmartRecap_CacheMissTriggersGeneration(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp)
 	}))
-	defer mockServer.Close()
+}
 
-	card := runCacheMissGeneration(t, mockServer.URL, map[string]string{
-		"ANTHROPIC_API_KEY": "test-key",
-	}, analytics.LLMProviderAnthropic)
-	if card.InputTokens != 200 || card.OutputTokens != 80 {
-		t.Errorf("saved tokens = %d/%d, want 200/80", card.InputTokens, card.OutputTokens)
+// TestSmartRecap_CacheMissGeneration_SharedViewerChargesOwner: a non-owner
+// viewer's first view generates the recap from the OWNER's transcript and
+// charges the OWNER's quota, never the viewer's, and hides the quota (es1d
+// guard: the handler now takes the owner from the canonical access check).
+func TestSmartRecap_CacheMissGeneration_SharedViewerChargesOwner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	mockServer := newAnthropicRecapMock()
+	defer mockServer.Close()
+	t.Setenv("SMART_RECAP_ENABLED", "true")
+	t.Setenv("SMART_RECAP_MODEL", "test-model")
+	t.Setenv("SMART_RECAP_QUOTA_LIMIT", "20")
+	t.Setenv("TEST_SMART_RECAP_BASE_URL", mockServer.URL)
+	t.Setenv("SMART_RECAP_LLM_PROVIDER", "")
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	owner := testutil.CreateTestUser(t, env, "owner@test.com", "Owner")
+	viewer := testutil.CreateTestUser(t, env, "viewer@test.com", "Viewer")
+	sessionID := testutil.CreateTestSession(t, env, owner.ID, "shared-gen")
+	testutil.CreateTestShare(t, env, sessionID, false, nil, []string{"viewer@test.com"})
+
+	jsonlContent := `{"type":"assistant","message":{"id":"msg_1","type":"message","model":"claude-sonnet-4","role":"assistant","content":[{"type":"text","text":"Hello!"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":100,"output_tokens":50}},"uuid":"a1","timestamp":"2025-01-01T00:00:01Z","parentUuid":null,"isSidechain":false,"userType":"external","cwd":"/test","sessionId":"test","version":"1.0"}
+`
+	testutil.UploadTestChunk(t, env, owner.ID, models.ProviderClaudeCode, "shared-gen", "transcript.jsonl", 1, 1, []byte(jsonlContent))
+	testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 1)
+
+	ts := setupTestServerWithEnv(t, env)
+	client := testutil.NewTestClient(t, ts).WithSession(testutil.CreateTestWebSessionWithToken(t, env, viewer.ID))
+
+	resp, err := client.Get(fmt.Sprintf("/api/v1/sessions/%s/analytics", sessionID))
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	testutil.RequireStatus(t, resp, http.StatusOK)
+
+	var rawResult map[string]any
+	testutil.ParseJSON(t, resp, &rawResult)
+	cards, _ := rawResult["cards"].(map[string]any)
+	smartRecap, ok := cards["smart_recap"].(map[string]any)
+	if !ok {
+		t.Fatalf("shared viewer must get a generated smart_recap card built from the owner's transcript; card_errors = %v", rawResult["card_errors"])
+	}
+	if smartRecap["recap"] != "Generated recap." {
+		t.Errorf("recap = %v, want %q", smartRecap["recap"], "Generated recap.")
+	}
+	if _, has := rawResult["smart_recap_quota"]; has {
+		t.Error("quota must not be exposed to a non-owner viewer")
+	}
+
+	for _, tc := range []struct {
+		who  string
+		id   int64
+		want int
+	}{{"owner", owner.ID, 1}, {"viewer", viewer.ID, 0}} {
+		quota, err := recapquota.GetOrCreate(context.Background(), env.DB.Conn(), tc.id)
+		if err != nil {
+			t.Fatalf("GetOrCreate(%s) failed: %v", tc.who, err)
+		}
+		if quota.ComputeCount != tc.want {
+			t.Errorf("%s quota count = %d, want %d (recap is charged to the session owner)", tc.who, quota.ComputeCount, tc.want)
+		}
 	}
 }
 

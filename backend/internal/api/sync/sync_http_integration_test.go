@@ -3,6 +3,7 @@ package sync_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -1352,6 +1353,34 @@ func TestSyncFileRead_HTTP_Integration(t *testing.T) {
 		lines := strings.Split(strings.TrimSpace(bodyStr), "\n")
 		if len(lines) != 6 {
 			t.Errorf("expected 6 lines, got %d", len(lines))
+		}
+	})
+
+	t.Run("public share viewer reads the owner's file without auth", func(t *testing.T) {
+		env.CleanDB(t)
+
+		owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+		sessionID := testutil.CreateTestSession(t, env, owner.ID, "shared-read-session")
+		testutil.CreateTestShare(t, env, sessionID, true, nil, nil)
+		testutil.UploadTestChunk(t, env, owner.ID, models.ProviderClaudeCode, "shared-read-session", "transcript.jsonl", 1, 2, []byte("{\"line\":1}\n{\"line\":2}\n"))
+		testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", 2)
+
+		ts := setupTestServerWithEnv(t, env)
+		client := testutil.NewTestClient(t, ts) // No auth
+
+		resp, err := client.Get("/api/v1/sessions/" + sessionID + "/sync/file?file_name=transcript.jsonl")
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+		testutil.RequireStatus(t, resp, http.StatusOK)
+
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("failed to read body: %v", err)
+		}
+		if got, want := string(body), "{\"line\":1}\n{\"line\":2}\n"; got != want {
+			t.Errorf("public viewer must read the owner's chunks: body = %q, want %q", got, want)
 		}
 	})
 

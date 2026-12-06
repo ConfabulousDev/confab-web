@@ -25,6 +25,26 @@ type canonicalAccessResult struct {
 	Session *db.SessionDetail
 }
 
+// sessionOwner locates a session's data in chunk storage: the OWNER's user
+// id, the external id and the canonical provider. For a shared or admin
+// viewer it is still the owner's, never the viewer's.
+type sessionOwner struct {
+	userID     int64
+	externalID string
+	provider   string
+}
+
+// owner returns the session's storage owner from the canonical read, so read
+// handlers need no second session lookup (es1d). Valid only when access was
+// granted (Session != nil).
+func (r *canonicalAccessResult) owner() sessionOwner {
+	return sessionOwner{
+		userID:     r.AccessInfo.OwnerUserID,
+		externalID: r.Session.ExternalID,
+		provider:   r.Session.Provider,
+	}
+}
+
 // checkCanonicalAccess checks session access using the unified canonical access model.
 // This implements the common access control pattern used by session and sync endpoints.
 //
