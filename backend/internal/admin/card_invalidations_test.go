@@ -67,7 +67,7 @@ func TestInvalidateCards_AuthEnforcement(t *testing.T) {
 	t.Run("non-admin gets 403", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, user.ID)
@@ -188,7 +188,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env.CleanDB(t)
 			adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-			t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+			t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 			ts := setupTestServer(t, env)
 			client := adminClient(t, env, ts, adminUser.ID)
 
@@ -214,7 +214,7 @@ func TestInvalidateCards_DryRunReturnsCountsNoWrites(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	now := time.Now().UTC()
 	seedSessionWithTokens(t, env, user.ID, now.Add(-1*time.Hour))
@@ -269,7 +269,7 @@ func TestInvalidateCards_DryRunDefaultWhenOmitted(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	now := time.Now().UTC()
 	seedSessionWithTokens(t, env, user.ID, now.Add(-1*time.Hour))
@@ -312,7 +312,7 @@ func TestInvalidateCards_ExecuteDeletesAndAudits(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	now := time.Now().UTC()
 	seedSessionWithTokens(t, env, user.ID, now.Add(-1*time.Hour))
@@ -388,7 +388,7 @@ func TestInvalidateCards_ExecuteRequiresMatchingCount(t *testing.T) {
 		env.CleanDB(t)
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 		user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 		now := time.Now().UTC()
 		seedSessionWithTokens(t, env, user.ID, now.Add(-1*time.Hour))
 		seedSessionWithTokens(t, env, user.ID, now.Add(-2*time.Hour))
@@ -459,7 +459,7 @@ func TestListCardInvalidations_ReturnsRecentWithEmail(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	now := time.Now().UTC()
 	seedSessionWithTokens(t, env, user.ID, now.Add(-1*time.Hour))
@@ -513,7 +513,7 @@ func TestListCardInvalidations_FilterByCorrelationID(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	now := time.Now().UTC()
 	seedSessionWithTokens(t, env, user.ID, now.Add(-1*time.Hour))
@@ -584,7 +584,7 @@ func TestListCardInvalidations_InvalidCorrelationID(t *testing.T) {
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	ts := setupTestServer(t, env)
 	client := adminClient(t, env, ts, adminUser.ID)
 
@@ -608,7 +608,7 @@ func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	now := time.Now().UTC()
 	// Codex, untitled, with a tokens card: a title candidate and a card row.
@@ -690,7 +690,7 @@ func TestGetCardTypes_ReturnsAllCardTableNames(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	user := testutil.CreateTestUser(t, env, "user@test.com", "User")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	ts := setupTestServer(t, env)
 
 	t.Run("non-admin gets 403", func(t *testing.T) {

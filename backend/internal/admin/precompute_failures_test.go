@@ -76,7 +76,7 @@ func TestPrecomputeFailuresAPI_AuthEnforcement(t *testing.T) {
 	t.Run("non-admin gets 403 and releases nothing", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 		sessionID := testutil.CreateTestSession(t, env, user.ID, "nonadmin-q")
 		quarantine(t, env, sessionID, analytics.BucketRegularCards)
 
@@ -109,7 +109,7 @@ func TestPrecomputeFailuresAPI_ListsQuarantinedSessions(t *testing.T) {
 	env.CleanDB(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	sessionID := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "list-codex", models.ProviderCodex)
 	quarantine(t, env, sessionID, analytics.BucketSearchIndex)
 
@@ -142,7 +142,7 @@ func TestPrecomputeFailuresAPI_EmptyListIsAnArray(t *testing.T) {
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	ts := setupTestServer(t, env)
 	client := adminClient(t, env, ts, adminUser.ID)
@@ -166,7 +166,7 @@ func TestPrecomputeFailuresAPI_ReleaseDeletesRowAndAudits(t *testing.T) {
 	env.CleanDB(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	target := testutil.CreateTestSession(t, env, adminUser.ID, "release-target")
 	other := testutil.CreateTestSession(t, env, adminUser.ID, "release-other")
 	quarantine(t, env, target, analytics.BucketRegularCards)
@@ -216,7 +216,7 @@ func TestPrecomputeFailuresAPI_ReleaseValidatesInput(t *testing.T) {
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	sessionID := testutil.CreateTestSession(t, env, adminUser.ID, "validate")
 
 	ts := setupTestServer(t, env)
@@ -254,7 +254,7 @@ func TestPrecomputeFailuresAPI_ReleaseAllDeletesQuarantinedRowsAndAudits(t *test
 	env.CleanDB(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	a := testutil.CreateTestSession(t, env, adminUser.ID, "all-a")
 	b := testutil.CreateTestSession(t, env, adminUser.ID, "all-b")
 	quarantine(t, env, a, analytics.BucketRegularCards)

@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// resetSuperAdminCache clears the package-level cache so a test exercises the
-// live-env fallback path and doesn't leak state into sibling tests.
+// resetSuperAdminCache clears the package-level set (uninitialized: no
+// super-admins) for the test and restores the previous set afterwards.
 func resetSuperAdminCache(t *testing.T) {
 	t.Helper()
-	t.Cleanup(func() { cachedSuperAdmins.Store(nil) })
-	cachedSuperAdmins.Store(nil)
+	prev := cachedSuperAdmins.Swap(nil)
+	t.Cleanup(func() { cachedSuperAdmins.Store(prev) })
 }
 
 func TestParseSuperAdminEmails(t *testing.T) {
@@ -84,6 +84,60 @@ func TestIsSuperAdmin_CachedSet(t *testing.T) {
 	SetSuperAdmins(map[string]struct{}{})
 	if isSuperAdmin("admin@example.com") {
 		t.Error("empty cached set must return false")
+	}
+}
+
+// TestIsSuperAdmin_UnsetCacheIgnoresEnv pins skcv: SUPER_ADMIN_EMAILS is read
+// only by cmd/server (which calls SetSuperAdmins). An uninitialized set means
+// no super-admins (fail closed); the env is never consulted at request time.
+func TestIsSuperAdmin_UnsetCacheIgnoresEnv(t *testing.T) {
+	resetSuperAdminCache(t)
+	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+
+	if isSuperAdmin("admin@example.com") {
+		t.Error("uninitialized super-admin set must not fall back to SUPER_ADMIN_EMAILS")
+	}
+	if got := SuperAdminEmails(); len(got) != 0 {
+		t.Errorf("SuperAdminEmails() with uninitialized set = %v, want empty (env must be ignored)", got)
+	}
+}
+
+func TestSetSuperAdminsForTest_RestoresPrevious(t *testing.T) {
+	resetSuperAdminCache(t)
+
+	restoreOuter := SetSuperAdminsForTest(" A@x.com ,b@x.com")
+	if got := SuperAdminEmails(); !reflect.DeepEqual(got, []string{"a@x.com", "b@x.com"}) {
+		t.Fatalf("after outer set: SuperAdminEmails() = %v, want [a@x.com b@x.com] (parsed + normalized)", got)
+	}
+
+	restoreInner := SetSuperAdminsForTest("c@x.com")
+	if isSuperAdmin("a@x.com") || !isSuperAdmin("c@x.com") {
+		t.Fatal("inner set must replace, not merge with, the outer set")
+	}
+
+	restoreInner()
+	if !isSuperAdmin("a@x.com") || isSuperAdmin("c@x.com") {
+		t.Error("inner restore must bring back the outer set")
+	}
+
+	restoreOuter()
+	if cachedSuperAdmins.Load() != nil {
+		t.Error("outer restore must bring back the uninitialized (nil) set")
+	}
+	if isSuperAdmin("a@x.com") {
+		t.Error("after restoring to uninitialized, nobody is a super-admin")
+	}
+}
+
+func TestSetSuperAdminsForTest_EmptyMeansNoAdmins(t *testing.T) {
+	resetSuperAdminCache(t)
+	t.Cleanup(SetSuperAdminsForTest(""))
+
+	if cachedSuperAdmins.Load() == nil {
+		t.Fatal(`SetSuperAdminsForTest("") must install an empty set, not leave it uninitialized`)
+	}
+	if isSuperAdmin("admin@example.com") || len(SuperAdminEmails()) != 0 {
+		t.Error(`SetSuperAdminsForTest("") must mean no super-admins`)
 	}
 }
 

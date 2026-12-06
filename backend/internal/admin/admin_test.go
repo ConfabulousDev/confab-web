@@ -72,7 +72,7 @@ func TestIsSuperAdmin(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("SUPER_ADMIN_EMAILS", tt.envValue)
+			t.Cleanup(admin.SetSuperAdminsForTest(tt.envValue))
 
 			got := admin.IsSuperAdminForTest(tt.email)
 			if got != tt.wantResult {
@@ -85,7 +85,7 @@ func TestIsSuperAdmin(t *testing.T) {
 // TestIsEffectiveAdmin pins the admin union (env SUPER_ADMIN_EMAILS ∪
 // users.is_admin) shared by Middleware, /me and session access (xtrf).
 func TestIsEffectiveAdmin(t *testing.T) {
-	t.Setenv("SUPER_ADMIN_EMAILS", "env@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("env@example.com"))
 
 	tests := []struct {
 		name string
