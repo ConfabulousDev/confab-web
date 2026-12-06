@@ -9,9 +9,17 @@
 // while `state` and `setState` keep their identities, as the real URL-backed
 // hooks guarantee. A reset hook keyed on the `filters` object itself re-fires
 // on every render; these tests pin that it doesn't.
+//
+// 1xn8: each `?msg=` value is handled once, the first time its target row is
+// found. Re-hiding the target's category while `?msg=` stays in the URL must
+// not reset the filters again; a new `?msg=` value (or clearing it) re-arms.
+// The real-router cases at the bottom drive the adapters' own URL-backed
+// `useFilters()` to prove a user's toggle survives.
 
 import { describe, expect, it, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { act, renderHook } from '@testing-library/react';
+import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import { validateParsedTranscriptLine } from '@/schemas/claudeTranscript';
 import type { TranscriptLine } from '@/types';
 import type { CodexRenderItem } from '@/types/codexRenderItem';
@@ -377,5 +385,197 @@ describe('opencodeAdapter.useDeepLinkFilterReset', () => {
       state: toolHidden,
     });
     expect(setState).not.toHaveBeenCalled();
+  });
+});
+
+// --- 1xn8: once per `?msg=` value, for every adapter -------------------------
+
+interface GuardFixture<TItem, TState, TToggles> {
+  useReset: UseReset<TItem, TState, TToggles>;
+  toggles: TToggles;
+  items: TItem[];
+  /** A state under which both targets below are hidden. */
+  hiding: TState;
+  /** A state under which `target` is visible. */
+  showing: TState;
+  target: string;
+  otherTarget: string;
+}
+
+function describeOncePerMsg<TItem, TState, TToggles>(
+  name: string,
+  fx: GuardFixture<TItem, TState, TToggles>,
+) {
+  const render = (targetId: string | undefined, state: TState, items: TItem[] = fx.items) =>
+    renderReset(fx.useReset, fx.toggles, { items, targetId, state });
+  // A fresh object with the same contents: the URL-backed state gets a new
+  // identity on every search-param change, so the effect re-runs.
+  const again = (state: TState): TState => ({ ...state });
+
+  describe(`${name}: handles each ?msg= value once (1xn8)`, () => {
+    it('does not reset again when the user re-hides the revealed target', () => {
+      const { setState, rerender } = render(fx.target, fx.hiding);
+      expect(setState).toHaveBeenCalledTimes(1);
+      const revealed = setState.mock.calls[0]?.[0];
+      if (!revealed) throw new Error('expected a reset');
+      rerender({ items: fx.items, targetId: fx.target, state: revealed });
+      rerender({ items: fx.items, targetId: fx.target, state: again(fx.hiding) });
+      expect(setState, 'a re-hide while ?msg= is set must not reset the filters').toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reset when a target visible on landing is hidden later', () => {
+      const { setState, rerender } = render(fx.target, fx.showing);
+      rerender({ items: fx.items, targetId: fx.target, state: again(fx.hiding) });
+      expect(setState, 'a target found visible is handled; hiding it later is the user\'s choice').not.toHaveBeenCalled();
+    });
+
+    it('resets again for a different ?msg= value', () => {
+      const { setState, rerender } = render(fx.target, fx.hiding);
+      rerender({ items: fx.items, targetId: fx.otherTarget, state: again(fx.hiding) });
+      expect(setState).toHaveBeenCalledTimes(2);
+    });
+
+    it('re-arms when ?msg= is cleared and the same value comes back', () => {
+      const { setState, rerender } = render(fx.target, fx.hiding);
+      rerender({ items: fx.items, targetId: undefined, state: again(fx.hiding) });
+      rerender({ items: fx.items, targetId: fx.target, state: again(fx.hiding) });
+      expect(setState).toHaveBeenCalledTimes(2);
+    });
+
+    it('resets exactly once when the items load after the link (not handled while missing)', () => {
+      const { setState, rerender } = render(fx.target, fx.hiding, []);
+      expect(setState).not.toHaveBeenCalled();
+      rerender({ items: fx.items, targetId: fx.target, state: fx.hiding });
+      rerender({ items: [...fx.items], targetId: fx.target, state: again(fx.hiding) });
+      expect(setState).toHaveBeenCalledTimes(1);
+    });
+  });
+}
+
+const CODEX_REASONING_2: CodexRenderItem = {
+  kind: 'reasoning_hidden',
+  lineId: '3',
+  timestamp: '2026-05-13T01:00:15.000Z',
+};
+// Accepted edge (1xn8): the guard is keyed on the `?msg=` value, so if polling
+// appends a row that a future-dated Codex timestamp now resolves to, that later
+// row gets no second reset.
+describeOncePerMsg('codex', {
+  useReset: useCodexReset,
+  toggles: codexToggles,
+  items: [...CODEX_ITEMS, CODEX_REASONING_2],
+  hiding: DEFAULT_CODEX_FILTER_STATE,
+  showing: CODEX_REASONING_REVEALED,
+  target: CODEX_REASONING.timestamp,
+  otherTarget: CODEX_REASONING_2.timestamp,
+});
+
+const CLAUDE_SYSTEM_2 = claudeLine({
+  type: 'system',
+  uuid: 'sys-2',
+  subtype: 'info',
+  content: 'Another system message',
+});
+describeOncePerMsg('claude', {
+  useReset: useClaudeReset,
+  toggles: claudeToggles,
+  items: [...CLAUDE_ITEMS, CLAUDE_SYSTEM_2],
+  hiding: DEFAULT_CLAUDE_FILTER_STATE,
+  showing: { ...DEFAULT_CLAUDE_FILTER_STATE, system: true },
+  target: 'sys-1',
+  otherTarget: 'sys-2',
+});
+
+describeOncePerMsg('cursor', {
+  useReset: useCursorReset,
+  toggles: cursorToggles,
+  items: [...CURSOR_ITEMS, { kind: 'tool', id: 'c-tool-2', toolName: 'Grep' }],
+  hiding: { ...DEFAULT_CURSOR_FILTER_STATE, tool: false },
+  showing: DEFAULT_CURSOR_FILTER_STATE,
+  target: 'c-tool',
+  otherTarget: 'c-tool-2',
+});
+
+describeOncePerMsg('opencode', {
+  useReset: useOpenCodeReset,
+  toggles: opencodeToggles,
+  items: [
+    ...OPENCODE_ITEMS,
+    { kind: 'tool', id: 'o-tool-2', toolName: 'grep', status: 'completed', timeCreated: 3 },
+  ],
+  hiding: { ...DEFAULT_OPENCODE_FILTER_STATE, tool: false },
+  showing: DEFAULT_OPENCODE_FILTER_STATE,
+  target: 'o-tool',
+  otherTarget: 'o-tool-2',
+});
+
+// --- 1xn8: real router, real URL-backed filters ------------------------------
+//
+// The adapter's own `useFilters()` reads `?hide=` from a MemoryRouter, and the
+// reset reads `?msg=` from it too, the way SessionViewer wires them. Toggling
+// the target's chip pushes a new URL; the target must stay hidden.
+
+function routerWrapper(search: string) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <MemoryRouter initialEntries={[`/sessions/s1${search}`]}>{children}</MemoryRouter>;
+  };
+}
+
+describe('deep-link reset with the real URL-backed filters (1xn8)', () => {
+  it('codex: re-hiding a revealed reasoning row sticks', () => {
+    const items = CODEX_ITEMS;
+    const target = CODEX_REASONING;
+    const { result } = renderHook(
+      () => {
+        const [params] = useSearchParams();
+        const filters = codexAdapter.useFilters();
+        codexAdapter.useDeepLinkFilterReset(items, params.get('msg') ?? undefined, filters);
+        return filters;
+      },
+      { wrapper: routerWrapper(`?tab=transcript&msg=${encodeURIComponent(target.timestamp)}`) },
+    );
+    expect(codexAdapter.itemMatchesFilter(target, result.current.state), 'the link reveals the row').toBe(true);
+    act(() => result.current.toggles.toggleCategory('reasoning_hidden'));
+    expect(
+      codexAdapter.itemMatchesFilter(target, result.current.state),
+      'the user hid reasoning again; the reset must not undo it',
+    ).toBe(false);
+  });
+
+  it('cursor: hiding the target\'s category after landing sticks', () => {
+    const items = CURSOR_ITEMS;
+    const target = CURSOR_ITEMS[1];
+    if (!target) throw new Error('fixture');
+    const { result } = renderHook(
+      () => {
+        const [params] = useSearchParams();
+        const filters = cursorAdapter.useFilters();
+        cursorAdapter.useDeepLinkFilterReset(items, params.get('msg') ?? undefined, filters);
+        return filters;
+      },
+      { wrapper: routerWrapper(`?tab=transcript&msg=${target.id}`) },
+    );
+    expect(cursorAdapter.itemMatchesFilter(target, result.current.state)).toBe(true);
+    act(() => result.current.toggles.toggleCategory('tool'));
+    expect(
+      cursorAdapter.itemMatchesFilter(target, result.current.state),
+      'the user hid tools; the reset must not undo it',
+    ).toBe(false);
+  });
+
+  it('claude: re-hiding a revealed system row sticks', () => {
+    const items = CLAUDE_ITEMS;
+    const { result } = renderHook(
+      () => {
+        const [params] = useSearchParams();
+        const filters = claudeAdapter.useFilters();
+        claudeAdapter.useDeepLinkFilterReset(items, params.get('msg') ?? undefined, filters);
+        return filters;
+      },
+      { wrapper: routerWrapper('?tab=transcript&msg=sys-1') },
+    );
+    expect(claudeAdapter.itemMatchesFilter(CLAUDE_SYSTEM, result.current.state)).toBe(true);
+    act(() => result.current.toggles.toggleCategory('system'));
+    expect(claudeAdapter.itemMatchesFilter(CLAUDE_SYSTEM, result.current.state)).toBe(false);
   });
 });

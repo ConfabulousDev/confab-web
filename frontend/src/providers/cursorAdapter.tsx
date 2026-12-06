@@ -8,7 +8,6 @@
 // Wire format has no model, token, cost, or per-line timestamp fields (st5f).
 // Session timing falls back to firstSeen/lastSyncAt; cost UI shows "Not available".
 
-import { useEffect } from 'react';
 import {
   fetchParsedCursorTranscript,
   fetchNewCursorLines,
@@ -23,6 +22,7 @@ import {
 } from '@/components/session/cursorCategories';
 import CursorFilterDropdown from '@/components/session/CursorFilterDropdown';
 import CursorTranscriptPane from '@/components/session/CursorTranscriptPane';
+import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
 import type { CursorAdapter, SessionMetaFallback, SessionMetaResult } from './types';
 
 // Cursor lines carry no timestamp, so session timing always comes from the
@@ -92,17 +92,12 @@ export const cursorAdapter: CursorAdapter = {
 
   calculateMessageCost: () => 0,
 
-  useDeepLinkFilterReset(items, targetId, filters) {
-    const { state, setState } = filters;
-    useEffect(() => {
-      if (!targetId || items.length === 0) return;
-      const target = items.find((it) => it.id === targetId);
-      if (!target) return;
-      if (cursorItemMatchesFilter(target, state)) return;
-      // Target is filtered out — reveal everything so the deep link lands.
-      setState({ ...DEFAULT_CURSOR_FILTER_STATE }, { replace: true });
-    }, [targetId, items, state, setState]);
-  },
+  useDeepLinkFilterReset: makeDeepLinkFilterReset({
+    findTarget: (items, targetId) => items.find((it) => it.id === targetId),
+    matches: cursorItemMatchesFilter,
+    // Target is filtered out — reveal everything so the deep link lands.
+    revealStateFor: () => ({ ...DEFAULT_CURSOR_FILTER_STATE }),
+  }),
 
   FilterDropdown({ counts, filters }) {
     return (
