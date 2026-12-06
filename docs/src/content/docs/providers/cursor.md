@@ -59,7 +59,11 @@ Because subagent text feeds the search index, searching for a phrase that appear
 
 ## Deep links
 
-Cursor's transcript has no stable per-message or per-tool identifiers, so deep-linking directly to a specific Cursor message is not supported. Within the app the transcript pane renders normally; it just can't be anchored to an individual message the way other providers can.
+Every Cursor transcript row (prompt, reply, or tool call) has a copy-link button, as in other providers. The link opens the session's Transcript tab, scrolls to that row, and highlights it. If your filters hide that kind of row, opening the link turns all row kinds back on so the row shows.
+
+A copied link keeps working while a live session syncs. Cursor's transcript has no message ids, so a row's link is based on its position in the transcript. Cursor only appends to the transcript, so new messages never move earlier rows.
+
+Subagent threads have no transcript rows (see [Subagents](#subagents)), so you can't link to a subagent's messages.
 
 ## Other supported providers
 
