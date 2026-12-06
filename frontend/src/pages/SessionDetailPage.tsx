@@ -4,6 +4,7 @@ import { sessionsAPI } from '@/services/api';
 import { useAppConfig, useAuth, useDocumentTitle, useSuccessMessage, useLoadSession } from '@/hooks';
 import type { SessionDetail } from '@/types';
 import { getErrorIcon, getErrorDescription } from '@/utils/sessionErrors';
+import { getSessionTitle } from '@/utils/sessionTitle';
 import { SessionViewer, type ViewTab } from '@/components/session';
 import ShareDialog from '@/components/ShareDialog';
 import styles from './SessionDetailPage.module.css';
@@ -107,9 +108,9 @@ function SessionDetailPage() {
   // Determine if viewer is owner (from backend response, defaults to false for non-owners)
   const isOwner = session?.is_owner ?? false;
 
-  // Dynamic page title based on session (custom_title > suggested_session_title > summary > first_user_message)
+  // Dynamic page title: the shared display title, else "Session <id8>"
   const pageTitle = session
-    ? session.custom_title || session.suggested_session_title || session.summary || session.first_user_message || `Session ${session.external_id.substring(0, 8)}`
+    ? getSessionTitle(session) || `Session ${session.external_id.substring(0, 8)}`
     : 'Session';
   useDocumentTitle(pageTitle);
 

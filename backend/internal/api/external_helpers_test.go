@@ -99,7 +99,7 @@ func TestTruncateTranscriptFromStart(t *testing.T) {
 }
 
 func TestBuildCondensedMetadata_TitlePriority(t *testing.T) {
-	custom, suggested, summary, first := "custom", "suggested", "summary", "first message"
+	custom, suggested, summary, first, empty := "custom", "suggested", "summary", "first message", ""
 	tests := []struct {
 		name    string
 		session db.SessionDetail
@@ -110,6 +110,10 @@ func TestBuildCondensedMetadata_TitlePriority(t *testing.T) {
 		{"summary over first message", db.SessionDetail{Summary: &summary, FirstUserMessage: &first}, "summary"},
 		{"first message last", db.SessionDetail{FirstUserMessage: &first}, "first message"},
 		{"no title sources", db.SessionDetail{}, ""},
+		{"empty custom falls through to suggested", db.SessionDetail{CustomTitle: &empty, SuggestedSessionTitle: &suggested, Summary: &summary}, "suggested"},
+		{"empty custom and suggested fall through to summary", db.SessionDetail{CustomTitle: &empty, SuggestedSessionTitle: &empty, Summary: &summary}, "summary"},
+		{"empty summary falls through to first message", db.SessionDetail{Summary: &empty, FirstUserMessage: &first}, "first message"},
+		{"all empty", db.SessionDetail{CustomTitle: &empty, SuggestedSessionTitle: &empty, Summary: &empty, FirstUserMessage: &empty}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

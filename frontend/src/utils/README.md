@@ -15,6 +15,7 @@ Utility functions for formatting, computation, and data transformation, with no 
 | `sorting.ts` | Generic array sorting by key with type support |
 | `dateRange.ts` | Date range types, presets (This Week, Last 30 Days, etc.), URL parsing |
 | `git.ts` | Git URL conversion (SSH to HTTPS, branch URLs) |
+| `sessionTitle.ts` | `getSessionTitle(session)` — display title: custom → suggested → summary → first user message, skipping null **and** empty strings (mirrors the backend `db.SessionTitleExpr`), else `null`. `getAutoSessionTitle(session)` — the same chain without the custom title (the header's "revert to" title). Callers add their own final fallback (`Session <id8>` in `SessionViewer`/`SessionDetailPage`, `Untitled` in `SessionsPage`) |
 | `sessionErrors.ts` | Session error types, messages, icons, and 401 redirect skip list |
 | `agentSkillChart.ts` | Shared agent/skill chart constants (`AGENT_SKILL_COLORS`) and the `ChartDataItem` shape |
 | `chartLabels.ts` | `truncateName` — cap long bar-chart axis labels to "prefix...suffix" form. `truncatedYAxisWidth(labels, minChars)` — px-width for a Recharts YAxis sized off the *truncated* form so one long MCP/agent name can't shove bars off-screen. Pairs with `TruncatedYAxisTick` (Agents & Skills, Tools) |

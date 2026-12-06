@@ -288,7 +288,8 @@ func HandleLookupSessionByExternalID(database *db.DB) http.HandlerFunc {
 
 // UpdateSessionTitleRequest is the request body for updating a session's custom title
 type UpdateSessionTitleRequest struct {
-	// CustomTitle is the new title. Use nil/null to clear and revert to auto-derived title.
+	// CustomTitle is the new title, trimmed of surrounding whitespace. null, "" or a
+	// whitespace-only string clears it (stored as NULL) and reverts to the auto-derived title.
 	CustomTitle *string `json:"custom_title"`
 }
 
@@ -315,6 +316,17 @@ func HandleUpdateSessionTitle(database *db.DB) http.HandlerFunc {
 		var req UpdateSessionTitleRequest
 		if !decodeJSON(w, r, &req) {
 			return
+		}
+
+		// Trim surrounding whitespace; a blank title clears the custom title
+		// (stored as NULL) rather than storing "".
+		if req.CustomTitle != nil {
+			trimmed := strings.TrimSpace(*req.CustomTitle)
+			if trimmed == "" {
+				req.CustomTitle = nil
+			} else {
+				req.CustomTitle = &trimmed
+			}
 		}
 
 		// Validate custom title length if provided

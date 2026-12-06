@@ -165,17 +165,14 @@ func (s *Server) handleCondensedTranscript(w http.ResponseWriter, r *http.Reques
 
 // buildCondensedMetadata constructs the metadata portion of the condensed transcript response.
 func buildCondensedMetadata(session *db.SessionDetail, totalLines int64) CondensedTranscriptMetadata {
-	// Derive title: custom > suggested > summary > first user message
+	// Derive title: custom > suggested > summary > first user message, skipping
+	// nil or empty sources (same rule as db.SessionTitleExpr).
 	title := ""
-	switch {
-	case session.CustomTitle != nil:
-		title = *session.CustomTitle
-	case session.SuggestedSessionTitle != nil:
-		title = *session.SuggestedSessionTitle
-	case session.Summary != nil:
-		title = *session.Summary
-	case session.FirstUserMessage != nil:
-		title = *session.FirstUserMessage
+	for _, candidate := range []*string{session.CustomTitle, session.SuggestedSessionTitle, session.Summary, session.FirstUserMessage} {
+		if candidate != nil && *candidate != "" {
+			title = *candidate
+			break
+		}
 	}
 
 	meta := CondensedTranscriptMetadata{
