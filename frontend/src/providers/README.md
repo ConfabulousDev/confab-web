@@ -13,12 +13,13 @@ Per-provider transcript adapters (CF-417). `SessionViewer` and
 | `codexAdapter.tsx` | Wraps `codexTranscriptService`, `useCodexTranscriptFilters`, `CodexFilterDropdown`, `CodexTranscriptPane`. `computeMeta` walks rawLines for min/max `timestamp`. |
 | `opencodeAdapter.tsx` | Wraps `opencodeTranscriptService`, `useOpenCodeTranscriptFilters`, `OpenCodeFilterDropdown`, `OpenCodeTranscriptPane`. `computeMeta` walks render-items' epoch-ms `timeCreated`; `calculateMessageCost` prefers the reported `info.cost`, else the pricing fallback. |
 | `cursorAdapter.tsx` | Wraps `cursorTranscriptService`, `useCursorTranscriptFilters`, `CursorFilterDropdown`, `CursorTranscriptPane`. Cursor JSONL carries no model/token/cost/timestamp, so `extractModel` is always `undefined`, `computeMeta` always falls back to `firstSeen`/`lastSyncAt`, `tokensMeasurable: false` (st5f — Summary/Trends show "Not available" instead of $0), and `calculateMessageCost` returns 0. With no per-message timestamps it also sets `conversationTimingUnavailableNote` (zsk4), which the Conversation card renders as a muted footer explaining the absent timing/utilization rows. The pane has a turn-based `TimelineBar` minimap (zztp, sized from the estimated row times — self-hides when bounds are unknown) but no cost rail; it derives its own segment greying from `items` vs `filteredItems`, so the adapter's `TranscriptPane` wrapper accepts but ignores the contract's `visibleIndices` / `isCostMode`, and forwards `firstSeen`/`lastSyncAt` so the pane can estimate per-row timestamps (ce79) that also size the minimap. |
+| `deepLinkFilterReset.ts` | (1xn8, y1rn) `makeDeepLinkFilterReset({ findTarget, matches, revealStateFor })` builds each adapter's `useDeepLinkFilterReset` and owns the once-per-`?msg=` guard. See "Why `useDeepLinkFilterReset` is a hook-on-adapter". |
 | `registry.ts` | `getAdapter(provider: string): OpaqueAdapter` and `isTokensMeasurable(providerId)` (st5f). Normalizes `provider` (lowercase, whitespace → `-`), then looks up in a record keyed by `PROVIDER_VALUES`. **Throws on unknown providers** — backend already normalizes on read, so this only fires on a backend-first rollout. `isTokensMeasurable` returns `false` only for adapters with `tokensMeasurable: false` (Cursor today); unknown ids default to `true`. `SessionViewer` uses it to hide the header's `$` cost-mode toggle for such providers (fk34). |
 | `useTranscriptData.ts` | Shared hook: initial fetch + visibility-gated polling for one file, every provider. `SessionViewer` calls it for the main transcript and (et0r) once more for the active subagent thread (`fileName` undefined = no fetch). Skipped when a Storybook `seed` is supplied (the seed's lines are returned as-is, following seed changes). Changing `sessionId`/`fileName` drops the previous file's lines in the same render (jgk8: even the render pass that switches returns no lines, since `SessionViewer` derives a thread's children from it); in-flight initial loads and polls for the old file are discarded. Options: `preferCache` (reuse the adapter's in-memory cache for the initial load — revisited subagent tabs). Returns `notFound: true` when the initial load 404s (`APIError.status === 404`); while set, the poll retries the initial load (not incremental) and clears `notFound`/`error` on success. Non-404 errors keep the plain `error` state. |
 | `useTranscriptData.test.ts` | et0r: skip-vs-prefer cache, no fetch without a file name, 404 → `notFound` → poll recovery, non-404 errors, same-render reset on file change (jgk8: no render pass sees the old file's lines), stale-poll discard, seed changes. |
 | `registry.test.ts` | Drift guard: every `PROVIDER_VALUES` entry must resolve to a distinct adapter; unknown providers must throw. |
 | `claudeAdapter.test.ts` / `codexAdapter.test.ts` / `opencodeAdapter.test.ts` / `cursorAdapter.test.ts` | Per-adapter delegation + pure-method tests. Services are mocked with `vi.mock`. |
-| `deepLinkFilterReset.test.ts` | (wqxw) Table-driven `renderHook` spec of every adapter's `useDeepLinkFilterReset`: hidden target resets once with `{ replace: true }`, visible/unknown/empty targets don't, no re-fire across renders. |
+| `deepLinkFilterReset.test.tsx` | (wqxw, 1xn8) `renderHook` spec of every adapter's `useDeepLinkFilterReset`: hidden target resets once with `{ replace: true }`, visible/unknown/empty targets don't, no re-fire across renders; Claude (etfx) reveals each default-hidden kind (away-summary, every attachment sub-chip) by turning on only its own chip and keeps the user's other choices, and leaves noise/empty targets alone; per adapter, a `?msg=` value is handled once (re-hiding the target, or hiding a target found visible, doesn't reset; a new or cleared `?msg=` re-arms; a not-yet-loaded target isn't handled). Real-`MemoryRouter` cases drive the adapters' own `useFilters()` and prove a user's toggle survives. |
 
 ## `ProviderAdapter` interface
 
@@ -89,12 +90,15 @@ provider, so the runtime cast is safe. The widening cast in
 ### Why `useDeepLinkFilterReset` is a hook-on-adapter
 
 Providers identify deep-link targets (`?msg=`) differently and reset different
-filters when the target is hidden. When the target row is filtered out, each
-hook calls `filters.setState(..., { replace: true })` once so the row shows:
+filters when the target is hidden. Each adapter builds its hook with
+`makeDeepLinkFilterReset({ findTarget, matches, revealStateFor })`
+(`deepLinkFilterReset.ts`). When the target row is filtered out, the hook calls
+`filters.setState(revealStateFor(target, state), { replace: true })` once so
+the row shows (`null` = no state can show it; no reset):
 
 | Adapter | `targetId` | Target lookup | Reset to |
 |---|---|---|---|
-| Claude | message UUID | exact `uuid` match | defaults + `system: true` |
+| Claude | message UUID | exact `uuid` match | current state + only the target's own chip (`revealClaudeFilterFor`, etfx), e.g. `attachment.hook` or `away-summary`; `null` for noise attachments and empty rows |
 | Codex | ISO 8601 timestamp (CF-475) | `resolveCodexDeepLinkTarget(items, targetId)`: the latest row at or before it, as the pane resolves it | defaults + `reasoning_hidden: true` if the target is reasoning |
 | Cursor, OpenCode | render-item `id` | exact `id` match | defaults (everything visible) |
 
@@ -102,18 +106,32 @@ Codex resolves against the full item list the same way the pane resolves
 against the visible ones, so after a reset both land on the same row. Bare
 digits (legacy CF-360 lineId links) resolve to nothing and land at the top.
 
-**Stable deps.** Each hook destructures `{ state, setState }` from `filters` and
-lists those in its effect deps, never the `filters` object: `useFilters()`
-returns a fresh literal every render, so a `filters` dep re-fires the effect on
-every render. `setState` is a `useCallback` and `state` is memoized on the
-`?hide=` value, so the effect re-runs only when the target or the filters
-actually change.
+**Once per `?msg=` value (1xn8).** `?msg=` stays in the URL after landing (it
+drives the highlight, reload and copy-link), so the factory remembers the last
+`targetId` it handled in a ref. A `targetId` counts as handled the first time
+its row is found, hidden or not; after that, the user can hide the target's
+category without the reset undoing it. A different `targetId`, or clearing
+`?msg=`, re-arms the guard. A target that isn't loaded yet (live session,
+thread switch) isn't marked handled.
 
-**Known limitations.** Claude's reset reveals only `system`, so a link to a
-default-hidden attachment or away-summary row lands on the nearest visible row
-instead. Re-hiding the target's category while `?msg=` is still in the URL
-re-triggers the reset. A Codex reasoning row that shares its millisecond with a
-later row resolves to the later row.
+**Stable deps.** The factory's hook destructures `{ state, setState }` from
+`filters` and lists those in its effect deps, never the `filters` object:
+`useFilters()` returns a fresh literal every render, so a `filters` dep
+re-fires the effect on every render. `setState` is a `useCallback`; `state` is
+memoized on the URL's search params (any param change, `?msg=` included, gives
+it a new identity), so the effect re-runs on real URL changes and the guard
+keeps those runs from resetting again.
+
+**Known limitations.** A Claude link to a row no filter state shows (a noise
+attachment subtype such as `task_reminder`, or a row with no displayable
+content) changes no filters, and the Claude pane doesn't scroll to a hidden
+target, so the page stays where it is. Such rows are never rendered, so no
+copy-link button produces them. `file-history-snapshot`, `summary`,
+`queue-operation` and `pr-link` rows have no `uuid` and can't be linked at all.
+A Codex reasoning row that shares its millisecond with a later row resolves to
+the later row (Codex lands on the nearest preceding visible row). Because the
+guard is keyed on the `?msg=` value, a later Codex row that a future-dated
+timestamp resolves to once polling appends it gets no second reset.
 
 Putting the provider-specific find + reset logic on the adapter keeps
 SessionViewer agnostic. The hook is called as

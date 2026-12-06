@@ -178,6 +178,47 @@ export function isInformationalMessage(message: TranscriptLine): message is Syst
   return isSystemMessage(message) && message.subtype === 'informational';
 }
 
+type ClaudeFlatCategory = Exclude<ClaudeCategory, 'user' | 'assistant' | 'attachment'>;
+
+/** The one filter chip (leaf) a row is shown by. */
+type ClaudeFilterKey =
+  | { cat: 'user'; sub: ClaudeUserSubcategory }
+  | { cat: 'assistant'; sub: ClaudeAssistantSubcategory }
+  | { cat: 'attachment'; sub: ClaudeAttachmentSubcategory }
+  | { cat: ClaudeFlatCategory };
+
+/**
+ * The single Claude classifier (etfx): the chip a row belongs to, or null for a
+ * noisy/unknown attachment subtype that no chip routes to. Counts, the filter
+ * matcher, the unknown check and the deep-link reveal all dispatch through it,
+ * so they can't drift. Precedence: away-summary before `system`; unknown types
+ * fall through to `unknown`.
+ */
+function claudeCategoryKeyOf(message: TranscriptLine): ClaudeFilterKey | null {
+  if (isUserMessage(message)) return { cat: 'user', sub: categorizeUserMessage(message) };
+  if (isAssistantMessage(message)) return { cat: 'assistant', sub: categorizeAssistantMessage(message) };
+  if (isAttachmentMessage(message)) {
+    const sub = categorizeAttachmentMessage(message);
+    return sub === null ? null : { cat: 'attachment', sub };
+  }
+  if (isAwaySummaryMessage(message)) return { cat: 'away-summary' };
+  switch (message.type) {
+    case 'system':
+    case 'file-history-snapshot':
+    case 'summary':
+    case 'queue-operation':
+    case 'pr-link':
+      return { cat: message.type };
+    default:
+      return { cat: 'unknown' };
+  }
+}
+
+/** The chip that shows a row, or null when no filter state can (noise, empty content). */
+function claudeFilterKeyOf(message: TranscriptLine): ClaudeFilterKey | null {
+  return hasDisplayableContent(message) ? claudeCategoryKeyOf(message) : null;
+}
+
 /**
  * Count messages in each category with hierarchical subcategories
  */
@@ -203,40 +244,24 @@ export function countClaudeCategories(messages: TranscriptLine[]): ClaudeHierarc
   };
 
   for (const message of messages) {
-    if (isUserMessage(message)) {
-      counts.user.total++;
-      const subcategory = categorizeUserMessage(message);
-      counts.user[subcategory]++;
-    } else if (isAssistantMessage(message)) {
-      counts.assistant.total++;
-      const subcategory = categorizeAssistantMessage(message);
-      counts.assistant[subcategory]++;
-    } else if (isAttachmentMessage(message)) {
-      // Only rendered subs increment the parent total (per CF-346 decision #11).
-      const subcategory = categorizeAttachmentMessage(message);
-      if (subcategory !== null) {
+    // Noise attachments don't count, not even toward the parent total (CF-346 #11).
+    const key = claudeCategoryKeyOf(message);
+    if (!key) continue;
+    switch (key.cat) {
+      case 'user':
+        counts.user.total++;
+        counts.user[key.sub]++;
+        break;
+      case 'assistant':
+        counts.assistant.total++;
+        counts.assistant[key.sub]++;
+        break;
+      case 'attachment':
         counts.attachment.total++;
-        counts.attachment[subcategory]++;
-      }
-    } else if (isAwaySummaryMessage(message)) {
-      // away_summary system rows are bucketed to their own chip, not `system`.
-      counts['away-summary']++;
-    } else {
-      // Flat categories - increment the specific counter, unknown as fallback
-      const msgType = message.type;
-      if (msgType === 'system') {
-        counts.system++;
-      } else if (msgType === 'file-history-snapshot') {
-        counts['file-history-snapshot']++;
-      } else if (msgType === 'summary') {
-        counts.summary++;
-      } else if (msgType === 'queue-operation') {
-        counts['queue-operation']++;
-      } else if (msgType === 'pr-link') {
-        counts['pr-link']++;
-      } else {
-        counts.unknown++;
-      }
+        counts.attachment[key.sub]++;
+        break;
+      default:
+        counts[key.cat]++;
     }
   }
 
@@ -281,18 +306,7 @@ export function getClaudeRoleLabel(message: TranscriptLine): string {
  * message" affordance only appears on truly unrecognized rows.
  */
 export function isUnknownClaudeMessage(message: TranscriptLine): boolean {
-  if (isUserMessage(message) || isAssistantMessage(message)) return false;
-  if (isAttachmentMessage(message) || isAwaySummaryMessage(message)) return false;
-  switch (message.type) {
-    case 'system':
-    case 'summary':
-    case 'file-history-snapshot':
-    case 'queue-operation':
-    case 'pr-link':
-      return false;
-    default:
-      return true;
-  }
+  return claudeCategoryKeyOf(message)?.cat === 'unknown';
 }
 
 /**
@@ -324,41 +338,45 @@ function hasDisplayableContent(message: TranscriptLine): boolean {
 }
 
 /**
- * Check if a message matches the current filter state
+ * Check if a message matches the current filter state. Rows with no
+ * displayable content (e.g. interrupted empty responses) and noisy attachment
+ * subtypes are hidden regardless of chip state.
  */
 export function claudeItemMatchesFilter(message: TranscriptLine, filterState: ClaudeFilterState): boolean {
-  // Skip messages with no displayable content (e.g. interrupted empty responses)
-  if (!hasDisplayableContent(message)) return false;
-
-  if (isUserMessage(message)) {
-    const subcategory = categorizeUserMessage(message);
-    return filterState.user[subcategory];
+  const key = claudeFilterKeyOf(message);
+  if (!key) return false;
+  switch (key.cat) {
+    case 'user':
+      return filterState.user[key.sub];
+    case 'assistant':
+      return filterState.assistant[key.sub];
+    case 'attachment':
+      return filterState.attachment[key.sub];
+    default:
+      return filterState[key.cat];
   }
+}
 
-  if (isAssistantMessage(message)) {
-    const subcategory = categorizeAssistantMessage(message);
-    return filterState.assistant[subcategory];
+/**
+ * The filter state a `?msg=` deep link switches to so its hidden target shows
+ * (etfx): the current state plus the target's own chip, nothing else. Null for
+ * a row no state shows (noise attachment, empty content). Always satisfies
+ * `next === null || claudeItemMatchesFilter(message, next)`.
+ */
+export function revealClaudeFilterFor(
+  message: TranscriptLine,
+  state: ClaudeFilterState,
+): ClaudeFilterState | null {
+  const key = claudeFilterKeyOf(message);
+  if (!key) return null;
+  switch (key.cat) {
+    case 'user':
+      return { ...state, user: { ...state.user, [key.sub]: true } };
+    case 'assistant':
+      return { ...state, assistant: { ...state.assistant, [key.sub]: true } };
+    case 'attachment':
+      return { ...state, attachment: { ...state.attachment, [key.sub]: true } };
+    default:
+      return { ...state, [key.cat]: true };
   }
-
-  if (isAttachmentMessage(message)) {
-    const subcategory = categorizeAttachmentMessage(message);
-    // Noisy/unknown subtypes are hidden regardless of chip state.
-    if (subcategory === null) return false;
-    return filterState.attachment[subcategory];
-  }
-
-  if (isAwaySummaryMessage(message)) {
-    return filterState['away-summary'];
-  }
-
-  // Flat categories - check the specific filter state
-  const msgType = message.type;
-  if (msgType === 'system') return filterState.system;
-  if (msgType === 'file-history-snapshot') return filterState['file-history-snapshot'];
-  if (msgType === 'summary') return filterState.summary;
-  if (msgType === 'queue-operation') return filterState['queue-operation'];
-  if (msgType === 'pr-link') return filterState['pr-link'];
-
-  // Unknown message types — controlled by the unknown filter chip
-  return filterState.unknown;
 }

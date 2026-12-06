@@ -4,14 +4,13 @@
 // ClaudeTranscriptPane modules to satisfy the `ProviderAdapter` contract.
 // No data-layer reimplementation; everything delegates.
 
-import { useEffect } from 'react';
 import {
   fetchParsedClaudeTranscript,
   fetchNewClaudeTranscriptMessages,
 } from '@/services/claudeTranscriptService';
 import { useClaudeTranscriptFilters } from '@/hooks/useClaudeTranscriptFilters';
 import {
-  DEFAULT_CLAUDE_FILTER_STATE,
+  revealClaudeFilterFor,
   countClaudeCategories,
   claudeItemMatchesFilter,
 } from '@/components/session/claudeCategories';
@@ -32,6 +31,7 @@ import {
   countAgentFiles,
   normalizeAgentStatus,
 } from '@/components/transcript/claude/claudeAgentIndex';
+import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
 import type { ClaudeAdapter, TranscriptThreadRef } from './types';
 
 /**
@@ -168,19 +168,11 @@ export const claudeAdapter: ClaudeAdapter = {
     return lines;
   },
 
-  useDeepLinkFilterReset(items, targetId, filters) {
-    const { state, setState } = filters;
-    useEffect(() => {
-      if (!targetId || items.length === 0) return;
-      const target = items.find((m) => 'uuid' in m && m.uuid === targetId);
-      if (!target) return;
-      if (claudeItemMatchesFilter(target, state)) return;
-      setState(
-        { ...DEFAULT_CLAUDE_FILTER_STATE, system: target.type === 'system' },
-        { replace: true },
-      );
-    }, [targetId, items, state, setState]);
-  },
+  useDeepLinkFilterReset: makeDeepLinkFilterReset({
+    findTarget: (items, targetId) => items.find((m) => 'uuid' in m && m.uuid === targetId),
+    matches: claudeItemMatchesFilter,
+    revealStateFor: revealClaudeFilterFor,
+  }),
 
   FilterDropdown({ counts, filters }) {
     return (

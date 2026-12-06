@@ -5,7 +5,6 @@
 // codexAdapter. The pane has the shared timeline bar, cost rail and Cmd-F
 // search (see OpenCodeTranscriptPane).
 
-import { useEffect } from 'react';
 import {
   fetchParsedOpenCodeTranscript,
   fetchNewOpenCodeLines,
@@ -22,6 +21,7 @@ import {
 import { calculateCost } from '@/utils/tokenStats';
 import OpenCodeFilterDropdown from '@/components/session/OpenCodeFilterDropdown';
 import OpenCodeTranscriptPane from '@/components/session/OpenCodeTranscriptPane';
+import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
 import type { OpenCodeAdapter, SessionMetaFallback, SessionMetaResult } from './types';
 
 // Walk render items for min/max creation time. Falls back to firstSeen/lastSyncAt
@@ -112,17 +112,12 @@ export const opencodeAdapter: OpenCodeAdapter = {
     return calculateCost('opencode', model, usage);
   },
 
-  useDeepLinkFilterReset(items, targetId, filters) {
-    const { state, setState } = filters;
-    useEffect(() => {
-      if (!targetId || items.length === 0) return;
-      const target = items.find((it) => it.id === targetId);
-      if (!target) return;
-      if (opencodeItemMatchesFilter(target, state)) return;
-      // Target is filtered out — reveal everything so the deep link lands.
-      setState({ ...DEFAULT_OPENCODE_FILTER_STATE }, { replace: true });
-    }, [targetId, items, state, setState]);
-  },
+  useDeepLinkFilterReset: makeDeepLinkFilterReset({
+    findTarget: (items, targetId) => items.find((it) => it.id === targetId),
+    matches: opencodeItemMatchesFilter,
+    // Target is filtered out — reveal everything so the deep link lands.
+    revealStateFor: () => ({ ...DEFAULT_OPENCODE_FILTER_STATE }),
+  }),
 
   FilterDropdown({ counts, filters }) {
     return (
