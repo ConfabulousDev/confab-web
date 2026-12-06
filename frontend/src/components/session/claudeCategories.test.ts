@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateParsedTranscriptLine } from '@/schemas/claudeTranscript';
-import { countClaudeCategories, claudeItemMatchesFilter, DEFAULT_CLAUDE_FILTER_STATE, getClaudeRoleLabel, isUnknownClaudeMessage } from './claudeCategories';
+import { countClaudeCategories, claudeItemMatchesFilter, DEFAULT_CLAUDE_FILTER_STATE, getClaudeRoleLabel, isUnknownClaudeMessage, revealClaudeFilterFor } from './claudeCategories';
 import type { ClaudeFilterState } from './claudeCategories';
 
 function parseLine(obj: unknown) {
@@ -380,5 +380,102 @@ describe('messageCategories', () => {
       });
       expect(claudeItemMatchesFilter(assistantMessage, DEFAULT_CLAUDE_FILTER_STATE)).toBe(true);
     });
+  });
+});
+
+// etfx: the deep-link reveal and the matcher share one classifier, so a reveal
+// always shows its row, and it turns on exactly one leaf chip.
+describe('revealClaudeFilterFor', () => {
+  const base = {
+    timestamp: '2026-04-20T22:31:25.657Z',
+    parentUuid: null,
+    isSidechain: false,
+    userType: 'external',
+    cwd: '/p',
+    sessionId: 's',
+    version: '2.1.140',
+  };
+  const line = (obj: Record<string, unknown>) => parseLine({ ...base, ...obj });
+  const attachment = (a: Record<string, unknown>) => line({ type: 'attachment', uuid: 'a', attachment: a });
+  const assistant = (content: unknown[]) =>
+    line({
+      type: 'assistant',
+      uuid: 'as',
+      requestId: 'r',
+      message: {
+        model: 'claude-opus-4-5', id: 'm', type: 'message', role: 'assistant', content,
+        stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    });
+
+  const revealable: [string, ReturnType<typeof parseLine>][] = [
+    ['user prompt', line({ type: 'user', uuid: 'u', message: { role: 'user', content: 'hi' } })],
+    ['user tool-result', line({ type: 'user', uuid: 'u', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } })],
+    ['assistant text', assistant([{ type: 'text', text: 'hello' }])],
+    ['assistant tool-use', assistant([{ type: 'tool_use', id: 't', name: 'Read', input: {} }])],
+    ['assistant thinking', assistant([{ type: 'thinking', thinking: 'hmm', signature: 's' }, { type: 'tool_use', id: 't', name: 'Read', input: {} }])],
+    ['hook attachment', attachment({ type: 'hook_success', hookName: 'h', hookEvent: 'SessionStart', toolUseID: 't', stdout: '', stderr: '', exitCode: 0, durationMs: 1 })],
+    ['file-edit attachment', attachment({ type: 'edited_text_file', filename: '/a.md', snippet: 'x' })],
+    ['queued-command attachment', attachment({ type: 'queued_command', prompt: 'hi', commandMode: 'prompt' })],
+    ['deferred-tools attachment', attachment({ type: 'deferred_tools_delta', addedNames: ['X'], removedNames: [] })],
+    ['mcp-instructions attachment', attachment({ type: 'mcp_instructions_delta', addedNames: ['Y'], removedNames: [] })],
+    ['system', line({ type: 'system', uuid: 's', subtype: 'info', content: 'x' })],
+    ['informational system', line({ type: 'system', uuid: 's', subtype: 'informational', content: 'x' })],
+    ['away-summary', line({ type: 'system', uuid: 's', subtype: 'away_summary', content: 'x' })],
+    ['pr-link', prLinkMessage],
+    ['queue-operation', parseLine({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-02-22T08:00:00Z', sessionId: 's' })],
+    ['unknown type', line({ type: 'brand-new-type', uuid: 'n' })],
+  ];
+
+  const allHidden: ClaudeFilterState = {
+    user: { prompt: false, 'tool-result': false, skill: false },
+    assistant: { text: false, 'tool-use': false, thinking: false },
+    attachment: { hook: false, 'file-edit': false, 'queued-command': false, 'deferred-tools': false, 'mcp-instructions': false },
+    system: false,
+    'file-history-snapshot': false,
+    summary: false,
+    'queue-operation': false,
+    'pr-link': false,
+    'away-summary': false,
+    unknown: false,
+  };
+  const chipsOn = (s: ClaudeFilterState): number =>
+    Object.values(s)
+      .flatMap((v: unknown) => (typeof v === 'object' && v !== null ? Object.values(v) : [v]))
+      .filter((on: unknown) => on === true).length;
+
+  it.each(revealable)('%s: the revealed state shows the row and turns on exactly one chip', (_label, message) => {
+    expect(claudeItemMatchesFilter(message, allHidden)).toBe(false);
+    const next = revealClaudeFilterFor(message, allHidden);
+    expect(next).not.toBeNull();
+    if (!next) return;
+    expect(claudeItemMatchesFilter(message, next)).toBe(true);
+    expect(chipsOn(next)).toBe(1);
+  });
+
+  it('keeps every other chip of the current state', () => {
+    const hook = revealable[5]?.[1];
+    if (!hook) throw new Error('fixture');
+    const next = revealClaudeFilterFor(hook, DEFAULT_CLAUDE_FILTER_STATE);
+    expect(next).toEqual({
+      ...DEFAULT_CLAUDE_FILTER_STATE,
+      attachment: { ...DEFAULT_CLAUDE_FILTER_STATE.attachment, hook: true },
+    });
+  });
+
+  it('turns on away-summary, not system, for an away-summary row', () => {
+    const away = line({ type: 'system', uuid: 's', subtype: 'away_summary', content: 'x' });
+    const next = revealClaudeFilterFor(away, DEFAULT_CLAUDE_FILTER_STATE);
+    expect(next?.['away-summary']).toBe(true);
+    expect(next?.system).toBe(false);
+  });
+
+  it.each([
+    ['a noise attachment (task_reminder)', attachment({ type: 'task_reminder', content: 'r', itemCount: 1 })],
+    ['an empty assistant row', assistant([{ type: 'text', text: '  ' }])],
+    ['an empty user row', line({ type: 'user', uuid: 'u', message: { role: 'user', content: '   ' } })],
+  ])('returns null for %s, which no filter state shows', (_label, message) => {
+    expect(revealClaudeFilterFor(message, allHidden)).toBeNull();
+    expect(claudeItemMatchesFilter(message, { ...DEFAULT_CLAUDE_FILTER_STATE, attachment: { hook: true, 'file-edit': true, 'queued-command': true, 'deferred-tools': true, 'mcp-instructions': true } })).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import SessionViewer from './SessionViewer';
 import type { TranscriptLine } from '@/types';
+import { validateParsedTranscriptLine } from '@/schemas/claudeTranscript';
 import { countClaudeCategories } from './claudeCategories';
 import {
   agentToolUse,
@@ -745,6 +746,62 @@ describe('SessionViewer / Codex deep-link filter reset', () => {
   it('reveals the reasoning row when the deep link carries its timestamp', async () => {
     renderCodexTranscript(REASONING_TS);
     await waitFor(() => expect(paneItemKinds('filteredItems')).toContain('reasoning_hidden'));
+  });
+});
+
+// etfx: a Claude deep link to a default-hidden away-summary row turns on that
+// row's own chip, so the row reaches the pane's filtered messages.
+describe('SessionViewer / Claude deep-link filter reset', () => {
+  const user = parseClaudeLine({ type: 'user', uuid: 'u-1', message: { role: 'user', content: 'hi' } });
+  const away = parseClaudeLine({ type: 'system', uuid: 'away-1', subtype: 'away_summary', content: 'Back.' });
+
+  function parseClaudeLine(obj: Record<string, unknown>): TranscriptLine {
+    const full = {
+      timestamp: '2026-04-20T22:31:25.657Z',
+      parentUuid: null,
+      isSidechain: false,
+      userType: 'external',
+      cwd: '/p',
+      sessionId: 's',
+      version: '2.1.140',
+      ...obj,
+    };
+    const result = validateParsedTranscriptLine(full, JSON.stringify(full), 0);
+    if (!result.success) throw new Error('parseClaudeLine: invalid fixture');
+    return result.data;
+  }
+
+  function filteredUuids(): unknown[] {
+    const list = claudePaneProps.current?.filteredMessages;
+    return Array.isArray(list) ? list.map((m: { uuid?: unknown }) => m.uuid) : [];
+  }
+
+  function renderClaudeTranscript(targetId?: string) {
+    render(
+      <MemoryRouter initialEntries={['/sessions/claude-session-uuid?tab=transcript']}>
+        <SessionViewer
+          session={makeSession({ provider: 'claude-code' })}
+          activeTab="transcript"
+          onTabChange={() => {}}
+          initialMessages={[user, away]}
+          targetId={targetId}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    claudePaneProps.current = undefined;
+  });
+
+  it('hides the away-summary row by default (no deep link)', () => {
+    renderClaudeTranscript();
+    expect(filteredUuids()).toEqual(['u-1']);
+  });
+
+  it('reveals the away-summary row when the deep link carries its uuid', async () => {
+    renderClaudeTranscript('away-1');
+    await waitFor(() => expect(filteredUuids()).toEqual(['u-1', 'away-1']));
   });
 });
 

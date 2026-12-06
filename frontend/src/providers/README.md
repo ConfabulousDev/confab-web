@@ -19,7 +19,7 @@ Per-provider transcript adapters (CF-417). `SessionViewer` and
 | `useTranscriptData.test.ts` | et0r: skip-vs-prefer cache, no fetch without a file name, 404 → `notFound` → poll recovery, non-404 errors, same-render reset on file change (jgk8: no render pass sees the old file's lines), stale-poll discard, seed changes. |
 | `registry.test.ts` | Drift guard: every `PROVIDER_VALUES` entry must resolve to a distinct adapter; unknown providers must throw. |
 | `claudeAdapter.test.ts` / `codexAdapter.test.ts` / `opencodeAdapter.test.ts` / `cursorAdapter.test.ts` | Per-adapter delegation + pure-method tests. Services are mocked with `vi.mock`. |
-| `deepLinkFilterReset.test.tsx` | (wqxw, 1xn8) `renderHook` spec of every adapter's `useDeepLinkFilterReset`: hidden target resets once with `{ replace: true }`, visible/unknown/empty targets don't, no re-fire across renders; per adapter, a `?msg=` value is handled once (re-hiding the target, or hiding a target found visible, doesn't reset; a new or cleared `?msg=` re-arms; a not-yet-loaded target isn't handled). Real-`MemoryRouter` cases drive the adapters' own `useFilters()` and prove a user's toggle survives. |
+| `deepLinkFilterReset.test.tsx` | (wqxw, 1xn8) `renderHook` spec of every adapter's `useDeepLinkFilterReset`: hidden target resets once with `{ replace: true }`, visible/unknown/empty targets don't, no re-fire across renders; Claude (etfx) reveals each default-hidden kind (away-summary, every attachment sub-chip) by turning on only its own chip and keeps the user's other choices, and leaves noise/empty targets alone; per adapter, a `?msg=` value is handled once (re-hiding the target, or hiding a target found visible, doesn't reset; a new or cleared `?msg=` re-arms; a not-yet-loaded target isn't handled). Real-`MemoryRouter` cases drive the adapters' own `useFilters()` and prove a user's toggle survives. |
 
 ## `ProviderAdapter` interface
 
@@ -98,7 +98,7 @@ the row shows (`null` = no state can show it; no reset):
 
 | Adapter | `targetId` | Target lookup | Reset to |
 |---|---|---|---|
-| Claude | message UUID | exact `uuid` match | defaults + `system: true` |
+| Claude | message UUID | exact `uuid` match | current state + only the target's own chip (`revealClaudeFilterFor`, etfx), e.g. `attachment.hook` or `away-summary`; `null` for noise attachments and empty rows |
 | Codex | ISO 8601 timestamp (CF-475) | `resolveCodexDeepLinkTarget(items, targetId)`: the latest row at or before it, as the pane resolves it | defaults + `reasoning_hidden: true` if the target is reasoning |
 | Cursor, OpenCode | render-item `id` | exact `id` match | defaults (everything visible) |
 
@@ -122,10 +122,16 @@ memoized on the URL's search params (any param change, `?msg=` included, gives
 it a new identity), so the effect re-runs on real URL changes and the guard
 keeps those runs from resetting again.
 
-**Known limitations.** Claude's reset reveals only `system`, so a link to a
-default-hidden attachment or away-summary row lands on the nearest visible row
-instead. A Codex reasoning row that shares its millisecond with a
-later row resolves to the later row.
+**Known limitations.** A Claude link to a row no filter state shows (a noise
+attachment subtype such as `task_reminder`, or a row with no displayable
+content) changes no filters, and the Claude pane doesn't scroll to a hidden
+target, so the page stays where it is. Such rows are never rendered, so no
+copy-link button produces them. `file-history-snapshot`, `summary`,
+`queue-operation` and `pr-link` rows have no `uuid` and can't be linked at all.
+A Codex reasoning row that shares its millisecond with a later row resolves to
+the later row (Codex lands on the nearest preceding visible row). Because the
+guard is keyed on the `?msg=` value, a later Codex row that a future-dated
+timestamp resolves to once polling appends it gets no second reset.
 
 Putting the provider-specific find + reset logic on the adapter keeps
 SessionViewer agnostic. The hook is called as

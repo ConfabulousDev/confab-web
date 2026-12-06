@@ -14,6 +14,12 @@ interface ResetFilters<TState> {
   setState: (state: TState, opts?: { replace?: boolean }) => void;
 }
 
+type DeepLinkFilterResetHook<TItem, TState> = (
+  items: TItem[],
+  targetId: string | undefined,
+  filters: ResetFilters<TState>,
+) => void;
+
 /**
  * Builds an adapter's `useDeepLinkFilterReset` (1xn8, y1rn).
  *
@@ -27,7 +33,7 @@ interface ResetFilters<TState> {
  */
 export function makeDeepLinkFilterReset<TItem, TState>(
   cfg: DeepLinkFilterResetConfig<TItem, TState>,
-) {
+): DeepLinkFilterResetHook<TItem, TState> {
   return function useDeepLinkFilterReset(
     items: TItem[],
     targetId: string | undefined,

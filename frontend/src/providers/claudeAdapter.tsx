@@ -10,7 +10,7 @@ import {
 } from '@/services/claudeTranscriptService';
 import { useClaudeTranscriptFilters } from '@/hooks/useClaudeTranscriptFilters';
 import {
-  DEFAULT_CLAUDE_FILTER_STATE,
+  revealClaudeFilterFor,
   countClaudeCategories,
   claudeItemMatchesFilter,
 } from '@/components/session/claudeCategories';
@@ -171,7 +171,7 @@ export const claudeAdapter: ClaudeAdapter = {
   useDeepLinkFilterReset: makeDeepLinkFilterReset({
     findTarget: (items, targetId) => items.find((m) => 'uuid' in m && m.uuid === targetId),
     matches: claudeItemMatchesFilter,
-    revealStateFor: (target) => ({ ...DEFAULT_CLAUDE_FILTER_STATE, system: target.type === 'system' }),
+    revealStateFor: revealClaudeFilterFor,
   }),
 
   FilterDropdown({ counts, filters }) {

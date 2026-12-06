@@ -296,15 +296,121 @@ describe('claudeAdapter.useDeepLinkFilterReset', () => {
     expect(renderClaude(targetId).setState).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['an away-summary row', 'away-1'],
-    ['a hook attachment row', 'hook-1'],
-  ])('resets at most once for %s it cannot reveal, with no re-fire on rerender', (_label, targetId) => {
-    const { setState, rerender } = renderClaude(targetId);
-    const props = { items: CLAUDE_ITEMS, targetId, state: DEFAULT_CLAUDE_FILTER_STATE };
-    rerender(props);
-    rerender(props);
-    expect(setState.mock.calls.length, 'an unrevealable target must not loop the reset').toBeLessThanOrEqual(1);
+  // etfx: the reveal keeps the user's current filters and turns on only the
+  // target's own leaf chip, so default-hidden attachment and away-summary rows land.
+  const uuidOf = (m: TranscriptLine) => ('uuid' in m && typeof m.uuid === 'string' ? m.uuid : undefined);
+  function claudeAttachment(uuid: string, attachment: Record<string, unknown>) {
+    return claudeLine({ type: 'attachment', uuid, attachment });
+  }
+  const leaf = (patch: Partial<ClaudeFilterState['attachment']>): ClaudeFilterState => ({
+    ...DEFAULT_CLAUDE_FILTER_STATE,
+    attachment: { ...DEFAULT_CLAUDE_FILTER_STATE.attachment, ...patch },
+  });
+  it.each<[string, TranscriptLine, ClaudeFilterState]>([
+    ['an away-summary row', CLAUDE_AWAY, { ...DEFAULT_CLAUDE_FILTER_STATE, 'away-summary': true }],
+    ['a hook_success attachment', CLAUDE_HOOK, leaf({ hook: true })],
+    [
+      'a hook_blocking_error attachment',
+      claudeAttachment('hook-err', {
+        type: 'hook_blocking_error',
+        hookName: 'h',
+        hookEvent: 'PreToolUse',
+        toolUseID: 't',
+        blockingError: { blockingError: 'no', command: 'x' },
+      }),
+      leaf({ hook: true }),
+    ],
+    [
+      'an edited_text_file attachment',
+      claudeAttachment('edit-1', { type: 'edited_text_file', filename: '/a.md', snippet: '     1\tx' }),
+      leaf({ 'file-edit': true }),
+    ],
+    [
+      'a queued_command attachment',
+      claudeAttachment('queued-1', { type: 'queued_command', prompt: 'hi', commandMode: 'prompt' }),
+      leaf({ 'queued-command': true }),
+    ],
+    [
+      'a deferred_tools_delta attachment',
+      claudeAttachment('deferred-1', { type: 'deferred_tools_delta', addedNames: ['X'], removedNames: [] }),
+      leaf({ 'deferred-tools': true }),
+    ],
+    [
+      'an mcp_instructions_delta attachment',
+      claudeAttachment('mcp-1', { type: 'mcp_instructions_delta', addedNames: ['Y'], removedNames: [] }),
+      leaf({ 'mcp-instructions': true }),
+    ],
+  ])('reveals %s by turning on only its own chip, and it lands', (_label, target, expected) => {
+    const uuid = uuidOf(target);
+    const { setState } = renderReset(useClaudeReset, claudeToggles, {
+      items: [CLAUDE_USER, target],
+      targetId: uuid,
+      state: DEFAULT_CLAUDE_FILTER_STATE,
+    });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(setState).toHaveBeenCalledWith(expected, { replace: true });
+    const next = setState.mock.calls[0]?.[0];
+    if (next) expect(claudeAdapter.itemMatchesFilter(target, next), 'the target must be visible after the reset').toBe(true);
+  });
+
+  it('does not turn on system for an away-summary target', () => {
+    const { setState } = renderClaude('away-1');
+    expect(setState.mock.calls[0]?.[0].system).toBe(false);
+  });
+
+  it('keeps the user\'s other filter choices when revealing a hidden user tool-result row', () => {
+    const toolResult = claudeLine({
+      type: 'user',
+      uuid: 'tr-1',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+    });
+    const custom: ClaudeFilterState = {
+      ...DEFAULT_CLAUDE_FILTER_STATE,
+      user: { ...DEFAULT_CLAUDE_FILTER_STATE.user, 'tool-result': false },
+      assistant: { ...DEFAULT_CLAUDE_FILTER_STATE.assistant, thinking: false },
+      system: true,
+    };
+    const { setState } = renderReset(useClaudeReset, claudeToggles, {
+      items: [CLAUDE_USER, toolResult],
+      targetId: 'tr-1',
+      state: custom,
+    });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(setState).toHaveBeenCalledWith(
+      { ...custom, user: { ...custom.user, 'tool-result': true } },
+      { replace: true },
+    );
+  });
+
+  it.each<[string, TranscriptLine]>([
+    ['a never-rendered noise attachment (task_reminder)', claudeAttachment('noise-1', { type: 'task_reminder', content: 'r', itemCount: 1 })],
+    [
+      'an assistant row with no displayable content',
+      claudeLine({
+        type: 'assistant',
+        uuid: 'empty-1',
+        message: {
+          model: 'claude-opus-4-5',
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'text', text: '\n\n' }],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+        requestId: 'req_1',
+      }),
+    ],
+  ])('leaves the filters alone for %s it cannot reveal', (_label, target) => {
+    const uuid = uuidOf(target);
+    const { setState, rerender } = renderReset(useClaudeReset, claudeToggles, {
+      items: [CLAUDE_USER, target],
+      targetId: uuid,
+      state: DEFAULT_CLAUDE_FILTER_STATE,
+    });
+    rerender({ items: [CLAUDE_USER, target], targetId: uuid, state: { ...DEFAULT_CLAUDE_FILTER_STATE } });
+    expect(setState).not.toHaveBeenCalled();
   });
 });
 
