@@ -98,8 +98,8 @@ const SessionShareSchema = z.object({
   id: z.number(),
   session_id: z.string(),
   external_id: z.string(),
-  session_summary: z.string().nullable().optional(),
-  session_first_user_message: z.string().nullable().optional(),
+  // Display title (custom > suggested > summary > first message), only on GET /shares
+  session_title: z.string().nullable().optional(),
   is_public: z.boolean(),
   recipients: z.array(z.string()).nullable().optional(),
   expires_at: z.string().nullable().optional(),

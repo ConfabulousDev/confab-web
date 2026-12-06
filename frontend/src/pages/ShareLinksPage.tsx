@@ -12,7 +12,7 @@ import Button from '@/components/Button';
 import { UploadIcon, GlobeIcon, LockIcon, ActiveIcon, AlertCircleIcon, CopyIcon } from '@/components/icons';
 import styles from './ShareLinksPage.module.css';
 
-type SortColumn = 'session_summary' | 'is_public' | 'created_at' | 'expires_at';
+type SortColumn = 'session_title' | 'is_public' | 'created_at' | 'expires_at';
 type FilterType = 'all' | 'public' | 'private' | 'expired' | 'active';
 
 function ShareLinksPage() {
@@ -210,7 +210,7 @@ function ShareLinksPage() {
                   <thead>
                     <tr>
                       <SortableHeader
-                        column="session_summary"
+                        column="session_title"
                         label="Session"
                         currentColumn={sortColumn}
                         direction={sortDirection}
@@ -250,7 +250,7 @@ function ShareLinksPage() {
                         <tr key={share.id} className={isExpired ? styles.expiredRow : ''}>
                           <td>
                             <Link to={`/sessions/${share.session_id}`} className={styles.sessionLink}>
-                              {share.session_summary || share.session_first_user_message || 'Untitled Session'}
+                              {share.session_title || 'Untitled Session'}
                             </Link>
                             <div className={styles.sessionId}>
                               <code>{share.external_id.substring(0, 8)}</code>

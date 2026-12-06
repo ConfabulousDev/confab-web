@@ -286,7 +286,7 @@ func (s *Store) ListAllUserShares(ctx context.Context, userID int64) ([]db.Share
 			ss.id, ss.session_id, s.external_id, s.session_type,
 			(ssp.share_id IS NOT NULL) as is_public,
 			ss.expires_at, ss.created_at, ss.last_accessed_at,
-			s.summary, s.first_user_message
+			` + db.SessionTitleExpr("s") + `
 		FROM session_shares ss
 		JOIN sessions s ON ss.session_id = s.id
 		LEFT JOIN session_share_public ssp ON ss.id = ssp.share_id
@@ -308,7 +308,7 @@ func (s *Store) ListAllUserShares(ctx context.Context, userID int64) ([]db.Share
 		err := rows.Scan(
 			&share.ID, &share.SessionID, &share.ExternalID, &rawProvider,
 			&share.IsPublic, &share.ExpiresAt, &share.CreatedAt, &share.LastAccessedAt,
-			&share.SessionSummary, &share.SessionFirstUserMessage,
+			&share.SessionTitle,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan share: %w", err)
