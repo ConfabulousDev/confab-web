@@ -45,7 +45,7 @@ func TestPrecomputeSmartRecapOnly_DisabledIsNoOp(t *testing.T) {
 
 	store := analytics.NewStore(env.DB.Conn())
 	cfg := bypassTestConfig(5)
-	cfg.SmartRecapEnabled = false
+	cfg.SmartRecap.Enabled = false
 	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, cfg)
 
 	if err := precomputer.PrecomputeSmartRecapOnly(context.Background(), stale); err != nil {

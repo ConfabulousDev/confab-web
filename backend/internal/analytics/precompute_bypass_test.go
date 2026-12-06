@@ -44,16 +44,9 @@ func seedAdminCardInvalidation(t *testing.T, env *testutil.TestEnvironment, sess
 // any smart recap generation these tests wrongly reach fail fast with an
 // error, before the lock or any vendor call.
 func bypassTestConfig(quota int) analytics.PrecomputeConfig {
-	return analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapLLMProvider:  "test-no-llm",
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        quota,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	}
+	cfg := recapConfig(quota)
+	cfg.SmartRecap.Provider = "test-no-llm"
+	return cfg
 }
 
 // seedSessionReadyForSmartRecap creates a session with all regular cards up-to-date

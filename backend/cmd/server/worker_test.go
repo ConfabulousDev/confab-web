@@ -253,11 +253,12 @@ func TestLoadPrecomputeConfig_DefaultsWhenSmartRecapDisabled(t *testing.T) {
 
 	cfg := loadPrecomputeConfig(env.lookup)
 
-	if cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want false by default")
+	want := analytics.SmartRecapConfig{
+		Provider:           analytics.LLMProviderAnthropic,
+		LockTimeoutSeconds: analytics.SmartRecapLockTimeoutSecs,
 	}
-	if cfg.LockTimeoutSeconds != analytics.SmartRecapLockTimeoutSecs {
-		t.Errorf("LockTimeoutSeconds: want the shared %d, got %d", analytics.SmartRecapLockTimeoutSecs, cfg.LockTimeoutSeconds)
+	if cfg.SmartRecap != want {
+		t.Errorf("SmartRecap: want disabled defaults %+v, got %+v", want, cfg.SmartRecap)
 	}
 	if cfg.RegularCardsThresholds != analytics.DefaultRegularCardsThresholds() {
 		t.Errorf("RegularCardsThresholds: want defaults, got %+v", cfg.RegularCardsThresholds)
@@ -267,7 +268,7 @@ func TestLoadPrecomputeConfig_DefaultsWhenSmartRecapDisabled(t *testing.T) {
 	}
 }
 
-func TestLoadPrecomputeConfig_MapsSharedSmartRecapConfig(t *testing.T) {
+func TestLoadPrecomputeConfig_CarriesSharedSmartRecapConfig(t *testing.T) {
 	env := testEnv{}
 	env.Setenv("SMART_RECAP_ENABLED", "true")
 	env.Setenv("SMART_RECAP_LLM_PROVIDER", "openai")
@@ -277,29 +278,23 @@ func TestLoadPrecomputeConfig_MapsSharedSmartRecapConfig(t *testing.T) {
 	env.Setenv("SMART_RECAP_QUOTA_LIMIT", "500")
 	env.Setenv("SMART_RECAP_MAX_OUTPUT_TOKENS", "8192")
 	env.Setenv("SMART_RECAP_MAX_TRANSCRIPT_TOKENS", "120000")
+	env.Setenv("TEST_SMART_RECAP_BASE_URL", "http://mock-llm.invalid")
 
 	cfg := loadPrecomputeConfig(env.lookup)
 
-	if !cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want true")
+	want := analytics.SmartRecapConfig{
+		Enabled:             true,
+		Provider:            analytics.LLMProviderOpenAI,
+		APIKey:              "openai-key",
+		Model:               "gpt-6-luna",
+		QuotaLimit:          500,
+		LockTimeoutSeconds:  analytics.SmartRecapLockTimeoutSecs,
+		MaxOutputTokens:     8192,
+		MaxTranscriptTokens: 120000,
+		BaseURL:             "http://mock-llm.invalid",
 	}
-	if cfg.SmartRecapLLMProvider != analytics.LLMProviderOpenAI {
-		t.Errorf("SmartRecapLLMProvider: want openai, got %q", cfg.SmartRecapLLMProvider)
-	}
-	if cfg.SmartRecapAPIKey != "openai-key" {
-		t.Errorf("SmartRecapAPIKey: want the OpenAI key, got %q", cfg.SmartRecapAPIKey)
-	}
-	if cfg.SmartRecapModel != "gpt-6-luna" {
-		t.Errorf("SmartRecapModel: %q", cfg.SmartRecapModel)
-	}
-	if cfg.SmartRecapQuota != 500 {
-		t.Errorf("SmartRecapQuota: want 500, got %d", cfg.SmartRecapQuota)
-	}
-	if cfg.MaxOutputTokens != 8192 || cfg.MaxTranscriptTokens != 120000 {
-		t.Errorf("token caps: got output=%d transcript=%d, want 8192/120000", cfg.MaxOutputTokens, cfg.MaxTranscriptTokens)
-	}
-	if cfg.LockTimeoutSeconds != analytics.SmartRecapLockTimeoutSecs {
-		t.Errorf("LockTimeoutSeconds: want %d, got %d", analytics.SmartRecapLockTimeoutSecs, cfg.LockTimeoutSeconds)
+	if cfg.SmartRecap != want {
+		t.Errorf("SmartRecap: want the shared loader's config %+v, got %+v", want, cfg.SmartRecap)
 	}
 }
 
@@ -311,8 +306,8 @@ func TestLoadPrecomputeConfig_DisablesWhenAPIKeyMissing(t *testing.T) {
 
 	cfg := loadPrecomputeConfig(env.lookup)
 
-	if cfg.SmartRecapEnabled {
-		t.Error("SmartRecapEnabled: want false when ANTHROPIC_API_KEY missing")
+	if cfg.SmartRecap.Enabled {
+		t.Error("SmartRecap.Enabled: want false when ANTHROPIC_API_KEY missing")
 	}
 }
 

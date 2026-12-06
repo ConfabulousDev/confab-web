@@ -24,6 +24,20 @@ func defaultTestConfig() analytics.PrecomputeConfig {
 	}
 }
 
+// recapConfig returns defaultTestConfig with smart recap enabled (test key and
+// model, the shared lock timeout) and the given per-user quota (0 = unlimited).
+func recapConfig(quota int) analytics.PrecomputeConfig {
+	cfg := defaultTestConfig()
+	cfg.SmartRecap = analytics.SmartRecapConfig{
+		Enabled:            true,
+		APIKey:             "test-key",
+		Model:              "test-model",
+		QuotaLimit:         quota,
+		LockTimeoutSeconds: analytics.SmartRecapLockTimeoutSecs,
+	}
+	return cfg
+}
+
 func TestFindStaleSessions_NoSessions(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -754,11 +768,7 @@ func TestFindStaleSmartRecapSessions_DisabledReturnsNil(t *testing.T) {
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
 	// Smart recap disabled (no API key, etc.)
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      false,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, defaultTestConfig())
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -789,15 +799,7 @@ func TestFindStaleSmartRecapSessions_RegularCardsStale_NotFound(t *testing.T) {
 	insertTokensCard(t, env, sessionID, analytics.TokensV2CardVersion-1, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Should NOT find this session - regular cards are stale (Query 1's job)
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
@@ -854,15 +856,7 @@ func TestFindStaleSmartRecapSessions_GatesOnWorkflowsCard(t *testing.T) {
 			sessionID := seedWorkflowsGateCase(t, env, tc.degrade)
 
 			analyticsStore := analytics.NewStore(env.DB.Conn())
-			precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-				SmartRecapEnabled:      true,
-				SmartRecapAPIKey:       "test-key",
-				SmartRecapModel:        "test-model",
-				SmartRecapQuota:        100,
-				LockTimeoutSeconds:     60,
-				RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-				SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-			})
+			precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 			sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 			if err != nil {
@@ -899,15 +893,7 @@ func TestFindStaleSmartRecapSessions_AllFresh_NotFound(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Should NOT find this session - everything is up-to-date
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
@@ -939,15 +925,7 @@ func TestFindStaleSmartRecapSessions_SmartRecapMissing_Found(t *testing.T) {
 	insertAllCards(t, env, sessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Should find this session - smart recap is missing
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
@@ -986,15 +964,7 @@ func TestFindStaleSmartRecapSessions_IncludesCodex(t *testing.T) {
 	insertAllCards(t, env, codexSessionID, 100)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -1043,15 +1013,7 @@ func TestFindStaleSmartRecapSessions_SmartRecapOutdatedVersion_Found(t *testing.
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion-1, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Should find this session - smart recap version is outdated
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
@@ -1087,15 +1049,7 @@ func TestFindStaleSmartRecapSessions_NewLines_Found(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 800, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Should find - has new lines (up_to_line 800 < total_lines 1000, gap 200 > threshold 160)
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
@@ -1135,15 +1089,7 @@ func TestTwoBucketDiscovery_BothStale_FoundByQuery1Only(t *testing.T) {
 	// No smart recap card either
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Query 1 should find it (regular cards stale)
 	regularSessions, err := precomputer.FindStaleSessions(context.Background(), 100)
@@ -1184,15 +1130,7 @@ func TestTwoBucketDiscovery_OnlySmartRecapStale_FoundByQuery2Only(t *testing.T) 
 	// No smart recap card (missing = stale)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Query 1 should NOT find it (regular cards up-to-date)
 	regularSessions, err := precomputer.FindStaleSessions(context.Background(), 100)
@@ -1234,15 +1172,7 @@ func TestTwoBucketDiscovery_AllFresh_FoundByNeither(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(100))
 
 	// Query 1 should NOT find it
 	regularSessions, err := precomputer.FindStaleSessions(context.Background(), 100)
@@ -1947,15 +1877,9 @@ func TestFindStaleSmartRecapSessions_NewRecap_BelowMinLines_Young_Skipped(t *tes
 	insertAllCards(t, env, sessionID, 5)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(), // Using test thresholds
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -1987,15 +1911,9 @@ func TestFindStaleSmartRecapSessions_NewRecap_MeetsMinLines_Found(t *testing.T) 
 	insertAllCards(t, env, sessionID, 15)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2029,15 +1947,9 @@ func TestFindStaleSmartRecapSessions_NewRecap_BelowMinLines_Old_Found(t *testing
 	insertAllCards(t, env, sessionID, 5)
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2069,15 +1981,9 @@ func TestFindStaleSmartRecapSessions_Cached_SmallLineGap_Recent_Skipped(t *testi
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().Add(-1*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2116,15 +2022,9 @@ func TestFindStaleSmartRecapSessions_Cached_TimeThresholdMet_Found(t *testing.T)
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().Add(-30*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2155,15 +2055,9 @@ func TestFindStaleSmartRecapSessions_Cached_NoLineGap_Skipped(t *testing.T) {
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().UTC())
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2194,15 +2088,9 @@ func TestFindStaleSmartRecapSessions_Cached_LineThresholdMet_Found(t *testing.T)
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 100, time.Now().Add(-1*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2236,15 +2124,9 @@ func TestFindStaleSmartRecapSessions_LargeSession_SmallGap_Skipped(t *testing.T)
 	insertSmartRecapCard(t, env, sessionID, analytics.SmartRecapCardVersion, 1000, time.Now().Add(-5*time.Minute))
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   testThresholds(),
-	})
+	cfg := recapConfig(100)
+	cfg.SmartRecapThresholds = testThresholds()
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -2300,15 +2182,10 @@ func TestIndependentThresholds_RegularCardsHigherBaseMin_Found(t *testing.T) {
 		MinSessionAge:   10 * time.Minute,
 	}
 
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: regularThresholds,
-		SmartRecapThresholds:   recapThresholds,
-	})
+	cfg := recapConfig(100)
+	cfg.RegularCardsThresholds = regularThresholds
+	cfg.SmartRecapThresholds = recapThresholds
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	// Regular cards query should find (meets its lower threshold)
 	regularSessions, err := precomputer.FindStaleSessions(context.Background(), 100)
@@ -2358,15 +2235,10 @@ func TestIndependentThresholds_SmartRecapTimeThreshold_RegularFresh(t *testing.T
 	analyticsStore := analytics.NewStore(env.DB.Conn())
 	thresholds := testThresholds()
 
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        100,
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: thresholds,
-		SmartRecapThresholds:   thresholds,
-	})
+	cfg := recapConfig(100)
+	cfg.RegularCardsThresholds = thresholds
+	cfg.SmartRecapThresholds = thresholds
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, cfg)
 
 	// Regular cards query should NOT find (cards are up-to-date)
 	regularSessions, err := precomputer.FindStaleSessions(context.Background(), 100)
@@ -3133,15 +3005,7 @@ func TestFindStaleSmartRecapSessions_QuotaExceeded_Excluded(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        5, // quota = 5, user has 5 → at limit
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(5)) // quota = 5, user has 5 → at limit
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -3180,15 +3044,7 @@ func TestFindStaleSmartRecapSessions_QuotaUnderLimit_Included(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        5, // quota = 5, user has 3 → under limit
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(5)) // quota = 5, user has 3 → under limit
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {
@@ -3230,15 +3086,7 @@ func TestFindStaleSmartRecapSessions_QuotaDisabled_Included(t *testing.T) {
 	}
 
 	analyticsStore := analytics.NewStore(env.DB.Conn())
-	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, analytics.PrecomputeConfig{
-		SmartRecapEnabled:      true,
-		SmartRecapAPIKey:       "test-key",
-		SmartRecapModel:        "test-model",
-		SmartRecapQuota:        0, // 0 = unlimited
-		LockTimeoutSeconds:     60,
-		RegularCardsThresholds: analytics.DefaultRegularCardsThresholds(),
-		SmartRecapThresholds:   analytics.DefaultSmartRecapThresholds(),
-	})
+	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analyticsStore, recapConfig(0)) // 0 = unlimited
 
 	sessions, err := precomputer.FindStaleSmartRecapSessions(context.Background(), 100)
 	if err != nil {

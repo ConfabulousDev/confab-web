@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"testing"
+	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 )
@@ -79,70 +80,46 @@ func TestExtractAgentID(t *testing.T) {
 	}
 }
 
-func TestPrecomputeConfig_Validation(t *testing.T) {
-	tests := []struct {
-		name   string
-		config PrecomputeConfig
-		valid  bool
-	}{
-		{
-			name: "valid config with smart recap enabled",
-			config: PrecomputeConfig{
-				SmartRecapEnabled:  true,
-				SmartRecapAPIKey:   "test-key",
-				SmartRecapModel:    "claude-haiku-4-5-20251001",
-				SmartRecapQuota:    100,
-				LockTimeoutSeconds: 60,
-			},
-			valid: true,
-		},
-		{
-			name: "disabled config is always valid",
-			config: PrecomputeConfig{
-				SmartRecapEnabled: false,
-			},
-			valid: true,
-		},
-		{
-			name: "missing API key makes it invalid for smart recap",
-			config: PrecomputeConfig{
-				SmartRecapEnabled: true,
-				SmartRecapAPIKey:  "",
-				SmartRecapModel:   "claude-haiku-4-5-20251001",
-				SmartRecapQuota:   100,
-			},
-			valid: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// The config validation logic is in worker.go's loadPrecomputeConfig
-			// This test documents the expected behavior
-			isValid := tt.config.SmartRecapEnabled == false || (tt.config.SmartRecapAPIKey != "" &&
-				tt.config.SmartRecapModel != "" &&
-				tt.config.SmartRecapQuota > 0)
-
-			if isValid != tt.valid {
-				t.Errorf("config validation = %v, want %v", isValid, tt.valid)
-			}
-		})
-	}
-}
-
 func TestNewPrecomputerBuildsSmartRecapGeneratorWhenRecapEnabled(t *testing.T) {
-	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{
-		SmartRecapEnabled: true,
-		SmartRecapAPIKey:  "test-key",
-		SmartRecapModel:   "test-model",
-	})
+	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{SmartRecap: SmartRecapConfig{
+		Enabled: true,
+		APIKey:  "test-key",
+		Model:   "test-model",
+	}})
 	if p.smartRecapGenerator == nil {
 		t.Fatal("a precomputer built with smart recap enabled must have a smart recap generator")
 	}
 }
 
+// The worker's generator must be built from the same SmartRecapConfig →
+// GeneratorConfig mapping as the API's (so no field, e.g. BaseURL, drifts),
+// with only the worker's longer 60s generation timeout on top.
+func TestNewPrecomputerGeneratorUsesSharedSmartRecapGeneratorConfig(t *testing.T) {
+	recap := SmartRecapConfig{
+		Enabled:             true,
+		Provider:            LLMProviderOpenAI,
+		APIKey:              "test-key",
+		Model:               "test-model",
+		QuotaLimit:          7,
+		LockTimeoutSeconds:  SmartRecapLockTimeoutSecs,
+		MaxOutputTokens:     123,
+		MaxTranscriptTokens: 456,
+		BaseURL:             "http://mock-llm.invalid",
+	}
+	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{SmartRecap: recap})
+	if p.smartRecapGenerator == nil {
+		t.Fatal("a precomputer built with smart recap enabled must have a smart recap generator")
+	}
+
+	want := recap.GeneratorConfig()
+	want.GenerationTimeout = 60 * time.Second
+	if got := p.smartRecapGenerator.config; got != want {
+		t.Errorf("precomputer's smart recap generator config = %+v, want SmartRecap.GeneratorConfig() with a 60s timeout: %+v", got, want)
+	}
+}
+
 func TestNewPrecomputerSkipsSmartRecapGeneratorWhenRecapDisabled(t *testing.T) {
-	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{SmartRecapEnabled: false})
+	p := NewPrecomputer(&db.DB{}, nil, nil, PrecomputeConfig{})
 	if p.smartRecapGenerator != nil {
 		t.Error("a precomputer built with smart recap disabled must not have a smart recap generator")
 	}
