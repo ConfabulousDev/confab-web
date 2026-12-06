@@ -180,11 +180,12 @@ type SessionShare struct {
 	Recipients     []string   `json:"recipients,omitempty"` // email addresses of recipients
 }
 
-// ShareWithSessionInfo includes both share and session details
+// ShareWithSessionInfo is a share plus its session's display title, computed by
+// SessionTitleExpr (custom > suggested > summary > first user message; nil when
+// all are null or empty).
 type ShareWithSessionInfo struct {
 	SessionShare
-	SessionSummary          *string `json:"session_summary,omitempty"`
-	SessionFirstUserMessage *string `json:"session_first_user_message,omitempty"`
+	SessionTitle *string `json:"session_title,omitempty"`
 }
 
 // DeviceCode represents a pending device authorization

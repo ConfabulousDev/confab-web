@@ -662,3 +662,14 @@ func SetSessionSuggestedTitle(t *testing.T, env *TestEnvironment, sessionID, tit
 		t.Fatalf("failed to set suggested title for session %s: %v", sessionID, err)
 	}
 }
+
+// SetSessionCustomTitle writes sessions.custom_title directly (an owner rename).
+// An empty title is stored as the empty string, not NULL, so tests can exercise the
+// empty-string skipping in db.SessionTitleExpr.
+func SetSessionCustomTitle(t *testing.T, env *TestEnvironment, sessionID, title string) {
+	t.Helper()
+
+	if _, err := env.DB.Exec(env.Ctx, `UPDATE sessions SET custom_title = $1 WHERE id = $2`, title, sessionID); err != nil {
+		t.Fatalf("failed to set custom title for session %s: %v", sessionID, err)
+	}
+}

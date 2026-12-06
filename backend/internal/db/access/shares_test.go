@@ -3,6 +3,7 @@ package access_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -344,6 +345,96 @@ func TestListAllUserShares_Empty(t *testing.T) {
 
 	if len(shares) != 0 {
 		t.Errorf("expected 0 shares, got %d", len(shares))
+	}
+}
+
+// TestListAllUserShares_SessionTitle verifies each share carries the session's
+// display title with the same precedence as the session list (d9ks): custom >
+// suggested > summary > first user message, skipping empty strings, and nil
+// when the session has no title source at all.
+func TestListAllUserShares_SessionTitle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+
+	// custom and suggested are pointers so a case can store '' (exercising the
+	// NULLIF guard) as distinct from leaving the column NULL (nil).
+	cases := []struct {
+		name      string
+		custom    *string
+		suggested *string
+		summary   string
+		firstMsg  string
+		want      *string
+	}{
+		{name: "custom-wins", custom: new("Custom"), suggested: new("Suggested"), summary: "Summary", firstMsg: "First", want: new("Custom")},
+		{name: "suggested-over-summary", suggested: new("Suggested"), summary: "Summary", firstMsg: "First", want: new("Suggested")},
+		{name: "empty-custom-skipped", custom: new(""), suggested: new(""), summary: "Summary", firstMsg: "First", want: new("Summary")},
+		{name: "first-message-fallback", firstMsg: "First", want: new("First")},
+		{name: "no-title-source", want: nil},
+	}
+
+	wantByShare := make(map[int64]*string, len(cases))
+	for _, tc := range cases {
+		sessionID := testutil.CreateTestSessionFull(t, env, owner.ID, tc.name, testutil.TestSessionFullOpts{
+			Summary:          tc.summary,
+			FirstUserMessage: tc.firstMsg,
+		})
+		if tc.custom != nil {
+			testutil.SetSessionCustomTitle(t, env, sessionID, *tc.custom)
+		}
+		if tc.suggested != nil {
+			testutil.SetSessionSuggestedTitle(t, env, sessionID, *tc.suggested)
+		}
+		shareID := testutil.CreateTestShare(t, env, sessionID, true, nil, nil)
+		wantByShare[shareID] = tc.want
+	}
+
+	shares, err := store.ListAllUserShares(context.Background(), owner.ID)
+	if err != nil {
+		t.Fatalf("ListAllUserShares failed: %v", err)
+	}
+	if len(shares) != len(cases) {
+		t.Fatalf("expected %d shares, got %d", len(cases), len(shares))
+	}
+
+	for _, sh := range shares {
+		want, ok := wantByShare[sh.ID]
+		if !ok {
+			t.Fatalf("unexpected share %d", sh.ID)
+		}
+		switch {
+		case want == nil && sh.SessionTitle != nil:
+			t.Errorf("share %d (%s): SessionTitle = %q, want nil", sh.ID, sh.ExternalID, *sh.SessionTitle)
+		case want != nil && sh.SessionTitle == nil:
+			t.Errorf("share %d (%s): SessionTitle = nil, want %q", sh.ID, sh.ExternalID, *want)
+		case want != nil && *sh.SessionTitle != *want:
+			t.Errorf("share %d (%s): SessionTitle = %q, want %q", sh.ID, sh.ExternalID, *sh.SessionTitle, *want)
+		}
+
+		// Wire shape: session_title is the only title field; the raw summary and
+		// first-message fields are no longer sent.
+		raw, err := json.Marshal(sh)
+		if err != nil {
+			t.Fatalf("marshal share: %v", err)
+		}
+		var wire map[string]any
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			t.Fatalf("unmarshal share: %v", err)
+		}
+		for _, gone := range []string{"session_summary", "session_first_user_message"} {
+			if _, present := wire[gone]; present {
+				t.Errorf("share %d: JSON still carries %q", sh.ID, gone)
+			}
+		}
+		if _, present := wire["session_title"]; present != (want != nil) {
+			t.Errorf("share %d: session_title present = %v, want %v", sh.ID, present, want != nil)
+		}
 	}
 }
 

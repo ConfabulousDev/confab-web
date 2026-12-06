@@ -126,6 +126,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
    - `CreateTestSearchIndex()` - Upsert a `session_search_index` row with a weight-A tsvector at the current `analytics.SearchIndexVersion`
    - `SeedTokensV2Card()` - Upsert a `session_card_tokens_v2` row (per-model tree) at the current version, for exercising per-model cost aggregation without the analyzer
    - `SetSessionSuggestedTitle()` - Write `sessions.suggested_session_title` directly (what smart recap generation fills in)
+   - `SetSessionCustomTitle()` - Write `sessions.custom_title` directly (an owner rename; `''` is stored as-is)
    - `GetUserByEmail()` - Read a user row by exact email; returns nil when absent
    - `IsUserAdmin()` - Read `users.is_admin` (fails the test if the user is missing)
    - `UserSessionIDs()` - List the session IDs a user owns (cascade-delete assertions)

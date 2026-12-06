@@ -266,6 +266,56 @@ func TestCreateShare_HTTP_Integration(t *testing.T) {
 }
 
 // =============================================================================
+// GET /api/v1/shares - List all of the user's shares
+// =============================================================================
+
+// TestListAllUserShares_HTTP_Integration pins the list item's wire shape (d9ks):
+// each item carries the session's display title as session_title (a renamed
+// session shows its custom title), and the raw summary / first-message fields
+// are no longer sent.
+func TestListAllUserShares_HTTP_Integration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping HTTP integration test in short mode")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "lister@example.com", "Lister")
+	sessionToken := testutil.CreateTestWebSessionWithToken(t, env, user.ID)
+	sessionID := testutil.CreateTestSessionFull(t, env, user.ID, "renamed-session", testutil.TestSessionFullOpts{
+		Summary:          "Auto summary",
+		FirstUserMessage: "first message",
+	})
+	testutil.SetSessionCustomTitle(t, env, sessionID, "Renamed by owner")
+	testutil.CreateTestShare(t, env, sessionID, true, nil, nil)
+
+	ts := setupSharesTestServer(t, env)
+	client := testutil.NewTestClient(t, ts).WithSession(sessionToken)
+
+	resp, err := client.Get("/api/v1/shares")
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	testutil.RequireStatus(t, resp, http.StatusOK)
+
+	var items []map[string]any
+	testutil.ParseJSON(t, resp, &items)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 share, got %d", len(items))
+	}
+	if got := items[0]["session_title"]; got != "Renamed by owner" {
+		t.Errorf("session_title = %v, want %q", got, "Renamed by owner")
+	}
+	for _, gone := range []string{"session_summary", "session_first_user_message"} {
+		if _, present := items[0][gone]; present {
+			t.Errorf("response still carries %q", gone)
+		}
+	}
+}
+
+// =============================================================================
 // System Share Tests (database-level tests)
 // =============================================================================
 
