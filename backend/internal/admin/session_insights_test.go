@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -40,7 +41,7 @@ func TestSessionInsightsAPI_AuthEnforcement(t *testing.T) {
 		t.Run(path+" non-admin gets 403", func(t *testing.T) {
 			env.CleanDB(t)
 			user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-			t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+			t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 			ts := setupTestServer(t, env)
 			resp, err := adminClient(t, env, ts, user.ID).Get(path)
 			if err != nil {
@@ -61,7 +62,7 @@ func TestSessionInsightsAPI_RejectsBadParams(t *testing.T) {
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	ts := setupTestServer(t, env)
 	client := adminClient(t, env, ts, adminUser.ID)
 
@@ -147,7 +148,7 @@ func TestSessionInsightsAPI_WireShape(t *testing.T) {
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 	other := testutil.CreateTestUser(t, env, "other@example.com", "Other")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	seen := time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC)
 	// Another user's session: admin endpoints are instance-wide, not visibility-scoped.

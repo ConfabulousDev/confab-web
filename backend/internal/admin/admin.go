@@ -2,7 +2,6 @@ package admin
 
 import (
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -12,9 +11,9 @@ import (
 )
 
 // cachedSuperAdmins holds the startup-validated, normalized super-admin set.
-// When nil (not yet initialized — tests, or before SetSuperAdmins runs),
-// isSuperAdmin falls back to a live parse of SUPER_ADMIN_EMAILS so behavior is
-// preserved without an explicit init.
+// cmd/server parses SUPER_ADMIN_EMAILS and installs it with SetSuperAdmins.
+// When nil (never initialized), there are no super-admins: this package never
+// reads the environment itself, so an uninitialized set fails closed.
 var cachedSuperAdmins atomic.Pointer[map[string]struct{}]
 
 // ParseSuperAdminEmails parses a raw SUPER_ADMIN_EMAILS value (comma-separated)
@@ -48,20 +47,29 @@ func ParseSuperAdminEmails(raw string) (map[string]struct{}, []string) {
 }
 
 // SetSuperAdmins installs the validated super-admin set. Called once at startup
-// (cmd/server) after logging any parse warnings, so request-time isSuperAdmin
-// reads the cached set instead of re-parsing the env on every call.
+// (cmd/server) after logging any parse warnings; request-time isSuperAdmin reads
+// only this set.
 func SetSuperAdmins(set map[string]struct{}) {
 	cachedSuperAdmins.Store(&set)
 }
 
-// SuperAdminEmails returns the normalized super-admin emails (sorted), from the
-// cached set when present, otherwise from a live env parse. Used by the
-// last-admin guard to count env-backed admins.
+// SetSuperAdminsForTest installs the super-admins parsed from raw (same format
+// as SUPER_ADMIN_EMAILS) and returns a func restoring the previous set:
+// t.Cleanup(admin.SetSuperAdminsForTest("a@x.com")). The set is
+// process-global, so this is not for t.Parallel tests.
+func SetSuperAdminsForTest(raw string) (restore func()) {
+	set, _ := ParseSuperAdminEmails(raw)
+	prev := cachedSuperAdmins.Swap(&set)
+	return func() { cachedSuperAdmins.Store(prev) }
+}
+
+// SuperAdminEmails returns the normalized super-admin emails (sorted); empty
+// when the set was never initialized. Used by the last-admin guard to count
+// env-backed admins.
 func SuperAdminEmails() []string {
 	set := cachedSuperAdmins.Load()
 	if set == nil {
-		parsed, _ := ParseSuperAdminEmails(os.Getenv("SUPER_ADMIN_EMAILS"))
-		set = &parsed
+		return []string{}
 	}
 	out := make([]string, 0, len(*set))
 	for email := range *set {
@@ -72,16 +80,14 @@ func SuperAdminEmails() []string {
 }
 
 // isSuperAdmin reports whether email is a configured super-admin (one half of
-// the admin union with users.is_admin). Reads the startup-validated cached set
-// when present; otherwise falls back to a live parse of SUPER_ADMIN_EMAILS.
+// the admin union with users.is_admin). Reads the startup-validated cached set;
+// an uninitialized set has no members.
 func isSuperAdmin(email string) bool {
-	norm := validation.NormalizeEmail(email)
-	if set := cachedSuperAdmins.Load(); set != nil {
-		_, ok := (*set)[norm]
-		return ok
+	set := cachedSuperAdmins.Load()
+	if set == nil {
+		return false
 	}
-	parsed, _ := ParseSuperAdminEmails(os.Getenv("SUPER_ADMIN_EMAILS"))
-	_, ok := parsed[norm]
+	_, ok := (*set)[validation.NormalizeEmail(email)]
 	return ok
 }
 

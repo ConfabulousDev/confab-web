@@ -42,7 +42,7 @@ Internal packages for the Confab backend server. All packages live under
 
 ## Configuration
 
-Packages under `internal/` read no environment variables. `cmd/server` reads the environment once (through an `os.LookupEnv`-shaped lookup) and passes typed config: `auth.OAuthConfig`, `api.Config`, `db.Options`, `pricingsource.Config`, `analytics.SmartRecapConfig`. `envguard_test.go` in this directory fails on any non-test `os.Getenv`/`os.LookupEnv`/`os.Setenv` under `internal/`; its allowlist is `logger` (`LOG_LEVEL` in `init`) and the `admin` `SUPER_ADMIN_EMAILS` test fallback.
+Packages under `internal/` read no environment variables. `cmd/server` reads the environment once (through an `os.LookupEnv`-shaped lookup) and passes typed config: `auth.OAuthConfig`, `api.Config`, `db.Options`, `pricingsource.Config`, `analytics.SmartRecapConfig`. `envguard_test.go` in this directory fails on any non-test `os.Getenv`/`os.LookupEnv`/`os.Setenv` under `internal/`; its allowlist is `logger` only (`LOG_LEVEL` in `init`).
 
 ## Dependency Map
 

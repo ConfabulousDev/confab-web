@@ -53,7 +53,7 @@ func TestAdminMiddlewareDenialLogsStructuredLine(t *testing.T) {
 	}
 	env := testutil.SetupTestEnvironment(t)
 	defer env.Cleanup(t)
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	user := testutil.CreateTestUser(t, env, "regular@example.com", "Regular User")
 
@@ -103,7 +103,7 @@ func TestAdminMiddlewareGrantLogsInfoLine(t *testing.T) {
 	}
 	env := testutil.SetupTestEnvironment(t)
 	defer env.Cleanup(t)
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	user := testutil.CreateTestUser(t, env, "admin@example.com", "Admin User")
 

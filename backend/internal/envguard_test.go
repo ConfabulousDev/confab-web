@@ -21,10 +21,6 @@ var envReadPattern = regexp.MustCompile(`\bos\.(Getenv|LookupEnv|Setenv)\(`)
 var envReadAllowlist = map[string]int{
 	// LOG_LEVEL is read in init(), which runs before any config exists.
 	"logger/logger.go": 1,
-	// SUPER_ADMIN_EMAILS fallback for when admin.SetSuperAdmins was never
-	// called. Production always calls it at startup; only tests rely on the
-	// fallback (follow-up: move those tests to SetSuperAdmins and drop this).
-	"admin/admin.go": 2,
 }
 
 // TestInternalPackagesDoNotReadEnv enforces caxj: no non-test code under

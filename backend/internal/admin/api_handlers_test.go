@@ -66,7 +66,7 @@ func TestAdminAPI_RejectsBadInput(t *testing.T) {
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 	ts := setupTestServer(t, env)
 	client := adminClient(t, env, ts, adminUser.ID)
 
@@ -224,7 +224,7 @@ func TestGetMe_IsAdmin(t *testing.T) {
 	t.Run("admin user sees is_admin true", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, user.ID)
@@ -246,7 +246,7 @@ func TestGetMe_IsAdmin(t *testing.T) {
 	t.Run("non-admin user sees is_admin false", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, user.ID)
@@ -316,7 +316,7 @@ func TestAdminAPI_AuthEnforcement(t *testing.T) {
 	t.Run("non-admin gets 403", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, user.ID)
@@ -354,7 +354,7 @@ func TestAdminListUsersAPI(t *testing.T) {
 		testutil.CreateTestUser(t, env, "user1@example.com", "User One")
 		testutil.CreateTestUser(t, env, "user2@example.com", "User Two")
 
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -408,7 +408,7 @@ func TestAdminDeactivateActivateUserAPI(t *testing.T) {
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 		target := testutil.CreateTestUser(t, env, "target@example.com", "Target")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -463,7 +463,7 @@ func TestAdminLastAdminGuard(t *testing.T) {
 	t.Run("deactivate last (env super-)admin → 409", func(t *testing.T) {
 		env.CleanDB(t)
 		solo := testutil.CreateTestUser(t, env, "solo@example.com", "Solo Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "solo@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("solo@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, solo.ID)
@@ -477,7 +477,7 @@ func TestAdminLastAdminGuard(t *testing.T) {
 	t.Run("delete last (env super-)admin → 409 (no mutation)", func(t *testing.T) {
 		env.CleanDB(t)
 		solo := testutil.CreateTestUser(t, env, "solo@example.com", "Solo Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "solo@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("solo@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, solo.ID)
@@ -496,7 +496,7 @@ func TestAdminLastAdminGuard(t *testing.T) {
 
 	t.Run("revoke last column-admin → 409", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "") // no env super-admins
+		t.Cleanup(admin.SetSuperAdminsForTest("")) // no env super-admins
 		solo := testutil.CreateTestUser(t, env, "colsolo@example.com", "Col Solo")
 		userStore := &dbuser.Store{DB: env.DB}
 		if err := userStore.SetUserAdmin(env.Ctx, solo.ID, true); err != nil {
@@ -516,7 +516,7 @@ func TestAdminLastAdminGuard(t *testing.T) {
 		env.CleanDB(t)
 		admin1 := testutil.CreateTestUser(t, env, "admin1@example.com", "Admin One")
 		admin2 := testutil.CreateTestUser(t, env, "admin2@example.com", "Admin Two")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin1@example.com,admin2@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin1@example.com,admin2@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, admin1.ID)
@@ -543,7 +543,7 @@ func TestAdminCreateUserAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -571,7 +571,7 @@ func TestAdminCreateUserAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -590,7 +590,7 @@ func TestAdminCreateUserAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -619,7 +619,7 @@ func TestAdminCreateUserAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -638,7 +638,7 @@ func TestAdminCreateUserAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -658,7 +658,7 @@ func TestAdminCreateUserAPI(t *testing.T) {
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 		testutil.CreateTestUser(t, env, "existing@example.com", "Existing")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -691,7 +691,7 @@ func TestAdminDeleteUserAPI(t *testing.T) {
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 		target := testutil.CreateTestUser(t, env, "target@example.com", "Target")
 		bystander := testutil.CreateTestUser(t, env, "bystander@example.com", "Bystander")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		// Create sessions with S3 data for target user
 		targetSession1 := testutil.CreateTestSessionFull(t, env, target.ID, "target-ext-1", testutil.TestSessionFullOpts{})
@@ -770,7 +770,7 @@ func TestAdminDeleteUserAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -814,7 +814,7 @@ func TestAdminDeactivateUserAPI_Confirmation(t *testing.T) {
 		env.CleanDB(t)
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 		target := testutil.CreateTestUser(t, env, "target@example.com", "Target")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 		ts := setupTestServer(t, env)
 		return adminClient(t, env, ts, adminUser.ID), target.ID
 	}
@@ -876,7 +876,7 @@ func TestAdminDeleteUserAPI_Confirmation(t *testing.T) {
 		env.CleanDB(t)
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
 		target := testutil.CreateTestUser(t, env, "target@example.com", "Target")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 		ts := setupTestServer(t, env)
 		return adminClient(t, env, ts, adminUser.ID), target.ID
 	}
@@ -936,7 +936,7 @@ func TestAdminSystemSharesAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		// Create a session to share
 		sessionID := testutil.CreateTestSessionFull(t, env, adminUser.ID, "ext-1", testutil.TestSessionFullOpts{})
@@ -983,7 +983,7 @@ func TestAdminSystemSharesAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1002,7 +1002,7 @@ func TestAdminSystemSharesAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		claudeSessionID := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "ext-claude", "claude-code")
 		codexSessionID := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "ext-codex", "codex")
@@ -1056,7 +1056,7 @@ func TestAdminSystemSharesAPI(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		codexSessionID := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "ext-codex-audit", "codex")
 
@@ -1177,7 +1177,7 @@ func TestAdminSmartRecapPrompt_GetDefault(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1223,7 +1223,7 @@ func TestAdminSmartRecapPrompt_PutThenGet(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1283,7 +1283,7 @@ func TestAdminSmartRecapPrompt_PutEmptyString(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1335,7 +1335,7 @@ func TestAdminSmartRecapPrompt_DeleteResets(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1395,7 +1395,7 @@ func TestAdminSmartRecapPrompt_GetDefaultEndpoint(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1445,7 +1445,7 @@ func TestAdminSmartRecapPrompt_PutValidation(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1464,7 +1464,7 @@ func TestAdminSmartRecapPrompt_PutValidation(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1494,7 +1494,7 @@ func TestAdminSmartRecapPrompt_RegenerateCount(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1530,7 +1530,7 @@ func TestAdminSmartRecapPrompt_RegenerateAll(t *testing.T) {
 		env.CleanDB(t)
 
 		adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
@@ -1588,7 +1588,7 @@ func TestAdminUnion_ColumnAdminGetsAccess(t *testing.T) {
 
 	t.Run("column admin (not in SUPER_ADMIN_EMAILS) reaches admin route", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "someone-else@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("someone-else@example.com"))
 		user := testutil.CreateTestUser(t, env, "columnadmin@example.com", "Column Admin")
 		setAdminColumn(t, env, user.ID)
 
@@ -1604,7 +1604,7 @@ func TestAdminUnion_ColumnAdminGetsAccess(t *testing.T) {
 
 	t.Run("column admin sees /me is_admin true", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "someone-else@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("someone-else@example.com"))
 		user := testutil.CreateTestUser(t, env, "columnadmin@example.com", "Column Admin")
 		setAdminColumn(t, env, user.ID)
 
@@ -1625,7 +1625,7 @@ func TestAdminUnion_ColumnAdminGetsAccess(t *testing.T) {
 
 	t.Run("plain user (neither env nor column) is 403", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "someone-else@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("someone-else@example.com"))
 		user := testutil.CreateTestUser(t, env, "plain@example.com", "Plain")
 
 		ts := setupTestServer(t, env)
@@ -1659,7 +1659,7 @@ func TestAdminGrantRevoke(t *testing.T) {
 
 	t.Run("grant gives column-admin access; revoke removes it", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "super@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("super@example.com"))
 		super := testutil.CreateTestUser(t, env, "super@example.com", "Super")
 		target := testutil.CreateTestUser(t, env, "target@example.com", "Target")
 
@@ -1696,7 +1696,7 @@ func TestAdminGrantRevoke(t *testing.T) {
 
 	t.Run("grant on read-only user is rejected", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "super@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("super@example.com"))
 		super := testutil.CreateTestUser(t, env, "super@example.com", "Super")
 		demo := testutil.CreateTestUser(t, env, "demo@example.com", "Demo")
 		setReadOnly(t, env, demo.ID)
@@ -1713,7 +1713,7 @@ func TestAdminGrantRevoke(t *testing.T) {
 
 	t.Run("non-admin caller cannot grant", func(t *testing.T) {
 		env.CleanDB(t)
-		t.Setenv("SUPER_ADMIN_EMAILS", "super@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("super@example.com"))
 		plain := testutil.CreateTestUser(t, env, "plain@example.com", "Plain")
 		victim := testutil.CreateTestUser(t, env, "victim@example.com", "Victim")
 
@@ -1738,7 +1738,7 @@ func TestAdminList_AdminFlags(t *testing.T) {
 	}
 	env := testutil.SetupTestEnvironment(t)
 	env.CleanDB(t)
-	t.Setenv("SUPER_ADMIN_EMAILS", "super@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("super@example.com"))
 
 	super := testutil.CreateTestUser(t, env, "super@example.com", "Super") // env super-admin
 	colAdmin := testutil.CreateTestUser(t, env, "col@example.com", "Col")  // column admin

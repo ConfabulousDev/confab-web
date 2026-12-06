@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -35,7 +36,7 @@ type adminFixture struct {
 func setupAdminFixture(t *testing.T, env *testutil.TestEnvironment) adminFixture {
 	t.Helper()
 	env.CleanDB(t)
-	t.Setenv("SUPER_ADMIN_EMAILS", envAdminEmail)
+	t.Cleanup(admin.SetSuperAdminsForTest(envAdminEmail))
 
 	f := adminFixture{externalID: "owner-session"}
 	f.owner = testutil.CreateTestUser(t, env, "owner@example.com", "Owner")

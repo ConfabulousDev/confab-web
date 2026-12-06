@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/pricingsource"
@@ -50,7 +51,7 @@ func TestUnpricedModelsAPI_AuthEnforcement(t *testing.T) {
 	t.Run("non-admin gets 403", func(t *testing.T) {
 		env.CleanDB(t)
 		user := testutil.CreateTestUser(t, env, "user@example.com", "User")
-		t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+		t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, user.ID)
@@ -96,7 +97,7 @@ func TestUnpricedModelsAPI_ReturnsGap(t *testing.T) {
 	installFixturePricing(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	// One session with a priced family + an unpriced family.
 	sess := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "unpriced-api", models.ProviderClaudeCode)
@@ -149,7 +150,7 @@ func TestUnpricedModelsAPI_EmptyWhenAllPriced(t *testing.T) {
 	installFixturePricing(t)
 
 	adminUser := testutil.CreateTestUser(t, env, "admin@example.com", "Admin")
-	t.Setenv("SUPER_ADMIN_EMAILS", "admin@example.com")
+	t.Cleanup(admin.SetSuperAdminsForTest("admin@example.com"))
 
 	sess := testutil.CreateTestSessionWithProvider(t, env, adminUser.ID, "all-priced-api", models.ProviderClaudeCode)
 	testutil.SeedTokensV2Card(t, env, sess, analytics.TokensV2Data{
