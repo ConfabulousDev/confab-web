@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -79,7 +80,7 @@ var (
 	infraPackages = []string{"validation", "storage", "ratelimit", "pricingsource", "updatecheck",
 		"envparse", "email"}
 	// upperLayers (and their sub-packages) must not be imported by leaf, infra
-	// or db packages (rules 3 and 5).
+	// or db packages (rules 4 and 5).
 	upperLayers = []string{"api", "admin", "auth", "analytics"}
 	// testutilImporters are the only production packages that may import
 	// testutil (rule 6); cmd/server is checked too.
@@ -153,7 +154,7 @@ func importGraphDiff(graph, allowed map[string][]string) []string {
 		}
 	}
 	var problems []string
-	for _, pkg := range sortedKeys(actual) {
+	for _, pkg := range slices.Sorted(maps.Keys(actual)) {
 		want, ok := allowed[pkg]
 		if !ok {
 			problems = append(problems, fmt.Sprintf("internal/%s has no allowedImports entry: check Layering Rules "+
@@ -174,7 +175,7 @@ func importGraphDiff(graph, allowed map[string][]string) []string {
 			}
 		}
 	}
-	for _, pkg := range sortedKeys(allowed) {
+	for _, pkg := range slices.Sorted(maps.Keys(allowed)) {
 		if _, ok := actual[pkg]; !ok {
 			problems = append(problems, fmt.Sprintf("stale entry allowedImports[%q]: internal/%s has no non-test Go "+
 				"files: remove it here and from internal/README.md's Dependency Map.", pkg, pkg))
@@ -187,7 +188,7 @@ func importGraphDiff(graph, allowed map[string][]string) []string {
 // layering rules and returns one message per violation, in a stable order.
 func layeringViolations(graph map[string][]string) []string {
 	var problems []string
-	for _, pkg := range sortedKeys(graph) {
+	for _, pkg := range slices.Sorted(maps.Keys(graph)) {
 		name, isInternal := strings.CutPrefix(pkg, "internal/")
 		for _, dep := range graph[pkg] {
 			if dep == "testutil" && !slices.Contains(testutilImporters, pkg) {
@@ -207,7 +208,7 @@ func layeringViolations(graph map[string][]string) []string {
 			}
 			if isLowerLayer(name) && isUpperLayer(dep) {
 				problems = append(problems, fmt.Sprintf("internal/%s imports internal/%s: leaf, infra and db "+
-					"packages must not import %v (rules 3 and 5).", name, dep, upperLayers))
+					"packages must not import %v (rules 4 and 5).", name, dep, upperLayers))
 			}
 		}
 	}
@@ -226,15 +227,6 @@ func isUpperLayer(name string) bool {
 		}
 	}
 	return false
-}
-
-func sortedKeys(m map[string][]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }
 
 // TestImportGraph_MatchesAllowedImports enforces the dependency map: the

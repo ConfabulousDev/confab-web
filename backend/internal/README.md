@@ -11,6 +11,7 @@ Internal packages for the Confab backend server. All packages live under
 | `analytics` | Session analytics computation, card storage, trends, search index, smart recaps | Adding analytics cards, changing cost/token calculations, modifying analyzers |
 | `anthropic` | HTTP client for the Anthropic Messages API (smart recap vendor) | Changing Anthropic model calls, updating API version |
 | `api` | HTTP handlers, routing (chi), middleware wiring, request/response helpers | Adding/changing API endpoints, adjusting rate limits, modifying middleware stack |
+| `api/apitest` | Shared HTTP test-server helper (`DefaultCSRFSecret`, server setup) for the `internal/api/<feature>/` integration test packages. A production file only so those packages can import it; nothing in the server binary does | Changing how API integration tests build their server |
 | `auth` | Authentication middleware, OAuth flows (GitHub/Google/OIDC), password auth, API key validation | Adding auth providers, changing session/token logic |
 | `clientip` | Middleware to extract real client IPs (Fly.io, Cloudflare, nginx) | Supporting new reverse proxy headers |
 | `codex` | Parser for OpenAI Codex CLI rollout JSONL — `ParseRollout` returns a normalized `ParsedRollout` (turns, tool calls, token usage, compactions) consumed by analytics | Changing how Codex rollouts are interpreted, adding new event types |
@@ -46,13 +47,22 @@ Packages under `internal/` read no environment variables. `cmd/server` reads the
 
 ## Dependency Map
 
-Arrows point from **importer** to **dependency**. Leaf packages at the bottom
-have no internal dependencies.
+Arrows point from **importer** to **dependency** (production files only; test
+files may import anything). Leaf packages at the bottom have no internal
+dependencies. `import_graph_test.go` in this directory enforces this map and the
+Layering Rules below: its `allowedImports` map is the source of truth and must
+match `go list` exactly, so a new edge and a stale entry both fail. When you
+add or remove an import edge or a package, update `allowedImports` and this
+map in the same change.
 
 ```
-  api          ─→ admin, auth, analytics, codex, ratelimit, email,
-                  storage, db/*, models, recapquota, validation,
-                  clientip, httputil, logger, pricingsource, updatecheck
+  api          ─→ admin, auth, analytics, ratelimit, email, storage,
+                  db, db/access, db/codex, db/cursor, db/dbauth, db/events,
+                  db/github, db/session, db/user, models, recapquota,
+                  validation, clientip, httputil, logger, pricingsource,
+                  updatecheck
+
+  api/apitest  ─→ api, analytics, auth, testutil  (integration-test helper)
 
   admin        ─→ analytics, auth, db, db/access, db/dbadmincardinvalidations,
                   db/dbadminsettings, db/dbauth, db/user, models, recapquota,
@@ -74,8 +84,8 @@ have no internal dependencies.
 
   pricingsource ─→ envparse, logger
 
-  email        ─→ analytics, logger  (provider registry for share-invitation
-                                      wording + ERROR log on unknown providers)
+  email        ─→ logger, models  (models.ProviderDisplayName for share-invitation
+                                   wording; ERROR log on unknown providers)
 
   db/access                    ┐
   db/codex                     │
@@ -88,12 +98,11 @@ have no internal dependencies.
   db/session                   │
   db/user                      ┘
     also: models (access, dbadmincardinvalidations, dbauth, github,
-          session, user); logger (dbauth); analytics
-          (dbadmincardinvalidations, for target validation)
+          session, user); logger (dbauth)
 
   Leaf packages (zero internal deps):
     clientip, httputil, logger, models, anthropic, openai,
-    recapquota, codex
+    recapquota, codex, envparse, db/migrations
 
   Test-only:
     testutil   ─→ analytics, auth, db, db/migrations, models, storage
@@ -173,7 +182,9 @@ Client (browser / CLI)
 1. **`api` and `admin`** are the top-level HTTP layers. They may import any other package.
 2. **`auth`** handles authentication concerns. It imports `db`, `db/dbauth`, `db/user`, `models`, `clientip`, `httputil`, `logger`, `validation`.
 3. **`analytics`** handles computation. It imports `storage`, `anthropic`, `openai`, `recapquota` but NOT `api` or `auth`.
-4. **`db` sub-packages** (`access`, `codex`, `cursor`, `dbadminsettings`, `dbauth`, `events`, `github`, `session`, `user`) depend on `db` root (for the `DB` struct and shared types) plus leaf packages (`models`, `logger`); `dbadmincardinvalidations` also imports `analytics`. They do NOT import each other.
-5. **Leaf packages** (`logger`, `clientip`, `models`, `anthropic`, `openai`, `recapquota`) have zero internal dependencies. `storage` imports `validation`. `validation` imports `models` for the canonical provider list. `ratelimit` has minimal deps (`clientip`, `logger`); `db` (root), `pricingsource`, and `updatecheck` import only `logger`. None of these may import `api`, `auth`, `admin`, or `analytics`. `email` is the exception to that last rule: it imports `logger` and `analytics` (for `analytics.ProviderFor`, so share-invitation wording uses the same provider registry and display names as the rest of the codebase), but must not import `api`, `auth`, or `admin`.
-6. **`testutil`** is test-only infrastructure. Production code must not import it.
+4. **`db` sub-packages** (`access`, `codex`, `cursor`, `dbadmincardinvalidations`, `dbadminsettings`, `dbauth`, `events`, `github`, `migrations`, `session`, `user`) may import only `db` root (for the `DB` struct and shared types), `models` and `logger`. They do NOT import each other. Shared knowledge a sub-package needs goes in `db` root (for example the admin invalidation targets in `db/invalidation_targets.go`), not in a higher layer.
+5. **Leaf packages** (`logger`, `clientip`, `httputil`, `models`, `anthropic`, `openai`, `recapquota`, `codex`, `envparse`, `db/migrations`) have zero internal dependencies. `storage` imports `validation` and `logger`. `validation` imports `models` for the canonical provider list. `ratelimit` has minimal deps (`clientip`, `logger`); `db` (root) and `updatecheck` import only `logger`; `pricingsource` imports `envparse` and `logger`; `email` imports `logger` and `models`. None of these, and no `db` sub-package, may import `api`, `auth`, `admin`, or `analytics`.
+6. **`testutil`** is test infrastructure. Production code must not import it; the only non-test importer is `api/apitest`, itself a test helper.
 7. **No circular imports.** If two packages need to share a type, put it in `db/types.go` or `models/models.go`.
+
+Rules 4, 5 and 6 are checked by `TestImportGraph_LayeringRules` (`import_graph_test.go`) on the real graph of the whole module (including `cmd/server`, which is otherwise unconstrained), independently of `allowedImports`, so re-adding a reversed edge needs a visible rule change in that test, not just a map entry.

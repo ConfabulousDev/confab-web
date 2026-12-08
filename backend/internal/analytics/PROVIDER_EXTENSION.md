@@ -13,7 +13,7 @@ type SessionProvider interface {
     SearchText(ctx context.Context, rollout Rollout) string
     PrepareTranscript(ctx context.Context, rollout Rollout) (xml string, idMap map[int]string, err error)
     ClearMessageIDs() bool
-    DisplayName() string
+    Intake() IntakeSpec
 }
 ```
 
@@ -22,7 +22,9 @@ type SessionProvider interface {
 - `SearchText` returns the Weight-C content for the search index (typically: user messages + assistant final text + tool-call summaries, capped at 500 KB).
 - `PrepareTranscript` builds the XML envelope (`<transcript><user>…</transcript>`) the smart-recap LLM consumes, plus an `idMap` from sequential ids to provider-specific message identifiers. The smart-recap system prompt is **provider-agnostic by design** (CF-447) — it describes the XML structure categorically, so a new provider does not need to touch the prompt; whatever element shapes you emit will be summarized correctly.
 - `ClearMessageIDs` returns `true` when smart-recap annotated items should drop their MessageID (the provider has no stable frontend anchors). Codex returns `true`; Claude returns `false`.
-- `DisplayName` returns the human-facing label ("Claude Code", "Codex") used in email subject lines and other display surfaces.
+- `Intake` declares how the sync chunk endpoint reads this provider's transcript lines (see `intake.go`).
+
+The human-facing label ("Claude Code", "Codex") is not part of the interface: add it to `providerDisplayNames` in `internal/models/provider.go` (`models.ProviderDisplayName`, used for share-invitation wording).
 
 ## Single-goroutine contract on Rollout
 

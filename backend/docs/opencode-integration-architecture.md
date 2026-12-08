@@ -216,7 +216,7 @@ No changes needed to `hookconfig/` (no settings.json/config.toml to modify).
 |------|---------|
 | `internal/models/provider.go` | Add `ProviderOpencode`, `"opencode"` to `CanonicalProviders` |
 | `internal/analytics/provider.go` | Register `opencodeProvider` |
-| `internal/analytics/opencode_provider.go` | Provider adapter: `Parse()`, `ComputeCards()`, `DisplayName()` |
+| `internal/analytics/opencode_provider.go` | Provider adapter: `Parse()`, `ComputeCards()`, `Intake()` |
 | `internal/analytics/pricing.go` | OpenCode pricing (delegates to LLM provider prices) |
 
 OpenCode supports 75+ LLM providers, so the "provider" in Confab's sense is "opencode" regardless of which model the user chose. The model-specific pricing lives in the message-level `modelID` field.
