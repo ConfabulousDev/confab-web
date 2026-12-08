@@ -622,6 +622,10 @@ func TestUpsertDemoIdentity(t *testing.T) {
 		if !u.ReadOnly {
 			t.Error("demo user should be read_only")
 		}
+		if u.IsAdmin {
+			t.Error("returned demo user should not be admin")
+		}
+		testutil.AssertUserMatchesRow(t, env, u)
 		full, err := store.GetUserByID(ctx, u.ID)
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)

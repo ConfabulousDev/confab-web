@@ -13,20 +13,10 @@ import (
 
 // GetUserByID retrieves a user by ID
 func (s *Store) GetUserByID(ctx context.Context, userID int64) (*models.User, error) {
-	query := `SELECT id, email, name, avatar_url, status, read_only, is_admin, created_at, updated_at FROM users WHERE id = $1`
+	query := `SELECT ` + db.UserColumns + ` FROM users u WHERE u.id = $1`
 
 	var user models.User
-	err := s.conn().QueryRowContext(ctx, query, userID).Scan(
-		&user.ID,
-		&user.Email,
-		&user.Name,
-		&user.AvatarURL,
-		&user.Status,
-		&user.ReadOnly,
-		&user.IsAdmin,
-		&user.CreatedAt,
-		&user.UpdatedAt,
-	)
+	err := s.conn().QueryRowContext(ctx, query, userID).Scan(db.UserScanTargets(&user)...)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, db.ErrUserNotFound
@@ -43,7 +33,7 @@ func (s *Store) GetUserByID(ctx context.Context, userID int64) (*models.User, er
 // because flipping a real user is a significant operator action). CF-483.
 func (s *Store) UpsertDemoIdentity(ctx context.Context, email string) (*models.User, bool, error) {
 	query := `
-		INSERT INTO users (email, name, status, is_admin, read_only, created_at, updated_at)
+		INSERT INTO users AS u (email, name, status, is_admin, read_only, created_at, updated_at)
 		VALUES ($1, 'Demo', 'active', false, true, NOW(), NOW())
 		ON CONFLICT (email) DO UPDATE
 			SET name = 'Demo',
@@ -51,16 +41,11 @@ func (s *Store) UpsertDemoIdentity(ctx context.Context, email string) (*models.U
 			    is_admin = false,
 			    read_only = true,
 			    updated_at = NOW()
-		RETURNING id, email, name, avatar_url, status, read_only, created_at, updated_at,
-		          (xmax <> 0) AS pre_existed
+		RETURNING ` + db.UserColumns + `, (xmax <> 0) AS pre_existed
 	`
 	var user models.User
 	var preExisted bool
-	err := s.conn().QueryRowContext(ctx, query, email).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL,
-		&user.Status, &user.ReadOnly, &user.CreatedAt, &user.UpdatedAt,
-		&preExisted,
-	)
+	err := s.conn().QueryRowContext(ctx, query, email).Scan(append(db.UserScanTargets(&user), &preExisted)...)
 	if err != nil {
 		return nil, false, fmt.Errorf("upsert demo identity: %w", err)
 	}
@@ -133,9 +118,11 @@ func (s *Store) UserExistsByEmail(ctx context.Context, email string) (bool, erro
 
 // ListAllUsers returns all users in the system with stats, ordered by ID
 func (s *Store) ListAllUsers(ctx context.Context) ([]models.AdminUserStats, error) {
+	// GROUP BY u.id covers every users column because id is the primary key
+	// (functional dependence).
 	query := `
 		SELECT
-			u.id, u.email, u.name, u.avatar_url, u.status, u.created_at, u.updated_at, u.is_admin,
+			` + db.UserColumns + `,
 			COUNT(DISTINCT s.id) AS session_count,
 			MAX(ak.last_used_at) AS last_api_key_used,
 			MAX(ws.created_at) AS last_logged_in
@@ -155,19 +142,8 @@ func (s *Store) ListAllUsers(ctx context.Context) ([]models.AdminUserStats, erro
 	var users []models.AdminUserStats
 	for rows.Next() {
 		var user models.AdminUserStats
-		err := rows.Scan(
-			&user.ID,
-			&user.Email,
-			&user.Name,
-			&user.AvatarURL,
-			&user.Status,
-			&user.CreatedAt,
-			&user.UpdatedAt,
-			&user.IsAdmin,
-			&user.SessionCount,
-			&user.LastAPIKeyUsed,
-			&user.LastLoggedIn,
-		)
+		err := rows.Scan(append(db.UserScanTargets(&user.User),
+			&user.SessionCount, &user.LastAPIKeyUsed, &user.LastLoggedIn)...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
 		}

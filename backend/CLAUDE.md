@@ -41,9 +41,9 @@ If the Go LSP is available, use it when it helps — go-to-definition, find-refe
 
 Adding a column to `db.SessionDetail`, `db.SessionListItem`, or any struct loaded from SQL in more than one place:
 
-1. Update the shared column list (`db.SessionDetailColumns` / `sessionSelectCols`) AND the shared Scan-target helper (`db.SessionDetailScanTargets` / `scanSessionListItems`) — both in one edit, since their order must match.
-2. Grep for every other Scan into the struct (`grep -rn 'db.SessionDetail{' .`). Confirm each goes through the shared helpers, not a hand-rolled column list.
-3. Add a wire-level assertion in the relevant `*_http_integration_test.go`: read the new field off the JSON response and check its value. Subset-of-columns drift is invisible to type checks; the wire test is the cheapest reliable guard.
+1. Update the shared column list (`db.SessionDetailColumns` / `sessionSelectCols` / `db.UserColumns`) AND the shared Scan-target helper (`db.SessionDetailScanTargets` / `scanSessionListItems` / `db.UserScanTargets`) — both in one edit, since their order must match.
+2. Grep for every other Scan into the struct (`grep -rn 'db.SessionDetail{' .`, `grep -rn 'models.User{\|var user models.User' .`). Confirm each goes through the shared helpers, not a hand-rolled column list.
+3. Where the field reaches JSON, add a wire-level assertion in the relevant `*_http_integration_test.go`: read the new field off the JSON response and check its value. Where it never does (for example `models.User.IsAdmin`, `json:"-"`), add a db-level test on every loader instead (`testutil.AssertUserMatchesRow` compares a returned `models.User` to its row). Subset-of-columns drift is invisible to type checks; these tests are the cheapest reliable guard.
 4. If the new field has provider/legacy/canonical normalization (like `Provider`), include each variant in the test table.
 
 This rule exists because Go's `database/sql` silently allows Scan over a subset of columns. A parallel column list is one ghost-field bug waiting to happen.

@@ -22,7 +22,7 @@ User CRUD and admin operations: lookup, listing with stats, status management, a
 
 ## How to Extend
 
-1. **New user field**: Add to `models.User`, update the SELECT and Scan calls in `GetUserByID` and `ListAllUsers` (and the `RETURNING` list in `UpsertDemoIdentity` if the demo flow needs it).
+1. **New user field**: Add to `models.User`, then append the column to `db.UserColumns` and its pointer to `db.UserScanTargets` (same position). Every loader picks it up: here `GetUserByID`, `UpsertDemoIdentity` and `ListAllUsers`; in `db/dbauth` the three `FindOrCreateUserByOAuth` steps, `reservePasswordAttempt` and `createPasswordUserTx`; in `testutil` `CreateTestUser` and `GetUserByEmail`. Never hand-write a users column list into a `models.User` Scan.
 2. **New admin stat**: Add to `models.AdminUserStats`, update the aggregate query in `ListAllUsers`.
 3. **New pre-deletion check**: Add a `Has*` method following the pattern of `HasOwnSessions`/`HasAPIKeys`.
 
@@ -30,6 +30,7 @@ User CRUD and admin operations: lookup, listing with stats, status management, a
 
 - `DeleteUser` relies on PostgreSQL `ON DELETE CASCADE` for all associated data. The only exception is S3 objects, which must be cleaned up separately before calling `DeleteUser`.
 - `UpdateUserStatus` returns `ErrUserNotFound` when 0 rows are affected (not a silent no-op).
+- Every query that fills a `models.User` selects `db.UserColumns` and scans `db.UserScanTargets`, so all paths return the full row, `read_only` and `is_admin` included (6njv). `ListAllUsers` can `GROUP BY u.id` alone because `id` is the primary key.
 - `ListAllUsers` uses LEFT JOINs and GROUP BY to compute stats without excluding users who have no sessions/keys/logins.
 
 ## Design Decisions
@@ -40,11 +41,11 @@ User CRUD and admin operations: lookup, listing with stats, status management, a
 
 ## Testing
 
-- Integration tests: `user_test.go` (lookup, counts, existence checks, `SetUserAdmin`, CF-483 demo helpers), `user_admin_test.go` (admin listing, effective-admin IDs, status updates, deletion, session IDs)
+- Integration tests: `user_test.go` (lookup, counts, existence checks, `SetUserAdmin`, CF-483 demo helpers), `user_admin_test.go` (admin listing incl. full-row `read_only`/`is_admin`, effective-admin IDs, status updates, deletion, session IDs)
 - Tests use `testutil.SetupTestEnvironment(t)` for containerized Postgres.
 
 ## Dependencies
 
-- `github.com/ConfabulousDev/confab-web/internal/db` -- Root DB package for types and sentinel errors
+- `github.com/ConfabulousDev/confab-web/internal/db` -- Root DB package for types, sentinel errors and the shared `UserColumns`/`UserScanTargets`
 - `github.com/ConfabulousDev/confab-web/internal/models` -- `User`, `AdminUserStats`, `UserStatus` types
 - `github.com/lib/pq` -- `pq.Array` for the super-admin email list in `ListEffectiveAdminIDs`

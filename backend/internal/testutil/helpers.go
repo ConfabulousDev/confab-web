@@ -62,16 +62,16 @@ func CreateTestUser(t *testing.T, env *TestEnvironment, email, name string) *mod
 	t.Helper()
 
 	userQuery := `
-		INSERT INTO users (email, name, avatar_url, status, created_at, updated_at)
+		INSERT INTO users AS u (email, name, avatar_url, status, created_at, updated_at)
 		VALUES ($1, $2, $3, 'active', NOW(), NOW())
-		RETURNING id, email, name, avatar_url, status, created_at, updated_at
+		RETURNING ` + db.UserColumns + `
 	`
 
 	avatarURL := "https://github.com/avatar.png"
 
 	var user models.User
 	row := env.DB.QueryRow(env.Ctx, userQuery, email, name, avatarURL)
-	err := row.Scan(&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.CreatedAt, &user.UpdatedAt)
+	err := row.Scan(db.UserScanTargets(&user)...)
 	if err != nil {
 		t.Fatalf("failed to create test user: %v", err)
 	}
@@ -606,9 +606,9 @@ func GetUserByEmail(t *testing.T, env *TestEnvironment, email string) *models.Us
 
 	var user models.User
 	err := env.DB.QueryRow(env.Ctx,
-		`SELECT id, email, name, avatar_url, status, read_only, created_at, updated_at FROM users WHERE email = $1`,
+		`SELECT `+db.UserColumns+` FROM users u WHERE u.email = $1`,
 		email,
-	).Scan(&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.ReadOnly, &user.CreatedAt, &user.UpdatedAt)
+	).Scan(db.UserScanTargets(&user)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -616,6 +616,55 @@ func GetUserByEmail(t *testing.T, env *TestEnvironment, email string) *models.Us
 		t.Fatalf("failed to get user by email %q: %v", email, err)
 	}
 	return &user
+}
+
+// AssertUserMatchesRow fails the test unless every field of got equals the
+// users row with got.ID. It guards loaders against the subset-of-columns trap:
+// a SELECT/RETURNING that skips a column leaves that field zero-valued, which
+// shows up here as a mismatch whenever the row holds a non-zero value.
+func AssertUserMatchesRow(t *testing.T, env *TestEnvironment, got *models.User) {
+	t.Helper()
+
+	if got == nil {
+		t.Fatal("AssertUserMatchesRow: got a nil user")
+	}
+	var want models.User
+	if err := env.DB.QueryRow(env.Ctx,
+		`SELECT `+db.UserColumns+` FROM users u WHERE u.id = $1`, got.ID,
+	).Scan(db.UserScanTargets(&want)...); err != nil {
+		t.Fatalf("failed to read user %d: %v", got.ID, err)
+	}
+
+	deref := func(s *string) string {
+		if s == nil {
+			return "<nil>"
+		}
+		return *s
+	}
+	if got.Email != want.Email {
+		t.Errorf("user %d: Email = %q, row has %q", got.ID, got.Email, want.Email)
+	}
+	if deref(got.Name) != deref(want.Name) {
+		t.Errorf("user %d: Name = %q, row has %q", got.ID, deref(got.Name), deref(want.Name))
+	}
+	if deref(got.AvatarURL) != deref(want.AvatarURL) {
+		t.Errorf("user %d: AvatarURL = %q, row has %q", got.ID, deref(got.AvatarURL), deref(want.AvatarURL))
+	}
+	if got.Status != want.Status {
+		t.Errorf("user %d: Status = %q, row has %q", got.ID, got.Status, want.Status)
+	}
+	if got.ReadOnly != want.ReadOnly {
+		t.Errorf("user %d: ReadOnly = %v, row has %v", got.ID, got.ReadOnly, want.ReadOnly)
+	}
+	if got.IsAdmin != want.IsAdmin {
+		t.Errorf("user %d: IsAdmin = %v, row has %v", got.ID, got.IsAdmin, want.IsAdmin)
+	}
+	if !got.CreatedAt.Equal(want.CreatedAt) {
+		t.Errorf("user %d: CreatedAt = %v, row has %v", got.ID, got.CreatedAt, want.CreatedAt)
+	}
+	if !got.UpdatedAt.Equal(want.UpdatedAt) {
+		t.Errorf("user %d: UpdatedAt = %v, row has %v", got.ID, got.UpdatedAt, want.UpdatedAt)
+	}
 }
 
 // IsUserAdmin reads users.is_admin for userID. Fails the test if the user does not exist.

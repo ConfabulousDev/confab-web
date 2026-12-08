@@ -737,3 +737,76 @@ func TestFindOrCreateUserByOAuth_UpdatesOnlyLoggedInIdentityUsername(t *testing.
 		t.Errorf("identity B provider_username after empty-username login = %q, want %q", got, "alice-b")
 	}
 }
+
+// TestFindOrCreateUserByOAuth_ReturnsReadOnlyAndIsAdmin pins that every
+// FindOrCreateUserByOAuth path loads the full users column set (6njv), so
+// read_only and is_admin are never left as ghost zero values.
+func TestFindOrCreateUserByOAuth_ReturnsReadOnlyAndIsAdmin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping database test in short mode")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	t.Run("existing identity returns read_only and is_admin", func(t *testing.T) {
+		env.CleanDB(t)
+		info := testutil.TestGitHubUser("flags-step1")
+		created, err := store.FindOrCreateUserByOAuth(ctx, info, false)
+		if err != nil {
+			t.Fatalf("first FindOrCreateUserByOAuth: %v", err)
+		}
+		if _, err := env.DB.Exec(ctx, `UPDATE users SET is_admin = true, read_only = true WHERE id = $1`, created.ID); err != nil {
+			t.Fatalf("set flags: %v", err)
+		}
+
+		got, err := store.FindOrCreateUserByOAuth(ctx, info, false)
+		if err != nil {
+			t.Fatalf("second FindOrCreateUserByOAuth: %v", err)
+		}
+		if !got.IsAdmin {
+			t.Error("identity login must return IsAdmin=true for an admin row")
+		}
+		if !got.ReadOnly {
+			t.Error("identity login must return ReadOnly=true for a read-only row")
+		}
+	})
+
+	t.Run("email auto-link returns is_admin", func(t *testing.T) {
+		env.CleanDB(t)
+		existing, err := store.CreatePasswordUser(ctx, "link-admin@example.com", hashPassword(t, "pw"), true)
+		if err != nil {
+			t.Fatalf("CreatePasswordUser: %v", err)
+		}
+
+		info := testutil.TestGitHubUser("flags-step2")
+		info.Email = "link-admin@example.com"
+		got, err := store.FindOrCreateUserByOAuth(ctx, info, true)
+		if err != nil {
+			t.Fatalf("FindOrCreateUserByOAuth: %v", err)
+		}
+		if got.ID != existing.ID {
+			t.Fatalf("linked to user %d, want %d", got.ID, existing.ID)
+		}
+		if !got.IsAdmin {
+			t.Error("email auto-link must return IsAdmin=true for an admin row")
+		}
+		if got.ReadOnly {
+			t.Error("email auto-link returned ReadOnly=true for a writable row")
+		}
+	})
+
+	t.Run("new user returns the full row", func(t *testing.T) {
+		env.CleanDB(t)
+		// INSERT…RETURNING yields DB defaults (false/false) here, so this
+		// can't tell "column scanned" from "column omitted"; the guard is
+		// that the site uses db.UserScanTargets, pinned by its unit test.
+		got, err := store.FindOrCreateUserByOAuth(ctx, testutil.TestGitHubUser("flags-step3"), false)
+		if err != nil {
+			t.Fatalf("FindOrCreateUserByOAuth: %v", err)
+		}
+		testutil.AssertUserMatchesRow(t, env, got)
+	})
+}

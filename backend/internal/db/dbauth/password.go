@@ -112,7 +112,7 @@ func (s *Store) reservePasswordAttempt(ctx context.Context, email string) (*pass
 	// credentials row so concurrent attempts count one at a time.
 	query := `
 		SELECT
-			u.id, u.email, u.name, u.avatar_url, u.status, u.created_at, u.updated_at,
+			` + db.UserColumns + `,
 			i.id as identity_id,
 			p.password_hash, p.failed_attempts, p.locked_until
 		FROM users u
@@ -128,11 +128,8 @@ func (s *Store) reservePasswordAttempt(ctx context.Context, email string) (*pass
 	var failedAttempts int
 	var lockedUntil *time.Time
 
-	err = tx.QueryRowContext(ctx, query, email).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.CreatedAt, &user.UpdatedAt,
-		&identityID,
-		&passwordHash, &failedAttempts, &lockedUntil,
-	)
+	err = tx.QueryRowContext(ctx, query, email).Scan(append(db.UserScanTargets(&user),
+		&identityID, &passwordHash, &failedAttempts, &lockedUntil)...)
 	if err == sql.ErrNoRows {
 		return nil, db.ErrInvalidCredentials
 	}
@@ -223,16 +220,14 @@ func createPasswordUserTx(ctx context.Context, tx *sql.Tx, email, passwordHash s
 	// Create user
 	var user models.User
 	insertUserSQL := `
-		INSERT INTO users (email, name, status, is_admin, created_at, updated_at)
+		INSERT INTO users AS u (email, name, status, is_admin, created_at, updated_at)
 		VALUES ($1, $2, 'active', $3, NOW(), NOW())
-		RETURNING id, email, name, avatar_url, status, created_at, updated_at
+		RETURNING ` + db.UserColumns + `
 	`
 	// Use email prefix as default name
 	name, _, _ := strings.Cut(email, "@")
 
-	err := tx.QueryRowContext(ctx, insertUserSQL, email, name, isAdmin).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.CreatedAt, &user.UpdatedAt,
-	)
+	err := tx.QueryRowContext(ctx, insertUserSQL, email, name, isAdmin).Scan(db.UserScanTargets(&user)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create user: %w", err)
 	}

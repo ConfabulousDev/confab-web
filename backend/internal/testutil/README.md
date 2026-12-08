@@ -81,11 +81,12 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
 |------|------|
 | `containers.go` | `TestEnvironment`, `SetupTestEnvironment` (Postgres 16 + MinIO containers, migrations, test bucket, S3 client), `Cleanup`, `CleanDB`, and the unexported container start policy (`containerStartDeadline`, `containerStartAttempts`, `containerWait`, `startWithRetry`) and wait strategies |
 | `containers_test.go` | Unit tests (no Docker) pinning the start policy: the 20s per-attempt deadline that actually applies, 3 attempts, inner wait timeouts equal to that deadline, and `startWithRetry`'s terminate-and-retry behavior |
+| `helpers_test.go` | Integration test (Docker) that `CreateTestUser` and `GetUserByEmail` return the full users row, `read_only`/`is_admin` included |
 | `migrate.go` | Unexported `runMigrations`: applies the embedded `db/migrations` via golang-migrate. For migration up/down tests: `env.MigrateTo(t, version)` moves the environment's DB to a version through golang-migrate (running down files as needed), and `env.NewDatabaseAtVersion(t, name, version)` returns a sibling database migrated by the real chain to that version, as a reference schema (see `db/migrations/drop_dead_tables_test.go`) |
 | `server.go` | `TestServer`, `StartTestServer` (real `http.Server` on a random port; the caller's `auth.OAuthConfig` must set `InsecureDevMode: true` for cookies to round-trip over plain http) |
 | `client.go` | `TestClient` (API-key / session-cookie auth, CSRF-friendly `Origin` + `Sec-Fetch-Site` headers, JSON/form helpers), `ParseJSON`, `RequireStatus`, `APIKeyWithRawToken`, `CreateTestAPIKeyWithToken`, `CreateTestWebSessionWithToken` |
 | `client_test.go` | Unit tests (no Docker) for `TestClient` request building |
-| `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts), raw-SQL read-back helpers (`GetUserByEmail`, `IsUserAdmin`, `UserSessionIDs`), and `httptest`-recorder helpers |
+| `helpers.go` | DB/S3 fixture helpers (users, sessions, shares, API keys, device codes, web sessions, GitHub links, search index, tokens_v2 card, transcripts), raw-SQL read-back helpers (`GetUserByEmail`, `AssertUserMatchesRow`, `IsUserAdmin`, `UserSessionIDs`); user rows load through `db.UserColumns`/`db.UserScanTargets`, and `httptest`-recorder helpers |
 | `storage.go` | `VerifyFileInS3`, `MinioCredentials`, `TestBucket` |
 
 ## Architecture
@@ -128,6 +129,7 @@ packages such as `internal/api` whose HTTP tests live in subpackages.
    - `SetSessionSuggestedTitle()` - Write `sessions.suggested_session_title` directly (what smart recap generation fills in)
    - `SetSessionCustomTitle()` - Write `sessions.custom_title` directly (an owner rename; `''` is stored as-is)
    - `GetUserByEmail()` - Read a user row by exact email; returns nil when absent
+   - `AssertUserMatchesRow()` - Fail unless every field of a returned `models.User` equals its `users` row (guards loaders against subset-of-columns ghost fields; 6njv)
    - `IsUserAdmin()` - Read `users.is_admin` (fails the test if the user is missing)
    - `UserSessionIDs()` - List the session IDs a user owns (cascade-delete assertions)
    - `MakeSessionListable()` - Backfill a summary + synced lines onto an already-created session so it passes the `db.ListableSessionPredicate` gate (0407); use for bare `CreateTestSessionWithProvider` sessions that must surface in filter dropdowns

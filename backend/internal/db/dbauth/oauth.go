@@ -26,15 +26,13 @@ func (s *Store) FindOrCreateUserByOAuth(ctx context.Context, info models.OAuthUs
 
 	// 1. Try to find existing user by provider identity
 	query := `
-		SELECT u.id, u.email, u.name, u.avatar_url, u.status, u.created_at, u.updated_at
+		SELECT ` + db.UserColumns + `
 		FROM users u
 		JOIN user_identities i ON u.id = i.user_id
 		WHERE i.provider = $1 AND i.provider_id = $2
 	`
 	var user models.User
-	err = tx.QueryRowContext(ctx, query, info.Provider, info.ProviderID).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.CreatedAt, &user.UpdatedAt,
-	)
+	err = tx.QueryRowContext(ctx, query, info.Provider, info.ProviderID).Scan(db.UserScanTargets(&user)...)
 
 	if err == nil {
 		// User found via identity - update profile info and username
@@ -64,10 +62,8 @@ func (s *Store) FindOrCreateUserByOAuth(ctx context.Context, info models.OAuthUs
 	}
 
 	// 2. Identity not found - check if email exists (for account linking)
-	emailQuery := `SELECT id, email, name, avatar_url, status, read_only, created_at, updated_at FROM users WHERE email = $1`
-	err = tx.QueryRowContext(ctx, emailQuery, info.Email).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.ReadOnly, &user.CreatedAt, &user.UpdatedAt,
-	)
+	emailQuery := `SELECT ` + db.UserColumns + ` FROM users u WHERE u.email = $1`
+	err = tx.QueryRowContext(ctx, emailQuery, info.Email).Scan(db.UserScanTargets(&user)...)
 
 	if err == nil {
 		// cm4f: an email match with no existing identity would link a NEW
@@ -115,13 +111,11 @@ func (s *Store) FindOrCreateUserByOAuth(ctx context.Context, info models.OAuthUs
 
 	// 3. New user - create user and identity
 	insertUserSQL := `
-		INSERT INTO users (email, name, avatar_url, status, created_at, updated_at)
+		INSERT INTO users AS u (email, name, avatar_url, status, created_at, updated_at)
 		VALUES ($1, $2, $3, 'active', NOW(), NOW())
-		RETURNING id, email, name, avatar_url, status, created_at, updated_at
+		RETURNING ` + db.UserColumns + `
 	`
-	err = tx.QueryRowContext(ctx, insertUserSQL, info.Email, info.Name, info.AvatarURL).Scan(
-		&user.ID, &user.Email, &user.Name, &user.AvatarURL, &user.Status, &user.CreatedAt, &user.UpdatedAt,
-	)
+	err = tx.QueryRowContext(ctx, insertUserSQL, info.Email, info.Name, info.AvatarURL).Scan(db.UserScanTargets(&user)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create user: %w", err)
 	}
