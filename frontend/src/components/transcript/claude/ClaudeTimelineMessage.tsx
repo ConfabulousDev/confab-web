@@ -246,9 +246,8 @@ function ClaudeTimelineMessage({ message, toolNameMap, previousMessage, isSelect
   const styleClass = getStyleClass(message);
   const roleLabel = getClaudeRoleLabel(message);
   // CF-574: a genuinely unrecognized message type renders an empty body — offer
-  // a "Report bug" affordance so the parser gap can be reported. Use
-  // the precise predicate (not roleLabel === 'Unknown', which also matches
-  // known-but-unlabeled types like `pr-link`).
+  // a "Report bug" affordance so the parser gap can be reported. Use the
+  // classifier-backed predicate, not the display label.
   const isUnknownMessage = isUnknownClaudeMessage(message);
   // `away_summary` and `informational` system rows render dedicated views
   // (AwaySummary / InformationalBanner) instead of plain content blocks — see

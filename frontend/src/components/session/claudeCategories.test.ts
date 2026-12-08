@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validateParsedTranscriptLine } from '@/schemas/claudeTranscript';
 import { countClaudeCategories, claudeItemMatchesFilter, DEFAULT_CLAUDE_FILTER_STATE, getClaudeRoleLabel, isUnknownClaudeMessage, revealClaudeFilterFor } from './claudeCategories';
 import type { ClaudeFilterState } from './claudeCategories';
+import { claudeAssistantText, claudeUserPrompt } from '@/test-fixtures/claudeLines';
 
 function parseLine(obj: unknown) {
   const result = validateParsedTranscriptLine(obj, JSON.stringify(obj), 0);
@@ -36,6 +37,31 @@ describe('messageCategories', () => {
       const counts = countClaudeCategories([prLinkMessage, queueOp]);
       expect(counts['pr-link']).toBe(1);
       expect(counts['queue-operation']).toBe(1);
+    });
+    // kr3r leftover: a chip's count equals the rows it shows, so rows the
+    // filter always hides (empty content, e.g. an interrupted "\n\n" reply)
+    // are not counted.
+    it('does not count empty-content assistant or user rows', () => {
+      const messages = [
+        claudeUserPrompt('u1', '2026-02-22T08:00:00Z', 'real prompt'),
+        claudeUserPrompt('u2', '2026-02-22T08:00:01Z', '   '),
+        claudeAssistantText('a1', '2026-02-22T08:00:02Z', 'real answer'),
+        claudeAssistantText('a2', '2026-02-22T08:00:03Z', '\n\n'),
+      ];
+      const counts = countClaudeCategories(messages);
+      expect(counts.user).toMatchObject({ total: 1, prompt: 1 });
+      expect(counts.assistant).toMatchObject({ total: 1, text: 1 });
+    });
+
+    it('counts exactly the rows the default filter shows', () => {
+      const messages = [
+        claudeUserPrompt('u1', '2026-02-22T08:00:00Z', 'real prompt'),
+        claudeAssistantText('a1', '2026-02-22T08:00:02Z', 'real answer'),
+        claudeAssistantText('a2', '2026-02-22T08:00:03Z', ' '),
+      ];
+      const counts = countClaudeCategories(messages);
+      const shown = messages.filter((m) => claudeItemMatchesFilter(m, DEFAULT_CLAUDE_FILTER_STATE));
+      expect(counts.user.total + counts.assistant.total).toBe(shown.length);
     });
   });
 
@@ -338,10 +364,10 @@ describe('messageCategories', () => {
       expect(getClaudeRoleLabel(awaySummary)).toBe('Resume Summary');
     });
 
-    it('isUnknownClaudeMessage is false for known-but-unlabeled pr-link rows', () => {
-      // pr-link has no getClaudeRoleLabel case (renders as "Unknown") but is a
-      // recognized type — the CF-574 report affordance must NOT appear on it.
-      expect(getClaudeRoleLabel(prLinkMessage)).toBe('Unknown');
+    it('labels pr-link rows "PR Link" and does not treat them as unknown (D4)', () => {
+      // pr-link is a recognized type: its header matches the chip label, and
+      // the CF-574 report affordance must NOT appear on it.
+      expect(getClaudeRoleLabel(prLinkMessage)).toBe('PR Link');
       expect(isUnknownClaudeMessage(prLinkMessage)).toBe(false);
     });
 
