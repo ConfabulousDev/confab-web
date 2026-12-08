@@ -7,7 +7,7 @@ import type {
 } from './timelineSegments';
 import styles from './CostBar.module.css';
 
-// CF-362: provider-agnostic CostBar. The caller (`MessageTimeline` for Claude,
+// CF-362: provider-agnostic CostBar. The caller (`ClaudeMessageTimeline` for Claude,
 // `CodexMessageTimeline` for Codex) computes the segment layout, per-index
 // cost map, and per-segment unique-call counts. CostBar only handles the
 // per-segment cost sum, density-based green alpha, position indicator, and

@@ -2,15 +2,9 @@ import { useMemo, useCallback } from 'react';
 import type { TranscriptLine } from '@/types';
 import { isUserMessage, isAssistantMessage, isToolResultMessage } from '@/types';
 
-type Speaker = 'user' | 'assistant';
-
-export interface TimelineSegment {
-  speaker: Speaker;
-  durationMs: number;
-  startIndex: number; // Index into messages array for scrolling
-  endIndex: number;
-  messageCount: number; // Number of messages in this segment
-}
+// 41a9: Claude segments use the shared `SpeakerSegment` shape so they feed the
+// shared `TimelineBar`. Indices are into the unfiltered messages array.
+type ClaudeTimelineSegment = SpeakerSegment;
 
 /**
  * Check if a user message is a human prompt (not a tool result)
@@ -23,10 +17,15 @@ function isHumanPrompt(line: TranscriptLine): boolean {
 /**
  * Compute timeline segments from transcript messages.
  * Each segment represents contiguous time for one speaker.
+ *
+ * `turnIndex` counts human prompts starting at 1 (a timestamp-less prompt
+ * still advances it). A prompt's user thinking-gap segment and the assistant
+ * body that follows it share the prompt's number, matching Codex.
  */
-function computeSegments(messages: TranscriptLine[]): TimelineSegment[] {
-  const segments: TimelineSegment[] = [];
+function computeSegments(messages: TranscriptLine[]): ClaudeTimelineSegment[] {
+  const segments: ClaudeTimelineSegment[] = [];
 
+  let turnIndex = 0;
   let lastHumanPromptTime: Date | null = null;
   let firstAssistantIndex: number | null = null; // First assistant msg in current turn
   let lastAssistantTime: Date | null = null;
@@ -39,6 +38,8 @@ function computeSegments(messages: TranscriptLine[]): TimelineSegment[] {
 
     // Handle human prompts (start of a new user turn)
     if (isHumanPrompt(line)) {
+      const prevTurnIndex = turnIndex;
+      turnIndex++;
       const timestamp = 'timestamp' in line && typeof line.timestamp === 'string' ? line.timestamp : null;
       if (!timestamp) {
         // Can't compute timing without timestamp - reset state
@@ -58,6 +59,7 @@ function computeSegments(messages: TranscriptLine[]): TimelineSegment[] {
         if (duration > 0) {
           segments.push({
             speaker: 'assistant',
+            turnIndex: prevTurnIndex,
             durationMs: duration,
             startIndex: firstAssistantIndex, // Start at first assistant message
             endIndex: lastAssistantIndex,
@@ -72,6 +74,7 @@ function computeSegments(messages: TranscriptLine[]): TimelineSegment[] {
         if (userDuration > 0) {
           segments.push({
             speaker: 'user',
+            turnIndex,
             durationMs: userDuration,
             startIndex: i, // Start at the user's prompt
             endIndex: i,
@@ -82,6 +85,7 @@ function computeSegments(messages: TranscriptLine[]): TimelineSegment[] {
         // First human prompt - create a minimal user segment so there's something to click
         segments.push({
           speaker: 'user',
+          turnIndex,
           durationMs: 1000, // Nominal 1 second
           startIndex: i,
           endIndex: i,
@@ -118,6 +122,7 @@ function computeSegments(messages: TranscriptLine[]): TimelineSegment[] {
     if (duration > 0) {
       segments.push({
         speaker: 'assistant',
+        turnIndex,
         durationMs: duration,
         startIndex: firstAssistantIndex,
         endIndex: lastAssistantIndex,
@@ -138,7 +143,7 @@ const MIN_SEGMENT_PERCENT = 2;
 
 /**
  * Minimum shape any segment must satisfy to feed `useBlendedSegmentLayout`.
- * `TimelineSegment` (Claude) and `CodexTimelineSegment` both extend this.
+ * Every provider's segment type extends this (via `SpeakerSegment`).
  */
 export interface BlendedSegment {
   durationMs: number;
@@ -148,8 +153,8 @@ export interface BlendedSegment {
 }
 
 /**
- * Shared base for the turn-based timeline bar segments. Both Codex
- * (`CodexTimelineSegment`) and OpenCode (`OpenCodeTimelineSegment`) extend
+ * Shared base for the turn-based timeline bar segments. Claude
+ * (`ClaudeTimelineSegment`), Codex, Cursor and OpenCode segments all alias
  * this so they fit the generic `TimelineBar`. `speaker` drives the stripe
  * color (user vs assistant; tools fold into the assistant stripe);
  * `turnIndex` is a stable per-turn counter surfaced as `data-turn-index`.
@@ -266,8 +271,8 @@ export function useBlendedSegmentLayout<S extends BlendedSegment>(
 }
 
 /**
- * Shared hook that computes segment layout for both TimelineBar and CostBar.
- * Produces identical sizing, display percentages, and position indicator logic.
+ * Claude segment layout. CF-362: the caller computes it once and feeds the
+ * same instance to both the shared `TimelineBar` and `CostBar`.
  *
  * Internally delegates to `useBlendedSegmentLayout` (also used by the Codex
  * timeline bar) for the size/position math; this wrapper handles Claude's
@@ -276,7 +281,7 @@ export function useBlendedSegmentLayout<S extends BlendedSegment>(
 export function useSegmentLayout(
   messages: TranscriptLine[],
   selectedIndex: number,
-): BlendedSegmentLayout<TimelineSegment> {
+): BlendedSegmentLayout<ClaudeTimelineSegment> {
   const segments = useMemo(() => computeSegments(messages), [messages]);
   return useBlendedSegmentLayout(segments, selectedIndex);
 }
