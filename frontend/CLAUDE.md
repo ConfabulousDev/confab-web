@@ -42,7 +42,9 @@ Use CSS custom properties from `src/styles/variables.css`: `--color-bg-primary`,
 
 ## Updating model pricing
 
-The frontend bundles **no** price data. The table is fetched from this app's own backend at bootstrap (`GET /api/v1/pricing`) and installed via `setPricingTable` in `src/utils/tokenStats.ts`. The single source of truth is `backend/internal/pricingsource/pricing.json` — edit prices there. Tests and Storybook install a frozen fixture (`src/test/pricingFixture.ts`) so cost arithmetic is deterministic offline.
+The frontend bundles **no** per-model price data. The table is fetched from this app's own backend at bootstrap (`GET /api/v1/pricing`) and installed via `setPricingTable` in `src/utils/tokenStats.ts`. The single source of truth is `backend/internal/pricingsource/pricing.json` — edit prices there. Tests and Storybook install a frozen fixture (`src/test/pricingFixture.ts`) so cost arithmetic is deterministic offline.
+
+Two flat constants are the exception: the web-search per-request price (`WEB_SEARCH_COST_PER_REQUEST`) and the fast-mode multiplier (`FAST_MODE_MULTIPLIER`) are hardcoded in `src/utils/tokenStats.ts`, mirroring `backend/internal/analytics/pricing.go`. Both sides are parity-tested against the repo-root `testdata/pricing_constants.json`, so change all three together.
 
 ## Finding dead code
 

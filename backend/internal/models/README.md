@@ -10,7 +10,7 @@ Shared domain types and provider identity used across the backend. This is a lea
 | `github.go` | `ParseGitHubURL` / `ParsedGitHubURL`: owner, repo and ref from a GitHub PR or commit URL (the one copy of the URL patterns, shared by `api/github_links.go` and the Claude PR-link intake hook in `analytics`) |
 | `github_test.go` | Tests for `ParseGitHubURL` |
 | `provider.go` | Session provider identity: canonical provider constants, the permanent legacy-alias layer, and normalization helpers |
-| `provider_test.go` | Tests for `NormalizeProvider`, `ExpandWithAliases`, `DefaultSyncProvider`, `ProviderDisplayName`, `AllowedProviders` staying in sync with `CanonicalProviders` + `LegacyAliases`, and the display-name map covering exactly `CanonicalProviders` |
+| `provider_test.go` | Tests for `NormalizeProvider`, `ExpandWithAliases`, `DefaultSyncProvider`, `ProviderDisplayName`, `AllowedProviders` staying in sync with `CanonicalProviders` + `LegacyAliases`, the display-name map covering exactly `CanonicalProviders`, and `CanonicalProviders` equalling the repo-root `testdata/providers.json` (shared with the frontend's `PROVIDER_VALUES` test) |
 
 ## Key Types
 
@@ -48,7 +48,8 @@ Shared domain types and provider identity used across the backend. This is a lea
 ### Adding a new provider
 
 1. Add the canonical constant in `provider.go` and append it to both `CanonicalProviders` and `AllowedProviders`, and give it a label in `providerDisplayNames`.
-2. `TestAllowedProvidersInSyncWithCanonicalAndLegacy` catches a constant missing from `AllowedProviders`; `TestRegistryCoversAllowedProviders` (in `internal/analytics`) catches a provider with no analytics adapter, and the compiler requires its `Intake()` (see `analytics/PROVIDER_EXTENSION.md`).
+2. Append it to the repo-root `testdata/providers.json` and to the frontend's `PROVIDER_VALUES` (`frontend/src/utils/providers.ts`). `TestCanonicalProvidersMatchSharedFixture` and the frontend `providers.test.ts` fail until all three agree, in the same order.
+3. `TestAllowedProvidersInSyncWithCanonicalAndLegacy` catches a constant missing from `AllowedProviders`; `TestRegistryCoversAllowedProviders` (in `internal/analytics`) catches a provider with no analytics adapter, and the compiler requires its `Intake()` (see `analytics/PROVIDER_EXTENSION.md`).
 
 ### Adding a new domain type
 
@@ -63,6 +64,7 @@ Shared domain types and provider identity used across the backend. This is a lea
 - **JSON tags on all serialized fields.** Every struct field that crosses an API boundary has explicit `json` tags, including `omitempty` where appropriate.
 - **Sensitive fields excluded from JSON.** `User.IsAdmin`, `APIKey.KeyHash`, and `WebSession.UserEmail`/`UserStatus`/`ReadOnly`/`LastActivityAt` use `json:"-"` to prevent accidental exposure in API responses.
 - **`AllowedProviders` = `CanonicalProviders` + keys of `LegacyAliases`.** Hand-written for deterministic order; a test enforces the equality.
+- **`CanonicalProviders` = frontend `PROVIDER_VALUES`, in order.** Both are tested against the repo-root `testdata/providers.json`.
 
 ## Design Decisions
 

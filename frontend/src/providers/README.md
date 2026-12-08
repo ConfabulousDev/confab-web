@@ -146,7 +146,9 @@ four adapters is pinned in `deepLinkFilterReset.test.ts`.
 
 ## Adding a provider
 
-1. Register the canonical id in `PROVIDER_VALUES` (`utils/providers.ts`).
+1. Register the canonical id in `PROVIDER_VALUES` (`utils/providers.ts`), in the
+   same position as in the backend's `models.CanonicalProviders` and the repo-root
+   `testdata/providers.json`; a parity test on each side fails until all three agree.
 2. Add a `'<id>'` provider block with its model families to the single price
    table, `backend/internal/pricingsource/pricing.json` (CF-515), and bump
    `updated_at`. The frontend reads the table from the backend at runtime — no

@@ -1,0 +1,5 @@
+{
+  "_comment": "Flat pricing constants hardcoded in both languages (per-model prices live in backend/internal/pricingsource/pricing.json and are served at /api/v1/pricing). Loaded by BOTH backend/internal/analytics/pricing_test.go (vs webSearchPricePerRequest, fastModeMultiplier) and frontend/src/utils/tokenStats.test.ts (vs WEB_SEARCH_COST_PER_REQUEST, FAST_MODE_MULTIPLIER), so they can't drift apart. Values are decimal strings so neither side rounds through a float.",
+  "web_search_cost_per_request": "0.01",
+  "fast_mode_multiplier": "2"
+}

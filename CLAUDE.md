@@ -28,7 +28,7 @@ Before adding new logic, check the package README for an existing helper. Grep t
 - `backend/internal/db/` — shared DB types/helpers, session visibility CTE, repo-filter SQL fragments (incl. read-time fork→upstream resolution from per-session `git_info`), codex sidecar.
 - `backend/internal/models/` — domain types, provider identity (`NormalizeProvider`, `AllowedProviders`, legacy alias map) and `ParseGitHubURL`.
 - `frontend/src/providers/` — per-provider transcript adapters behind a shared `ProviderAdapter` interface; `frontend/src/utils/providers.ts` — cosmetic registry (icon/label/color).
-- `frontend/src/utils/tokenStats.ts` — canonical `TokenUsage` shape and the pricing lookup over the backend-served table (the frontend bundles no prices).
+- `frontend/src/utils/tokenStats.ts` — canonical `TokenUsage` shape and the pricing lookup over the backend-served table (the frontend bundles no per-model prices; the two flat constants it does hardcode are parity-tested against Go via `testdata/pricing_constants.json`, and the provider id list via `testdata/providers.json`).
 - For shared DB structs (`SessionDetail`, `SessionListItem`, …): use the shared column-list/Scan-target helpers and add a wire-level integration test. Full procedure in `backend/CLAUDE.md`.
 
 ## Per-area conventions

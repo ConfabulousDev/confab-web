@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   PROVIDER_VALUES,
@@ -177,5 +179,18 @@ describe('providerLabel', () => {
 
   it('passes through empty string', () => {
     expect(providerLabel('')).toBe('');
+  });
+});
+
+// The backend's models.CanonicalProviders and PROVIDER_VALUES are both asserted
+// against the repo-root testdata/providers.json, so the Go and TypeScript
+// provider lists can't drift apart. Order-sensitive: filter UIs show this order.
+describe('PROVIDER_VALUES parity fixture', () => {
+  it('equals testdata/providers.json (shared with the backend)', () => {
+    const fixture: { providers: string[] } = JSON.parse(
+      readFileSync(resolve(process.cwd(), '..', 'testdata', 'providers.json'), 'utf-8'),
+    );
+    expect(fixture.providers.length).toBeGreaterThan(0);
+    expect([...PROVIDER_VALUES]).toEqual(fixture.providers);
   });
 });
