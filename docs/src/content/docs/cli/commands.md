@@ -10,12 +10,15 @@ The `confab` CLI is built on [Cobra](https://github.com/spf13/cobra). Run `confa
 | Command | What it does |
 |---------|--------------|
 | `confab setup --backend-url <url>` | One-command onboarding: auth + wire up sync + install bundled skills for every detected provider. See [Overview](/cli/overview/#setup). |
-| `confab status` | Print backend auth state and per-provider sync/skill status. Detects orphans (sync installed but the provider CLI isn't on `PATH`). |
-| `confab login --backend-url <url>` | Just the auth step (device-code flow, or `--api-key` to skip). |
-| `confab logout` | Clear stored credentials. |
-| `confab update` | Check for and install a newer CLI release. |
-| `confab autoupdate enable\|disable` | Toggle automatic update checks. |
-| `confab version` | Print version, build info, and config dir path. |
+| `confab status` | Print backend auth state (and whether sync is disabled), then per provider: whether its CLI is on `PATH`, whether hooks are installed or outdated, and which skills are installed. |
+| `confab login --backend-url <url>` | Just the auth step (device-code flow, or `--api-key` to skip). `--name` names the API key (default: hostname). |
+| `confab logout` | Remove the stored top-level API key. Per-config-dir backend bindings are kept; to stop syncing, use `confab disable`. |
+| `confab update [--check]` | Install the latest CLI release. `--check` only reports whether one is available. |
+| `confab autoupdate [enable\|disable]` | Turn automatic updates on or off. With no argument, print the current setting. |
+| `confab disable` | Stop syncing on this machine: pause automatic sync and stop every running sync daemon. Hooks, skills, and credentials stay installed, and `save`, `session`, and `retro` keep working. |
+| `confab enable` | Resume automatic sync after `confab disable`, starting with the next agent session or prompt. `confab setup` also re-enables sync. |
+| `confab uninstall [--yes]` | Undo `confab setup`: disable sync and remove Confabulous Code's hooks, plugin, and skills from every supported provider, including config dirs set up with `--config-dir`. Keeps `~/.confab` and the `confab` binary. Asks for confirmation; `--yes` skips it (required when stdin isn't a terminal). |
+| `confab version` | Print the version, commit, and build date. |
 
 ## Hooks
 
@@ -45,36 +48,34 @@ The sync daemon is the long-running process that streams transcript chunks to th
 | Command | What it does |
 |---------|--------------|
 | `confab sync status` | Show which sync daemons are running, per-session. |
-| `confab sync start` | Start a daemon for the current session (rarely needed — hooks do this). |
-| `confab sync stop` | Stop the daemon for the current session. |
+| `confab sync start` | Alias for `confab hook session-start`. Reads hook JSON on stdin, so it isn't for interactive use. |
+| `confab sync stop` | Alias for `confab hook session-end`. Reads hook JSON on stdin, so it isn't for interactive use. |
 
 ## Sessions
 
 | Command | What it does |
 |---------|--------------|
-| `confab list` | List sessions on this machine for every detected provider, joined with those uploaded to your backend. Filter with `--provider` and `--since` (e.g. `2w`, `12h`); `--local` skips the backend. |
+| `confab list` | List sessions on this machine for every detected provider, joined with those uploaded to your backend. Filter with `--provider` and `--since`/`-s` (e.g. `2w`, `12h`); `--local` skips the backend; `--wide` shows full IDs and longer titles. |
 | `confab save --provider <name> <session-id>...` | Manually upload sessions by their provider-internal ID, or the LOCAL ID prefix `confab list` shows. Useful for backfilling sessions that ran before hooks were installed. For Codex, `save` performs the same tree walk-up as the hook, so passing any subagent UUID syncs the whole tree. |
-| `confab session get-summary <id>` | Fetch a condensed transcript for an uploaded session from the backend. |
-| `confab session download <id>` | Download the raw JSONL transcript files for an uploaded session. |
+| `confab session download <id> [--output-dir <dir>]` | Download the raw JSONL transcript files for an uploaded session. `--output-dir` writes every file (transcript and agents) to a directory. |
 | `confab session list-files <id>` | List transcript-file metadata for an uploaded session. |
 
 ## Retro
 
 | Command | What it does |
 |---------|--------------|
-| `confab retro <session-id> [--output-dir <dir>]` | Fetch the condensed transcript plus structured metadata for retrospective analysis. Normally invoked by the `/retro` skill. |
+| `confab retro <session-id> [--output-dir <dir>]` | Fetch the condensed transcript plus structured metadata for retrospective analysis. Normally invoked by the `/retro` skill. Accepts `--provider` and `--config-dir` to target a non-default backend. |
 
 ## Utilities
 
 | Command | What it does |
 |---------|--------------|
-| `confab install` | Copy the running `confab` binary into `~/.local/bin/` (manual alternative to the install script). |
+| `confab install [--dest <dir>]` | Copy the running `confab` binary into `~/.local/bin/`, or `--dest` (manual alternative to the install script). |
 | `confab redaction-test <file>` | Test your current redaction rules against a sample transcript file before they affect real uploads. |
-| `confab announce` | Internal — used by the auto-update flow to surface release-notes messages. |
 
 ## Flags shared across commands
 
-- `--backend-url` — passed to commands that hit the backend (`setup`, `login`, `save`, `retro`, `session ...`). When omitted, the CLI uses the URL stored in `~/.confab/config.json` from the last `setup` / `login`.
+- `--backend-url` — required on `setup` and `login`, which store it. Other commands that hit the backend (`save`, `retro`, `session ...`) take no `--backend-url`; they use the stored backend, or the one bound to `--provider`/`--config-dir`.
 - `--api-key` — bypass the device-login flow for `setup` / `login`.
-- `--provider <claude-code|codex|opencode|cursor>` — disambiguate which provider a command targets. Defaults vary per command: `setup`, `list`, `hooks add`, and `skills add` default to every detected provider; `hooks remove` and `skills remove` to every provider; `save` and `skills show` require it.
-- `--config-dir <dir>` — on `setup`, install into a non-default provider config dir and bind it to the given backend rather than the global default. Requires `--provider`. See [Multiple backends](/providers/claude-code/#multiple-backends).
+- `--provider <claude-code|codex|opencode|cursor>` — disambiguate which provider a command targets. Defaults vary per command: `setup`, `list`, `hooks add`, and `skills add` default to every detected provider; `hooks remove` and `skills remove` to every provider; `save` and `skills show` require it; `hook` defaults to `claude-code`. On `session` and `retro`, it picks the backend bound to that provider (default: the top-level backend).
+- `--config-dir <dir>` — on `setup`, install into a non-default provider config dir and bind it to the given backend rather than the global default. On `save`, `retro`, `session`, and `skills show`, target the backend bound to that dir. Requires `--provider`; Claude Code only. See [Multiple backends](/providers/claude-code/#multiple-backends).
