@@ -29,6 +29,8 @@ It lists every package with tests (`./...`, including `./cmd/server`). CI also r
 
 Integration tests use `testutil.SetupTestEnvironment(t)` for a containerized Postgres + MinIO.
 
+Golden wire fixtures (`internal/analytics/testdata/analytics_response/`, `internal/db/testdata/sessions_list_response/`) are written by Go tests with `-update` (for example `go test ./internal/db -run TestSessionListResult_Golden -update`) and parsed by `frontend/src/schemas/api.test.ts` with the real Zod schemas. Regenerate only for an intended wire change, then run the frontend tests too: a Go-only green run does not prove the frontend still parses the payload.
+
 ## Formatting
 
 CI runs `make fmt-check` (gofmt + `go fix -diff`) in the `backend-unit` job. Run `make fmt` before pushing. When bumping the Go version (`go.mod` + `ci.yml` together), also run `make fmt`: new toolchains add modernizers that the gate will flag.
@@ -45,6 +47,7 @@ Adding a column to `db.SessionDetail`, `db.SessionListItem`, or any struct loade
 2. Grep for every other Scan into the struct (`grep -rn 'db.SessionDetail{' .`, `grep -rn 'models.User{\|var user models.User' .`). Confirm each goes through the shared helpers, not a hand-rolled column list.
 3. Where the field reaches JSON, add a wire-level assertion in the relevant `*_http_integration_test.go`: read the new field off the JSON response and check its value. Where it never does (for example `models.User.IsAdmin`, `json:"-"`), add a db-level test on every loader instead (`testutil.AssertUserMatchesRow` compares a returned `models.User` to its row). Subset-of-columns drift is invisible to type checks; these tests are the cheapest reliable guard.
 4. If the new field has provider/legacy/canonical normalization (like `Provider`), include each variant in the test table.
+5. For `db.SessionListItem` / `db.SessionListResult`: populate the field in `goldenFullSessionList` (`internal/db/session_list_golden_test.go`; a reflection check fails until you do) and regenerate the golden with `-update`. The frontend parses that golden with its Zod schema.
 
 This rule exists because Go's `database/sql` silently allows Scan over a subset of columns. A parallel column list is one ghost-field bug waiting to happen.
 

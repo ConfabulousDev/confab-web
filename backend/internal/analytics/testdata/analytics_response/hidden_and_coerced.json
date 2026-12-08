@@ -5,8 +5,8 @@
     "agents_and_skills": {
       "agent_invocations": 0,
       "skill_invocations": 0,
-      "agent_stats": null,
-      "skill_stats": null
+      "agent_stats": {},
+      "skill_stats": {}
     },
     "code_activity": {
       "files_read": 0,
@@ -14,7 +14,7 @@
       "lines_added": 0,
       "lines_removed": 0,
       "search_count": 0,
-      "language_breakdown": null
+      "language_breakdown": {}
     },
     "conversation": {
       "user_turns": 1,

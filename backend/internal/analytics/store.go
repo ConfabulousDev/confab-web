@@ -99,12 +99,19 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 		response.Cards["session"] = session
 	}
 
+	// Map fields below are required records on the frontend; a nil map would
+	// marshal to null and fail the whole parse, so serve {} instead. Each card
+	// is a value copy, so coercing never touches the cached *Cards.
 	if c.Tools != nil {
-		response.Cards["tools"] = c.Tools.Data
+		tools := c.Tools.Data
+		tools.ToolStats = nonNilMap(tools.ToolStats)
+		response.Cards["tools"] = tools
 	}
 
 	if c.CodeActivity != nil {
-		response.Cards["code_activity"] = c.CodeActivity.Data
+		codeActivity := c.CodeActivity.Data
+		codeActivity.LanguageBreakdown = nonNilMap(codeActivity.LanguageBreakdown)
+		response.Cards["code_activity"] = codeActivity
 	}
 
 	if c.Conversation != nil {
@@ -112,12 +119,17 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 	}
 
 	if c.AgentsAndSkills != nil {
-		response.Cards["agents_and_skills"] = c.AgentsAndSkills.Data
+		agentsAndSkills := c.AgentsAndSkills.Data
+		agentsAndSkills.AgentStats = nonNilMap(agentsAndSkills.AgentStats)
+		agentsAndSkills.SkillStats = nonNilMap(agentsAndSkills.SkillStats)
+		response.Cards["agents_and_skills"] = agentsAndSkills
 	}
 
 	// Only include redactions card if there are redactions (hide if empty)
 	if c.Redactions != nil && c.Redactions.Data.TotalRedactions > 0 {
-		response.Cards["redactions"] = c.Redactions.Data
+		redactions := c.Redactions.Data
+		redactions.RedactionCounts = nonNilMap(redactions.RedactionCounts)
+		response.Cards["redactions"] = redactions
 	}
 
 	// Only include workflows card if the session has workflow runs (hide if empty)
@@ -126,6 +138,14 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 	}
 
 	return response
+}
+
+// nonNilMap returns m, or an empty map when m is nil, so it marshals as {}.
+func nonNilMap[M ~map[K]V, K comparable, V any](m M) M {
+	if m == nil {
+		return M{}
+	}
+	return m
 }
 
 // =============================================================================

@@ -1,0 +1,49 @@
+{
+  "sessions": [
+    {
+      "id": "123e4567-e89b-12d3-a456-426614174000",
+      "external_id": "ext-full",
+      "first_seen": "2026-01-02T03:04:05Z",
+      "file_count": 2,
+      "last_sync_time": "2026-01-02T04:05:06Z",
+      "custom_title": "Custom title",
+      "suggested_session_title": "Suggested title",
+      "summary": "Summary text",
+      "first_user_message": "First user message",
+      "provider": "claude-code",
+      "total_lines": 123,
+      "git_repo": "org/repo",
+      "git_repo_url": "https://github.com/org/repo",
+      "git_branch": "main",
+      "github_prs": [
+        "https://github.com/org/repo/pull/1"
+      ],
+      "github_commits": [
+        "abc1234"
+      ],
+      "is_owner": true,
+      "access_type": "private_share",
+      "shared_by_email": "sharer@example.com",
+      "owner_email": "owner@example.com",
+      "estimated_cost_usd": "1.2345"
+    }
+  ],
+  "has_more": true,
+  "next_cursor": "opaque-cursor",
+  "page_size": 50,
+  "filter_options": {
+    "repos": [
+      "org/repo"
+    ],
+    "branches": [
+      "main"
+    ],
+    "owners": [
+      "owner@example.com"
+    ],
+    "providers": [
+      "claude-code",
+      "codex"
+    ]
+  }
+}

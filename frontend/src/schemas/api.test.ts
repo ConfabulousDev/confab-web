@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { SessionAnalyticsSchema, SessionDetailSchema, SessionListResponseSchema } from './api';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { z } from 'zod';
+import {
+  SessionAnalyticsSchema,
+  SessionDetailSchema,
+  SessionListResponseSchema,
+  validateResponse,
+} from './api';
+import { isRecord } from '../utils/utils';
 
 const baseDetail = {
   id: '123e4567-e89b-12d3-a456-426614174000',
@@ -85,5 +94,142 @@ describe('SessionAnalyticsSchema deprecated flat fields', () => {
 
   it('still rejects a response missing computed_lines', () => {
     expect(SessionAnalyticsSchema.safeParse({ ...minimal, computed_lines: undefined }).success).toBe(false);
+  });
+});
+
+// xsch: Go-written golden wire fixtures, parsed with the real Zod schemas.
+// The backend regenerates them with `go test <pkg> -run <Golden test> -update`
+// (sessions list: internal/db TestSessionListResult_Golden; analytics:
+// internal/analytics TestToResponse_Golden).
+
+/** Paths (dotted, `[]` for array elements, `{}` for record values) of keys the
+ *  schema declares but `value` lacks. Optional, nullable and defaulted keys
+ *  count: a full golden must carry every key the frontend can read. */
+function missingSchemaKeys(schema: z.core.$ZodType, value: unknown, path = ''): string[] {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable || schema instanceof z.ZodDefault) {
+    return value == null ? [] : missingSchemaKeys(schema.unwrap(), value, path);
+  }
+  if (schema instanceof z.ZodArray && Array.isArray(value)) {
+    return value.flatMap((item) => missingSchemaKeys(schema.element, item, `${path}[]`));
+  }
+  if (schema instanceof z.ZodRecord && isRecord(value)) {
+    return Object.values(value).flatMap((item) => missingSchemaKeys(schema.valueType, item, `${path}{}`));
+  }
+  if (schema instanceof z.ZodObject && isRecord(value)) {
+    return Object.entries(schema.shape).flatMap(([key, child]) => {
+      const childPath = path ? `${path}.${key}` : key;
+      return key in value ? missingSchemaKeys(child, value[key], childPath) : [childPath];
+    });
+  }
+  return [];
+}
+
+function unique(paths: string[]): string[] {
+  return [...new Set(paths)].sort();
+}
+
+function loadGoldens(...dir: string[]): Map<string, unknown> {
+  const abs = resolve(process.cwd(), '..', 'backend', 'internal', ...dir);
+  const files = readdirSync(abs).filter((f) => f.endsWith('.json')).sort();
+  return new Map<string, unknown>(files.map((f) => [f, JSON.parse(readFileSync(resolve(abs, f), 'utf-8'))]));
+}
+
+describe('missingSchemaKeys', () => {
+  const schema = z.object({
+    a: z.string(),
+    b: z.number().nullable().optional(),
+    list: z.array(z.object({ x: z.string() })),
+    byName: z.record(z.string(), z.object({ y: z.number() })),
+  });
+
+  it('returns nothing when every declared key is present', () => {
+    expect(missingSchemaKeys(schema, { a: '', b: 1, list: [{ x: '' }], byName: { k: { y: 1 } } })).toEqual([]);
+  });
+
+  it('reports absent optional keys and nested keys inside arrays and records', () => {
+    expect(missingSchemaKeys(schema, { a: '', list: [{}], byName: { k: {} } })).toEqual([
+      'b',
+      'list[].x',
+      'byName{}.y',
+    ]);
+  });
+});
+
+describe('sessions-list golden fixtures vs SessionListResponseSchema', () => {
+  const goldens = loadGoldens('db', 'testdata', 'sessions_list_response');
+
+  it('finds the full and minimal goldens', () => {
+    expect([...goldens.keys()]).toEqual(['full.json', 'minimal.json']);
+  });
+
+  it.each([...goldens.entries()])('%s parses with the real schema', (file, golden) => {
+    expect(() => validateResponse(SessionListResponseSchema, golden, `golden ${file}`)).not.toThrow();
+  });
+
+  it('full.json carries every key the schema declares', () => {
+    expect(unique(missingSchemaKeys(SessionListResponseSchema, goldens.get('full.json')))).toEqual([]);
+  });
+
+  it('minimal.json omits the optional keys (pins omitempty)', () => {
+    expect(unique(missingSchemaKeys(SessionListResponseSchema, goldens.get('minimal.json')))).toEqual([
+      'next_cursor',
+      'sessions[].custom_title',
+      'sessions[].estimated_cost_usd',
+      'sessions[].first_user_message',
+      'sessions[].git_branch',
+      'sessions[].git_repo',
+      'sessions[].git_repo_url',
+      'sessions[].github_commits',
+      'sessions[].github_prs',
+      'sessions[].last_sync_time',
+      'sessions[].shared_by_email',
+      'sessions[].suggested_session_title',
+      'sessions[].summary',
+    ]);
+  });
+
+  it('rejects a golden whose required key was renamed (the check can fail)', () => {
+    const full = goldens.get('full.json');
+    if (!isRecord(full) || !Array.isArray(full.sessions) || !isRecord(full.sessions[0])) {
+      throw new Error('full.json must carry a sessions[0] object');
+    }
+    const { owner_email, ...renamed } = full.sessions[0];
+    const mutated = { ...full, sessions: [{ ...renamed, owner: owner_email }] };
+    expect(() => validateResponse(SessionListResponseSchema, mutated, 'mutated')).toThrow(/owner_email/);
+  });
+});
+
+describe('analytics golden fixtures vs SessionAnalyticsSchema', () => {
+  const goldens = loadGoldens('analytics', 'testdata', 'analytics_response');
+
+  it('finds the ToResponse goldens, including full.json', () => {
+    expect(goldens.size).toBeGreaterThanOrEqual(5);
+    expect(goldens.has('full.json')).toBe(true);
+  });
+
+  it.each([...goldens.entries()])('%s parses with the real schema', (file, golden) => {
+    expect(() => validateResponse(SessionAnalyticsSchema, golden, `golden ${file}`)).not.toThrow();
+  });
+
+  // ToResponse serves only the computed cards. The HTTP handler adds these
+  // afterwards (smart recap, quota, title, card errors), so the goldens
+  // cannot carry them; every other declared key must appear in full.json.
+  it('full.json carries every key the schema declares except the handler-added ones', () => {
+    expect(unique(missingSchemaKeys(SessionAnalyticsSchema, goldens.get('full.json')))).toEqual([
+      'card_errors',
+      'cards.smart_recap',
+      'smart_recap_missing_reason',
+      'smart_recap_quota',
+      'suggested_session_title',
+    ]);
+  });
+
+  it('rejects a golden whose card payload changed type (the check can fail)', () => {
+    const full = goldens.get('full.json');
+    if (!isRecord(full) || !isRecord(full.cards) || !isRecord(full.cards.tools)) {
+      throw new Error('full.json must carry a cards.tools object');
+    }
+    const mutated = { ...full, cards: { ...full.cards, tools: { ...full.cards.tools, total_calls: '31' } } };
+    expect(() => validateResponse(SessionAnalyticsSchema, mutated, 'mutated')).toThrow(/cards\.tools\.total_calls/);
   });
 });
