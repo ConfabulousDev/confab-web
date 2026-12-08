@@ -140,8 +140,8 @@ func TestGetSessionAnalytics_Cache_HTTP_Integration(t *testing.T) {
 		}))
 
 		first := s.getAnalytics(t)
-		if first.ComputedLines != 1 || first.Tokens.Input != 100 {
-			t.Fatalf("first GET: computed_lines=%d input=%d, want 1/100", first.ComputedLines, first.Tokens.Input)
+		if in := requireTokensV2(t, first).TotalInput; first.ComputedLines != 1 || in != 100 {
+			t.Fatalf("first GET: computed_lines=%d input=%d, want 1/100", first.ComputedLines, in)
 		}
 		s.waitForCachedCards(t, 1)
 
@@ -174,9 +174,14 @@ func TestGetSessionAnalytics_Cache_HTTP_Integration(t *testing.T) {
 					results <- fmt.Sprintf("status %d", resp.StatusCode)
 					return
 				}
-				var r analytics.AnalyticsResponse
+				var r struct {
+					ComputedLines int64 `json:"computed_lines"`
+					Cards         struct {
+						TokensV2 analytics.TokensV2Data `json:"tokens_v2"`
+					} `json:"cards"`
+				}
 				testutil.ParseJSON(t, resp, &r)
-				results <- fmt.Sprintf("lines=%d input=%d", r.ComputedLines, r.Tokens.Input)
+				results <- fmt.Sprintf("lines=%d input=%d", r.ComputedLines, r.Cards.TokensV2.TotalInput)
 			})
 		}
 
@@ -225,8 +230,9 @@ func TestGetSessionAnalytics_Cache_HTTP_Integration(t *testing.T) {
 		close(gate)
 
 		s.waitForCachedCards(t, 1)
-		if got := s.getAnalytics(t); got.ComputedLines != 1 || got.Tokens.Input != 100 {
-			t.Errorf("follow-up GET: computed_lines=%d input=%d, want 1/100", got.ComputedLines, got.Tokens.Input)
+		followUp := s.getAnalytics(t)
+		if in := requireTokensV2(t, followUp).TotalInput; followUp.ComputedLines != 1 || in != 100 {
+			t.Errorf("follow-up GET: computed_lines=%d input=%d, want 1/100", followUp.ComputedLines, in)
 		}
 		if got := counter.count.Load(); got != 1 {
 			t.Errorf("computes = %d, want 1 (follow-up GET must hit the cache the abandoned request filled)", got)
@@ -241,8 +247,8 @@ func TestGetSessionAnalytics_Cache_HTTP_Integration(t *testing.T) {
 		s.growToTwoLines(t)
 
 		stale := s.getAnalytics(t)
-		if stale.ComputedLines != 1 || stale.Tokens.Input != 100 {
-			t.Errorf("stale GET: computed_lines=%d input=%d, want the cached 1/100", stale.ComputedLines, stale.Tokens.Input)
+		if in := requireTokensV2(t, stale).TotalInput; stale.ComputedLines != 1 || in != 100 {
+			t.Errorf("stale GET: computed_lines=%d input=%d, want the cached 1/100", stale.ComputedLines, in)
 		}
 		time.Sleep(300 * time.Millisecond)
 		if got := counter.count.Load(); got != 1 {
@@ -273,16 +279,16 @@ func TestGetSessionAnalytics_Cache_HTTP_Integration(t *testing.T) {
 		// The refresh compute is blocked on the gate, yet the GET returns
 		// the stale cards right away.
 		stale := s.getAnalytics(t)
-		if stale.ComputedLines != 1 || stale.Tokens.Input != 100 {
-			t.Errorf("stale GET: computed_lines=%d input=%d, want the cached 1/100", stale.ComputedLines, stale.Tokens.Input)
+		if in := requireTokensV2(t, stale).TotalInput; stale.ComputedLines != 1 || in != 100 {
+			t.Errorf("stale GET: computed_lines=%d input=%d, want the cached 1/100", stale.ComputedLines, in)
 		}
 		counter.waitEntered(t)
 		close(gate)
 
 		s.waitForCachedCards(t, 2)
 		fresh := s.getAnalytics(t)
-		if fresh.ComputedLines != 2 || fresh.Tokens.Input != 300 {
-			t.Errorf("post-refresh GET: computed_lines=%d input=%d, want 2/300", fresh.ComputedLines, fresh.Tokens.Input)
+		if in := requireTokensV2(t, fresh).TotalInput; fresh.ComputedLines != 2 || in != 300 {
+			t.Errorf("post-refresh GET: computed_lines=%d input=%d, want 2/300", fresh.ComputedLines, in)
 		}
 		if got := counter.count.Load(); got != 2 {
 			t.Errorf("computes = %d, want 2 (initial + one background refresh)", got)
@@ -307,8 +313,8 @@ func TestGetSessionAnalytics_Cache_HTTP_Integration(t *testing.T) {
 			}
 
 			got := s.getAnalytics(t)
-			if got.ComputedLines != 2 || got.Tokens.Input != 300 {
-				t.Errorf("GET: computed_lines=%d input=%d, want freshly computed 2/300", got.ComputedLines, got.Tokens.Input)
+			if in := requireTokensV2(t, got).TotalInput; got.ComputedLines != 2 || in != 300 {
+				t.Errorf("GET: computed_lines=%d input=%d, want freshly computed 2/300", got.ComputedLines, in)
 			}
 			if n := counter.count.Load(); n != 2 {
 				t.Errorf("computes = %d, want 2 (the request must block on a fresh compute)", n)

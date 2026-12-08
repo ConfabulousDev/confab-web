@@ -55,9 +55,6 @@ const mockUseAnalyticsPolling = vi.mocked(useAnalyticsPolling);
 const baseAnalytics: SessionAnalytics = {
   computed_at: '2024-01-15T10:30:00Z',
   computed_lines: 200,
-  tokens: { input: 1000, output: 500, cache_creation: 0, cache_read: 0 },
-  cost: { estimated_usd: '0.10' },
-  compaction: { auto: 0, manual: 0 },
   cards: {
     tokens_v2: {
       total_cost_usd: '0.10',
@@ -154,17 +151,17 @@ describe('SessionSummaryPanel', () => {
     });
 
     it('labels a client-side schema mismatch distinctly from an HTTP failure', () => {
-      // Derive a real ZodError from a failing parse (cost.estimated_usd dropped)
+      // Derive a real ZodError from a failing parse (computed_lines dropped)
       // rather than hand-building issues — keeps the failing-field path faithful
       // to actual wire/schema drift.
-      const invalid: unknown = { ...buildCursorAnalyticsFixture(), cost: {} };
+      const invalid: unknown = { ...buildCursorAnalyticsFixture(), computed_lines: undefined };
       const result = SessionAnalyticsSchema.safeParse(invalid);
-      if (result.success) throw new Error('expected fixture without cost.estimated_usd to fail validation');
+      if (result.success) throw new Error('expected fixture without computed_lines to fail validation');
       renderWithError(new APIValidationError('/sessions/s1/analytics', result.error));
       // The detail must mention validation/invalid response and the failing field,
       // not just a generic message.
       expect(screen.getByText(/invalid|validation/i)).toBeInTheDocument();
-      expect(screen.getByText(/estimated_usd/)).toBeInTheDocument();
+      expect(screen.getByText(/computed_lines/)).toBeInTheDocument();
     });
 
     it('surfaces a plain Error message when neither HTTP nor validation', () => {

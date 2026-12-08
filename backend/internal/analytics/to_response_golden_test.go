@@ -235,23 +235,30 @@ func goldenPipelineCards() *Cards {
 	return cards
 }
 
-// TestToResponse_Golden pins the exact /analytics wire bytes produced by
-// Cards.ToResponse, so the card-layer refactor (x0zt) and later removals
-// (xsch) can prove the API response is unchanged. Regenerate with
-// `go test ./internal/analytics -run TestToResponse_Golden -update` only for
-// an intended wire change.
-func TestToResponse_Golden(t *testing.T) {
-	cases := []struct {
-		name  string
-		cards *Cards
-	}{
+type goldenResponseCase struct {
+	name  string
+	cards *Cards
+}
+
+// goldenResponseCases are the Cards fixtures behind the
+// testdata/analytics_response golden files, one per file.
+func goldenResponseCases() []goldenResponseCase {
+	return []goldenResponseCase{
 		{"full", goldenFullCards()},
 		{"hidden_and_coerced", goldenHiddenAndCoercedCards()},
 		{"partial", goldenPartialCards()},
 		{"empty", &Cards{}},
 		{"pipeline", goldenPipelineCards()},
 	}
-	for _, tc := range cases {
+}
+
+// TestToResponse_Golden pins the exact /analytics wire bytes produced by
+// Cards.ToResponse, so the card-layer refactor (x0zt) and later removals
+// (xsch) can prove the API response is unchanged. Regenerate with
+// `go test ./internal/analytics -run TestToResponse_Golden -update` only for
+// an intended wire change.
+func TestToResponse_Golden(t *testing.T) {
+	for _, tc := range goldenResponseCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := json.MarshalIndent(tc.cards.ToResponse(), "", "  ")
 			if err != nil {
@@ -276,6 +283,48 @@ func TestToResponse_Golden(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestToResponse_OmitsDeprecatedFlatFields asserts the analytics response no
+// longer carries the deprecated top-level tokens/cost/compaction objects, for
+// every fixture including the empty one, while the same numbers stay
+// available under cards.tokens_v2 and cards.session.
+func TestToResponse_OmitsDeprecatedFlatFields(t *testing.T) {
+	for _, tc := range goldenResponseCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.cards.ToResponse())
+			if err != nil {
+				t.Fatalf("marshal ToResponse: %v", err)
+			}
+			var top map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &top); err != nil {
+				t.Fatalf("unmarshal response: %v", err)
+			}
+			for _, key := range []string{"tokens", "cost", "compaction"} {
+				if _, ok := top[key]; ok {
+					t.Errorf("analytics response must not include deprecated top-level %q (use cards.tokens_v2 / cards.session)", key)
+				}
+			}
+		})
+	}
+
+	t.Run("full keeps totals under cards", func(t *testing.T) {
+		resp := goldenFullCards().ToResponse()
+		v2, ok := resp.Cards["tokens_v2"].(TokensV2Data)
+		if !ok {
+			t.Fatalf("cards.tokens_v2 = %T, want TokensV2Data", resp.Cards["tokens_v2"])
+		}
+		if v2.TotalInput != 1000 || v2.TotalOutput != 2000 || v2.TotalCacheCreation != 300 || v2.TotalCacheRead != 4000 || v2.TotalCostUSD != "1.2345" {
+			t.Errorf("cards.tokens_v2 totals = %+v, want input 1000 / output 2000 / cache_creation 300 / cache_read 4000 / cost 1.2345", v2)
+		}
+		session, ok := resp.Cards["session"].(SessionCardData)
+		if !ok {
+			t.Fatalf("cards.session = %T, want SessionCardData", resp.Cards["session"])
+		}
+		if session.CompactionAuto != 20 || session.CompactionManual != 21 || session.CompactionAvgTimeMs == nil || *session.CompactionAvgTimeMs != 22 {
+			t.Errorf("cards.session compaction = auto %d manual %d avg %v, want 20/21/22", session.CompactionAuto, session.CompactionManual, session.CompactionAvgTimeMs)
+		}
+	})
 }
 
 // TestComputeResult_NoPromotedNameCollisions asserts that no field name occurs

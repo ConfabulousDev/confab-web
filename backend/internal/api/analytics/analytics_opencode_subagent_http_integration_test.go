@@ -72,13 +72,14 @@ func TestGetSessionAnalytics_OpencodeSubagent_HTTP_Integration(t *testing.T) {
 
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
+		tokens := requireTokensV2(t, result)
 
 		// Tokens: main 2000 input + sub 500 input = 2500.
-		if result.Tokens.Input != 2500 {
-			t.Errorf("Tokens.Input = %d, want 2500 (main 2000 + subagent 500)", result.Tokens.Input)
+		if tokens.TotalInput != 2500 {
+			t.Errorf("tokens_v2.total_input = %d, want 2500 (main 2000 + subagent 500)", tokens.TotalInput)
 		}
-		if result.Tokens.Output != 500 {
-			t.Errorf("Tokens.Output = %d, want 500 (main 400 + subagent 100)", result.Tokens.Output)
+		if tokens.TotalOutput != 500 {
+			t.Errorf("tokens_v2.total_output = %d, want 500 (main 400 + subagent 100)", tokens.TotalOutput)
 		}
 	})
 

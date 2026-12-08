@@ -5,7 +5,7 @@ import { buildCodexAnalyticsFixture } from './codexAnalyticsFixture';
 import { buildCursorAnalyticsFixture } from './cursorAnalyticsFixture';
 import { makeTokensV2Fixture } from '@/test-fixtures/session';
 
-// Helper to create analytics with both legacy and cards format. Like the
+// Helper to create analytics cards from flat base totals. Like the
 // backend, it serves a tokens_v2 card (single claude-code provider, one model)
 // only when the session has token usage.
 function createAnalytics(base: {
@@ -56,7 +56,8 @@ function createAnalytics(base: {
   const hasTokens = input + output + cache_creation + cache_read > 0;
 
   return {
-    ...base,
+    computed_at: base.computed_at,
+    computed_lines: base.computed_lines,
     cards: {
       tokens_v2: hasTokens
         ? makeTokensV2Fixture('claude-code', 'sonnet-4', base.tokens, base.cost.estimated_usd)

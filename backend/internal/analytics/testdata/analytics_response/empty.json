@@ -1,18 +1,5 @@
 {
   "computed_at": "0001-01-01T00:00:00Z",
   "computed_lines": 0,
-  "tokens": {
-    "input": 0,
-    "output": 0,
-    "cache_creation": 0,
-    "cache_read": 0
-  },
-  "cost": {
-    "estimated_usd": "0"
-  },
-  "compaction": {
-    "auto": 0,
-    "manual": 0
-  },
   "cards": {}
 }

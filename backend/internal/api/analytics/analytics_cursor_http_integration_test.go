@@ -62,12 +62,11 @@ func TestGetSessionAnalytics_Cursor_HTTP_Integration(t *testing.T) {
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
 
-		// Tokens always zero — Cursor JSONL carries no usage data. (The
-		// tokens_v2 card record is always written to storage, but the API omits
-		// it from the Cards map when it has no provider data, so we assert the
-		// zero token summary rather than the card's presence.)
-		if result.Tokens.Input != 0 || result.Tokens.Output != 0 {
-			t.Errorf("expected zero tokens, got input=%d output=%d", result.Tokens.Input, result.Tokens.Output)
+		// Cursor JSONL carries no usage data. The tokens_v2 card record is
+		// always written to storage, but the API omits it from the Cards map
+		// when it has no provider data.
+		if _, ok := result.Cards["tokens_v2"]; ok {
+			t.Errorf("expected no tokens_v2 card for a Cursor session, got %v", result.Cards["tokens_v2"])
 		}
 
 		// Code activity card must reflect the structure-derived counts.

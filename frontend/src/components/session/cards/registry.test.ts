@@ -14,9 +14,6 @@ function makeCtx(overrides: Partial<CardRenderContext> = {}): CardRenderContext 
   const analytics: SessionAnalytics = overrides.analytics ?? {
     computed_at: '2024-01-15T10:30:00Z',
     computed_lines: 1,
-    tokens: { input: 0, output: 0, cache_creation: 0, cache_read: 0 },
-    cost: { estimated_usd: '0' },
-    compaction: { auto: 0, manual: 0 },
     cards: overrides.cards ?? {},
   };
   return {

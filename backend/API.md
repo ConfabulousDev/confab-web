@@ -1118,20 +1118,6 @@ Returns computed analytics for a session. Uses the same canonical access model a
 {
   "computed_at": "2024-01-15T10:30:00Z",
   "computed_lines": 150,
-  "tokens": {
-    "input": 125000,
-    "output": 48000,
-    "cache_creation": 5000,
-    "cache_read": 12000
-  },
-  "cost": {
-    "estimated_usd": "1.25"
-  },
-  "compaction": {
-    "auto": 3,
-    "manual": 1,
-    "avg_time_ms": 5000
-  },
   "cards": {
     "tokens_v2": {
       "total_cost_usd": "1.230000",
@@ -1168,7 +1154,10 @@ Returns computed analytics for a session. Uses the same canonical access model a
     },
     "session": {
       "duration_ms": 3600000,
-      "models_used": ["claude-sonnet-4-20241022", "claude-opus-4"]
+      "models_used": ["claude-sonnet-4-20241022", "claude-opus-4"],
+      "compaction_auto": 3,
+      "compaction_manual": 1,
+      "compaction_avg_time_ms": 5000
     },
     "tools": {
       "total_calls": 42,
@@ -1235,9 +1224,6 @@ Returns computed analytics for a session. Uses the same canonical access model a
 |-------|------|-------------|
 | `computed_at` | string | ISO timestamp when analytics were computed |
 | `computed_lines` | int | Line count through which analytics are computed. May be lower than the session's current line count when stale cards are served; see *Caching and staleness* |
-| `tokens.*` | object | *Deprecated:* Use `cards.tokens_v2` totals instead |
-| `cost.*` | object | *Deprecated:* Use `cards.tokens_v2.total_cost_usd` instead |
-| `compaction.*` | object | *Deprecated:* Use `cards.session` instead |
 | `cards` | object | Card-based analytics data (keyed by card name) |
 | `cards.tokens_v2` | object\|omitted | The session's tokens card: a hierarchical per-provider/per-model token breakdown. Cached for every session and part of the cache-validity gate, but **included in the response only when it has provider data** — omitted for token-less sessions and for Cursor (whose transcripts carry no usage). Built for **all** providers (Claude/Codex via the token analyzers, OpenCode via its compute path). |
 | `cards.tokens_v2.total_cost_usd` | string | Total estimated cost (decimal as string), the sum of the per-model costs. Claude includes fast 2× and server-tool cost and assumes 5-min prompt caching unless the transcript carries the 1-hour tier split; Codex prices each rollout at its own model; for OpenCode it is OpenCode's reported per-message cost, falling back to Confab's pricing table for models it reports no cost for. |
@@ -1248,6 +1234,9 @@ Returns computed analytics for a session. Uses the same canonical access model a
 | `cards.tokens_v2.by_provider` | object | Map of provider id → `{cost_usd, models}`. Claude/Codex use the canonical agent id (`claude-code`/`codex`) as the single key with `getModelFamily()` model keys (fast turns under `"<family> · fast"`); OpenCode keys by model vendor. Each model entry has `input`, `output`, `cache_read`, `cache_write`, `reasoning`, `cost_usd`. The `<synthetic>` sentinel (Claude's no-real-model turns) is excluded from the model map at compute time (xz6g); a session whose only turns are synthetic carries no provider data and the card is omitted. Historical sessions reflect this after a recompute (`POST /cards/invalidate`). |
 | `cards.session.duration_ms` | int\|null | Session duration in ms (null if single message) |
 | `cards.session.models_used` | string[] | Unique model IDs used in the session. Always a JSON array, never null. Cursor has no per-line model, so it emits the single model the CLI sent as `metadata.model` (persisted in the `cursor_session_meta` sidecar), or `[]` when none was sent. |
+| `cards.session.compaction_auto` | int | Number of automatic context compactions |
+| `cards.session.compaction_manual` | int | Number of manual (`/compact`) context compactions |
+| `cards.session.compaction_avg_time_ms` | int\|omitted | Average compaction time in ms; omitted when no compaction duration could be measured |
 | `cards.tools.total_calls` | int | Total number of tool invocations |
 | `cards.tools.tool_breakdown` | object | Map of tool name to call count |
 | `cards.tools.error_count` | int | Number of tool calls that returned errors |

@@ -10,6 +10,7 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
+	"github.com/shopspring/decimal"
 )
 
 // =============================================================================
@@ -53,23 +54,24 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
+		tokens := requireTokensV2(t, result)
 
 		// Verify token stats (sum of both assistant messages)
-		if result.Tokens.Input != 300 {
-			t.Errorf("expected input tokens 300, got %d", result.Tokens.Input)
+		if tokens.TotalInput != 300 {
+			t.Errorf("expected input tokens 300, got %d", tokens.TotalInput)
 		}
-		if result.Tokens.Output != 150 {
-			t.Errorf("expected output tokens 150, got %d", result.Tokens.Output)
+		if tokens.TotalOutput != 150 {
+			t.Errorf("expected output tokens 150, got %d", tokens.TotalOutput)
 		}
-		if result.Tokens.CacheCreation != 20 {
-			t.Errorf("expected cache creation tokens 20, got %d", result.Tokens.CacheCreation)
+		if tokens.TotalCacheCreation != 20 {
+			t.Errorf("expected cache creation tokens 20, got %d", tokens.TotalCacheCreation)
 		}
-		if result.Tokens.CacheRead != 80 {
-			t.Errorf("expected cache read tokens 80, got %d", result.Tokens.CacheRead)
+		if tokens.TotalCacheRead != 80 {
+			t.Errorf("expected cache read tokens 80, got %d", tokens.TotalCacheRead)
 		}
 
 		// Verify cost is computed (non-zero)
-		if result.Cost.EstimatedUSD.IsZero() {
+		if decimal.RequireFromString(tokens.TotalCostUSD).IsZero() {
 			t.Error("expected non-zero cost")
 		}
 	})
@@ -95,9 +97,9 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
 
-		// Should be empty/zero
-		if result.Tokens.Input != 0 {
-			t.Errorf("expected 0 input tokens, got %d", result.Tokens.Input)
+		// No transcript -> no provider data, so tokens_v2 is not served.
+		if _, ok := result.Cards["tokens_v2"]; ok {
+			t.Errorf("expected no tokens_v2 card for a session with no transcript, got %v", result.Cards["tokens_v2"])
 		}
 	})
 
@@ -167,9 +169,10 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
+		tokens := requireTokensV2(t, result)
 
-		if result.Tokens.Input != 500 {
-			t.Errorf("expected input tokens 500, got %d", result.Tokens.Input)
+		if tokens.TotalInput != 500 {
+			t.Errorf("expected input tokens 500, got %d", tokens.TotalInput)
 		}
 	})
 
@@ -207,10 +210,11 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp2, &result)
+		tokens := requireTokensV2(t, result)
 
 		// Same result
-		if result.Tokens.Input != 100 {
-			t.Errorf("expected input tokens 100, got %d", result.Tokens.Input)
+		if tokens.TotalInput != 100 {
+			t.Errorf("expected input tokens 100, got %d", tokens.TotalInput)
 		}
 	})
 
@@ -240,9 +244,10 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 
 		var result1 analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp1, &result1)
+		result1Tokens := requireTokensV2(t, result1)
 
-		if result1.Tokens.Input != 100 {
-			t.Errorf("expected initial input tokens 100, got %d", result1.Tokens.Input)
+		if result1Tokens.TotalInput != 100 {
+			t.Errorf("expected initial input tokens 100, got %d", result1Tokens.TotalInput)
 		}
 		if result1.ComputedLines != 1 {
 			t.Errorf("expected computed_lines 1, got %d", result1.ComputedLines)
@@ -270,9 +275,10 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 
 		var result2 analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp2, &result2)
+		result2Tokens := requireTokensV2(t, result2)
 
-		if result2.Tokens.Input != 100 {
-			t.Errorf("expected stale input tokens 100, got %d", result2.Tokens.Input)
+		if result2Tokens.TotalInput != 100 {
+			t.Errorf("expected stale input tokens 100, got %d", result2Tokens.TotalInput)
 		}
 		if result2.ComputedLines != 1 {
 			t.Errorf("expected stale computed_lines 1, got %d", result2.ComputedLines)
@@ -309,17 +315,21 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
 
-		if result.Compaction.Auto != 1 {
-			t.Errorf("expected 1 auto compaction, got %d", result.Compaction.Auto)
+		session, ok := cardData[analytics.SessionCardData](t, result, "session")
+		if !ok {
+			t.Fatalf("cards.session missing from analytics response (cards: %v)", result.Cards)
 		}
-		if result.Compaction.Manual != 1 {
-			t.Errorf("expected 1 manual compaction, got %d", result.Compaction.Manual)
+		if session.CompactionAuto != 1 {
+			t.Errorf("expected 1 auto compaction, got %d", session.CompactionAuto)
+		}
+		if session.CompactionManual != 1 {
+			t.Errorf("expected 1 manual compaction, got %d", session.CompactionManual)
 		}
 		// Avg time should be ~5000ms (5 seconds from a1 to c1)
-		if result.Compaction.AvgTimeMs == nil {
+		if session.CompactionAvgTimeMs == nil {
 			t.Error("expected avg compaction time to be set")
-		} else if *result.Compaction.AvgTimeMs != 5000 {
-			t.Errorf("expected avg compaction time 5000ms, got %d", *result.Compaction.AvgTimeMs)
+		} else if *session.CompactionAvgTimeMs != 5000 {
+			t.Errorf("expected avg compaction time 5000ms, got %d", *session.CompactionAvgTimeMs)
 		}
 	})
 
@@ -407,10 +417,11 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
+		tokens := requireTokensV2(t, result)
 
 		// Should return analytics for all 3 lines (300 input tokens total)
-		if result.Tokens.Input != 300 {
-			t.Errorf("expected input tokens 300, got %d", result.Tokens.Input)
+		if tokens.TotalInput != 300 {
+			t.Errorf("expected input tokens 300, got %d", tokens.TotalInput)
 		}
 		if result.ComputedLines != 3 {
 			t.Errorf("expected computed_lines 3, got %d", result.ComputedLines)
@@ -554,20 +565,21 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Smoke(t *testing.T) {
 
 	var result analytics.AnalyticsResponse
 	testutil.ParseJSON(t, resp, &result)
+	tokens := requireTokensV2(t, result)
 
 	// Tokens populated (OpenAI semantics: uncached portion only).
-	if result.Tokens.Input == 0 {
+	if tokens.TotalInput == 0 {
 		t.Error("expected non-zero input tokens for codex session")
 	}
-	if result.Tokens.CacheRead == 0 {
+	if tokens.TotalCacheRead == 0 {
 		t.Error("expected non-zero cache_read tokens for codex session (cached portion)")
 	}
-	if result.Tokens.CacheCreation != 0 {
-		t.Errorf("expected cache_creation=0 for codex (OpenAI doesn't charge for writes), got %d", result.Tokens.CacheCreation)
+	if tokens.TotalCacheCreation != 0 {
+		t.Errorf("expected cache_creation=0 for codex (OpenAI doesn't charge for writes), got %d", tokens.TotalCacheCreation)
 	}
 
 	// Cost is computed via gpt-5 pricing entry.
-	if result.Cost.EstimatedUSD.IsZero() {
+	if decimal.RequireFromString(tokens.TotalCostUSD).IsZero() {
 		t.Error("expected non-zero estimated cost for codex session (gpt-5 pricing should apply)")
 	}
 
@@ -619,19 +631,20 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Exact(t *testing.T) {
 
 	var result analytics.AnalyticsResponse
 	testutil.ParseJSON(t, resp, &result)
+	tokens := requireTokensV2(t, result)
 
 	// Exact token counts per computeFromCodexRollout mapping.
-	if result.Tokens.Input != 800 {
-		t.Errorf("tokens.input = %d, want 800 (1000 - 200 cached)", result.Tokens.Input)
+	if tokens.TotalInput != 800 {
+		t.Errorf("tokens.input = %d, want 800 (1000 - 200 cached)", tokens.TotalInput)
 	}
-	if result.Tokens.Output != 150 {
-		t.Errorf("tokens.output = %d, want 150 (wire output_tokens; reasoning is a subset, CF-471)", result.Tokens.Output)
+	if tokens.TotalOutput != 150 {
+		t.Errorf("tokens.output = %d, want 150 (wire output_tokens; reasoning is a subset, CF-471)", tokens.TotalOutput)
 	}
-	if result.Tokens.CacheRead != 200 {
-		t.Errorf("tokens.cache_read = %d, want 200", result.Tokens.CacheRead)
+	if tokens.TotalCacheRead != 200 {
+		t.Errorf("tokens.cache_read = %d, want 200", tokens.TotalCacheRead)
 	}
-	if result.Tokens.CacheCreation != 0 {
-		t.Errorf("tokens.cache_creation = %d, want 0 (OpenAI semantics)", result.Tokens.CacheCreation)
+	if tokens.TotalCacheCreation != 0 {
+		t.Errorf("tokens.cache_creation = %d, want 0 (OpenAI semantics)", tokens.TotalCacheCreation)
 	}
 
 	// Code activity: one apply_patch creating one file with 3 added lines.

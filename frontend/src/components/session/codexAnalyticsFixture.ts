@@ -3,7 +3,7 @@
 // Mirrors what computeFromCodexRollout produces for a representative Codex
 // session, with the provider-specific shape that distinguishes it from Claude:
 //   - models_used contains GPT model strings (gpt-5);
-//   - tokens.cache_creation = 0 (OpenAI doesn't charge for cache writes);
+//   - tokens_v2 cache writes = 0 (OpenAI doesn't charge for cache writes);
 //   - code_activity.files_read = 0 (Codex has no Read tool);
 //   - smart_recap items have empty message_id (Codex messages have no
 //     deep-linkable UUID — SmartRecapCard renders them as plain text);
@@ -21,9 +21,6 @@ export function buildCodexAnalyticsFixture(): SessionAnalytics {
   return {
     computed_at: new Date(Date.now() - 60000).toISOString(),
     computed_lines: 50,
-    tokens: { input: 800, output: 200, cache_creation: 0, cache_read: 200 },
-    cost: { estimated_usd: '0.0125' },
-    compaction: { auto: 1, manual: 0, avg_time_ms: null },
     cards: {
       tokens_v2: makeTokensV2Fixture(
         'codex',

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
-
-	"github.com/shopspring/decimal"
 )
 
 // Store provides database operations for session analytics cards.
@@ -127,32 +125,7 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 		response.Cards["workflows"] = c.Workflows.Data
 	}
 
-	c.setLegacyFlatFields(response)
 	return response
-}
-
-// setLegacyFlatFields fills the deprecated top-level Tokens/Cost (from
-// tokens_v2's scalars, only when it has provider data) and Compaction (from
-// the session card). Isolated so its removal is a pure delete.
-func (c *Cards) setLegacyFlatFields(response *AnalyticsResponse) {
-	if c.TokensV2 != nil && len(c.TokensV2.Data.ByProvider) > 0 {
-		v2 := c.TokensV2.Data
-		response.Tokens = TokenStats{
-			Input:         v2.TotalInput,
-			Output:        v2.TotalOutput,
-			CacheCreation: v2.TotalCacheCreation,
-			CacheRead:     v2.TotalCacheRead,
-		}
-		estimatedCost, _ := decimal.NewFromString(v2.TotalCostUSD)
-		response.Cost = CostStats{EstimatedUSD: estimatedCost}
-	}
-	if c.Session != nil {
-		response.Compaction = CompactionInfo{
-			Auto:      c.Session.Data.CompactionAuto,
-			Manual:    c.Session.Data.CompactionManual,
-			AvgTimeMs: c.Session.Data.CompactionAvgTimeMs,
-		}
-	}
 }
 
 // =============================================================================

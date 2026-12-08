@@ -68,9 +68,6 @@ describe('AuthenticationError', () => {
 const validAnalyticsResponse = {
   computed_at: '2024-01-01T00:00:00Z',
   computed_lines: 100,
-  tokens: { input: 1000, output: 500, cache_creation: 0, cache_read: 0 },
-  cost: { estimated_usd: '0.10' },
-  compaction: { auto: 0, manual: 0 },
   cards: null,
 };
 
