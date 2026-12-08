@@ -566,11 +566,8 @@ func validateSyncChunk(req *SyncChunkRequest) error {
 		}
 	}
 	if cr := m.CodexRollout; cr != nil {
-		if err := validation.ValidateCodexRolloutMetadata(
-			cr.ThreadUUID, cr.ParentThreadUUID,
-			cr.RolloutPath, cr.CWD, cr.Model, cr.Source, cr.ThreadSource,
-			cr.AgentPath, cr.AgentRole, cr.AgentNickname,
-		); err != nil {
+		// Struct conversion ignores tags; a field drift is a compile error.
+		if err := validation.ValidateCodexRolloutMetadata(validation.CodexRolloutMetadata(*cr)); err != nil {
 			return err
 		}
 	}

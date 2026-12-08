@@ -3,9 +3,12 @@
 package logger
 
 import (
+	"bytes"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 )
 
 var log *slog.Logger
@@ -61,10 +64,10 @@ func Fatal(msg string, args ...any) {
 	os.Exit(1)
 }
 
-// SetOutputForTest redirects log output to a custom writer for testing.
-// Returns a cleanup function that restores the original output.
-// This should only be used in tests.
-func SetOutputForTest(w *os.File) func() {
+// SetOutputForTest redirects log output (the package logger and
+// slog.Default) to w and returns a func that restores the previous output.
+// Tests only. The swap is not synchronized: don't use it in t.Parallel tests.
+func SetOutputForTest(w io.Writer) func() {
 	originalHandler := log.Handler()
 	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{
 		Level: logLevel,
@@ -75,4 +78,34 @@ func SetOutputForTest(w *os.File) func() {
 		log = slog.New(originalHandler)
 		slog.SetDefault(log)
 	}
+}
+
+// CaptureForTest runs fn with log output redirected to an in-memory buffer
+// and returns the JSON lines fn wrote. The previous output is restored when
+// fn returns or panics. The buffer is locked, so goroutines fn starts may log
+// concurrently, and it has no size limit. Tests only; not for t.Parallel tests.
+func CaptureForTest(fn func()) string {
+	var buf lockedBuffer
+	restore := SetOutputForTest(&buf)
+	defer restore()
+	fn()
+	return buf.String()
+}
+
+// lockedBuffer is a bytes.Buffer safe for concurrent writers.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

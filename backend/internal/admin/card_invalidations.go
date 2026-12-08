@@ -148,7 +148,7 @@ func parseInvalidateCardsRequest(req *InvalidateCardsRequest) (dbadmincardinvali
 		return out, false, "", errors.New("reason is required")
 	}
 	if len(reason) > maxReasonLen {
-		return out, false, "", errors.New("reason too long (max 500 chars)")
+		return out, false, "", errors.New("reason too long (max 500 bytes)")
 	}
 
 	dryRun := true
@@ -245,7 +245,7 @@ func (h *Handlers) respondExecute(
 	})
 
 	if res != nil {
-		auditLog(r, h.db, ActionCardInvalidate, map[string]any{
+		auditLog(r, ActionCardInvalidate, map[string]any{
 			"correlation_id":    res.CorrelationID.String(),
 			"card_types":        countReq.CardTypes,
 			"providers":         countReq.Providers,

@@ -75,6 +75,30 @@ func TestValidateSyncChunk(t *testing.T) {
 			wantErr: "thread_uuid",
 		},
 		{
+			// The request struct converts field-for-field into
+			// validation.CodexRolloutMetadata; the last field and the
+			// pointer field must both reach the validator.
+			name: "codex_rollout agent_nickname over the byte limit",
+			mutate: func(r *SyncChunkRequest) {
+				r.Metadata = &SyncChunkMetadata{CodexRollout: &SyncCodexRolloutMetadata{
+					ThreadUUID:    "11111111-1111-1111-1111-111111111111",
+					RolloutPath:   "/r.jsonl",
+					AgentNickname: strings.Repeat("n", validation.MaxCodexAgentNicknameLength+1),
+				}}
+			},
+			wantErr: "agent_nickname exceeds maximum length of 255 bytes",
+		},
+		{
+			name: "codex_rollout parent equal to thread",
+			mutate: func(r *SyncChunkRequest) {
+				id := "11111111-1111-1111-1111-111111111111"
+				r.Metadata = &SyncChunkMetadata{CodexRollout: &SyncCodexRolloutMetadata{
+					ThreadUUID: id, ParentThreadUUID: &id, RolloutPath: "/r.jsonl",
+				}}
+			},
+			wantErr: "parent_thread_uuid must not equal thread_uuid",
+		},
+		{
 			name:   "empty cursor model is valid",
 			mutate: func(r *SyncChunkRequest) { r.Metadata = &SyncChunkMetadata{Model: new("")} },
 		},

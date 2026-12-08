@@ -142,7 +142,8 @@ Every worker bucket goes through `processSessions`, which tracks each attempt pe
 
 - Adding a new API endpoint: handler in [`internal/api`](../../internal/api); register in `SetupRoutes`; document in [`backend/API.md`](../../API.md).
 - Adding analytics cards: follow `/add-session-card` skill — touches `internal/analytics`, migrations, and the frontend.
-- Adding a new worker bucket: extend `precomputerAPI` and `Worker.runOnce` in `worker.go` (and the fake in tests). Each bucket has its own `Find*` + `process*` adapter onto `processSessions`, and its own `analytics.Bucket*` constant (add it to `precomputeBuckets`, and the frontend's bucket labels) whose `notQuarantinedClause` goes in the new `Find*` query. Current buckets: 1 regular cards, 2 smart recap, 3 search index, 4 session title recompute (`FindTitleRecomputeSessions` / `RecomputeSessionTitle`, nbrd).
+- Adding a new worker bucket: add its `Find*` and process methods to `precomputerAPI` in `worker.go` (and to the `fakePrecomputer` in tests), then add one `bucketSpec` row to `Worker.buckets()` (bucket constant, log label, dry-run message, limit, find, process, pacing). `runOnce` loops over the rows, so nothing else in the worker changes. The bucket also needs its own `analytics.Bucket*` constant (add it to `precomputeBuckets`, and the frontend's bucket labels) whose `notQuarantinedClause` goes in the new `Find*` query. Current buckets: 1 regular cards, 2 smart recap, 3 search index, 4 session title recompute (`FindTitleRecomputeSessions` / `RecomputeSessionTitle`, nbrd).
+- Cycle log keys are derived from the bucket constant: `found stale sessions` carries `<bucket>_found`, `precomputation cycle complete` carries `<bucket>_processed` and `<bucket>_errors`, and the dry-run summary carries `would_process_<bucket>` (for example `regular_cards_found`, `search_index_errors`). A failed `Find*` logs `failed to find stale sessions` with a `bucket` key.
 
 ## Tests
 

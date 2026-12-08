@@ -1,12 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,33 +11,6 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/clientip"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
-
-// captureLogOutput captures logger output during a test function.
-// Returns the captured log output as a string.
-func captureLogOutput(t *testing.T, fn func()) string {
-	t.Helper()
-
-	// Create a pipe to capture output
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-
-	// Redirect logger output to the pipe
-	cleanup := logger.SetOutputForTest(w)
-	defer cleanup()
-
-	// Run the test function
-	fn()
-
-	// Close write end and read all output
-	w.Close()
-	var buf bytes.Buffer
-	io.Copy(&buf, r)
-	r.Close()
-
-	return buf.String()
-}
 
 // wrapWithClientIP wraps a handler with clientip.NewMiddleware for tests
 // This simulates the production middleware chain where clientip runs before flyLogger
@@ -65,7 +35,7 @@ func TestFlyLoggerMiddleware_LogsCorrectClientIP(t *testing.T) {
 	req.Header.Set("Fly-Client-IP", "203.0.113.45")
 	req.Header.Set("Fly-Region", "sjc")
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -91,7 +61,7 @@ func TestFlyLoggerMiddleware_LogsRegion(t *testing.T) {
 	req.Header.Set("Fly-Client-IP", "203.0.113.45")
 	req.Header.Set("Fly-Region", "sjc")
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -113,7 +83,7 @@ func TestFlyLoggerMiddleware_LogsProto(t *testing.T) {
 	req.Header.Set("Fly-Client-IP", "203.0.113.45")
 	req.Header.Set("X-Forwarded-Proto", "https")
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -133,7 +103,7 @@ func TestFlyLoggerMiddleware_LogsStatusCode(t *testing.T) {
 	req := httptest.NewRequest("GET", "/notfound", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -153,7 +123,7 @@ func TestFlyLoggerMiddleware_LogsMethod(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/v1/sync/init", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -173,7 +143,7 @@ func TestFlyLoggerMiddleware_LogsPath(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/sessions?limit=10", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -194,7 +164,7 @@ func TestFlyLoggerMiddleware_LogsDuration(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -216,7 +186,7 @@ func TestFlyLoggerMiddleware_NoFlyHeaders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.RemoteAddr = "127.0.0.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -242,7 +212,7 @@ func TestFlyLoggerMiddleware_CapturesResponseBytes(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -291,7 +261,7 @@ func TestResponseWriter_WriteWithoutExplicitStatus(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -321,7 +291,7 @@ func TestFlyLoggerMiddleware_LogsUserID_OnSuccess(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/sessions", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -346,7 +316,7 @@ func TestFlyLoggerMiddleware_LogsUserID_On4xx(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/v1/sync/init", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -367,7 +337,7 @@ func TestFlyLoggerMiddleware_NoUserID_WhenUnauthenticated(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/test", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -393,7 +363,7 @@ func TestFlyLoggerMiddleware_LogsErrorMessage_JSON(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/sessions/bad", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -413,7 +383,7 @@ func TestFlyLoggerMiddleware_LogsErrorMessage_PlainText(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/v1/sync/chunk", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -435,7 +405,7 @@ func TestFlyLoggerMiddleware_NoErrorMessage_On2xx(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/test", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -456,7 +426,7 @@ func TestFlyLoggerMiddleware_NoErrorMessage_On3xx(t *testing.T) {
 	req := httptest.NewRequest("GET", "/old-location", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -476,7 +446,7 @@ func TestFlyLoggerMiddleware_LogsErrorMessage_401(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/sessions", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -498,7 +468,7 @@ func TestFlyLoggerMiddleware_LogsErrorMessage_403(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/api/v1/sessions/123", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -520,7 +490,7 @@ func TestFlyLoggerMiddleware_LogsErrorMessage_404(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/sessions/999", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -543,7 +513,7 @@ func TestFlyLoggerMiddleware_TruncatesLongErrorMessage(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/v1/sync/init", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -570,7 +540,7 @@ func TestFlyLoggerMiddleware_NoErrorMessage_On5xx(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/v1/sessions", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -626,7 +596,7 @@ func TestFlyLoggerMiddleware_SanitizesLogInjection(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/v1/sync/init", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -660,7 +630,7 @@ func TestFlyLoggerMiddleware_SanitizesControlCharacters(t *testing.T) {
 	req := httptest.NewRequest("POST", "/test", nil)
 	req.RemoteAddr = "192.168.1.1:8080"
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -843,7 +813,7 @@ func TestFlyLoggerMiddleware_LogsCLIUserAgentFields(t *testing.T) {
 	req.RemoteAddr = "192.168.1.1:8080"
 	req.Header.Set("User-Agent", "confab/1.2.3 (darwin; arm64)")
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})
@@ -875,7 +845,7 @@ func TestFlyLoggerMiddleware_LogsRawUserAgent_ForNonCLI(t *testing.T) {
 	req.RemoteAddr = "192.168.1.1:8080"
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
 
-	logOutput := captureLogOutput(t, func() {
+	logOutput := logger.CaptureForTest(func() {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
 	})

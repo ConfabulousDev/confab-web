@@ -14,12 +14,12 @@ describe('APIError', () => {
 
   it('should extract backend error message from data.error', () => {
     const error = new APIError('Request failed: Bad Request', 400, 'Bad Request', {
-      error: 'Custom title exceeds maximum length of 255 characters',
+      error: 'Custom title exceeds maximum length of 255 bytes',
     });
 
-    expect(error.message).toBe('Custom title exceeds maximum length of 255 characters');
+    expect(error.message).toBe('Custom title exceeds maximum length of 255 bytes');
     expect(error.status).toBe(400);
-    expect(error.data).toEqual({ error: 'Custom title exceeds maximum length of 255 characters' });
+    expect(error.data).toEqual({ error: 'Custom title exceeds maximum length of 255 bytes' });
   });
 
   it('should fallback to generic message when data.error is not present', () => {

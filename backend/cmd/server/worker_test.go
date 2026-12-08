@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/pricingsource"
 )
 
@@ -550,50 +552,172 @@ func TestWorkerProcessSessions_NoPacingAfterLastSession(t *testing.T) {
 	}
 }
 
-// ---------- Worker.process{Regular,SmartRecap,SearchIndex}Sessions ----------
+// ---------- Worker.buckets ----------
 
-func TestWorkerProcessRegularSessions_CallsPrecomputeRegularCards(t *testing.T) {
-	fp := &fakePrecomputer{}
-	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10})
-	processed, _ := w.processRegularSessions(context.Background(), []analytics.StaleSession{sess("a")})
-	if processed != 1 {
-		t.Errorf("processed: want 1, got %d", processed)
+func TestWorkerBuckets_FourBucketsInOrderWithLimitsAndPacing(t *testing.T) {
+	w := newTestWorker(&fakePrecomputer{}, WorkerConfig{MaxSessions: 7, MaxSearchIndexSessions: 13})
+	got := w.buckets()
+
+	want := []struct {
+		bucket string
+		limit  int
+		pacing time.Duration
+	}{
+		{analytics.BucketRegularCards, 7, 500 * time.Millisecond},
+		{analytics.BucketSmartRecap, 7, 500 * time.Millisecond},
+		{analytics.BucketSearchIndex, 13, 50 * time.Millisecond},
+		{analytics.BucketSessionTitle, 7, 50 * time.Millisecond},
 	}
-	if len(fp.regularCalls) != 1 || fp.regularCalls[0].SessionID != "a" {
-		t.Errorf("PrecomputeRegularCards calls: %+v", fp.regularCalls)
+	if len(got) != len(want) {
+		t.Fatalf("buckets() has %d rows, want %d", len(got), len(want))
 	}
-	if len(fp.recapCalls) != 0 || len(fp.searchIdxCalls) != 0 {
-		t.Error("other precomputer methods should not be called")
+	for i, wb := range want {
+		b := got[i]
+		if b.bucket != wb.bucket || b.limit != wb.limit || b.pacing != wb.pacing {
+			t.Errorf("row %d = {bucket %q, limit %d, pacing %s}, want {%q, %d, %s}",
+				i, b.bucket, b.limit, b.pacing, wb.bucket, wb.limit, wb.pacing)
+		}
+		if b.label == "" || b.dryRunMsg == "" || b.find == nil || b.process == nil {
+			t.Errorf("row %d (%s) has an empty label, dry-run message, find or process", i, b.bucket)
+		}
 	}
 }
 
-func TestWorkerProcessSmartRecapSessions_CallsPrecomputeSmartRecapOnly(t *testing.T) {
-	fp := &fakePrecomputer{}
-	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10})
-	processed, _ := w.processSmartRecapSessions(context.Background(), []analytics.StaleSession{sess("a")})
-	if processed != 1 {
-		t.Errorf("processed: want 1, got %d", processed)
+// Each row's find and process must reach its own precomputer methods and no
+// other bucket's, and processing must track failures under that row's bucket.
+func TestWorkerBuckets_EachRowCallsItsOwnPrecomputerMethods(t *testing.T) {
+	calls := func(fp *fakePrecomputer) map[string][2]int {
+		return map[string][2]int{
+			analytics.BucketRegularCards: {fp.findStaleCalls, len(fp.regularCalls)},
+			analytics.BucketSmartRecap:   {fp.findSmartRecapCalls, len(fp.recapCalls)},
+			analytics.BucketSearchIndex:  {fp.findSearchIndexCalls, len(fp.searchIdxCalls)},
+			analytics.BucketSessionTitle: {fp.findTitleCalls, len(fp.titleCalls)},
+		}
 	}
-	if len(fp.recapCalls) != 1 || fp.recapCalls[0].SessionID != "a" {
-		t.Errorf("PrecomputeSmartRecapOnly calls: %+v", fp.recapCalls)
-	}
-	if len(fp.regularCalls) != 0 || len(fp.searchIdxCalls) != 0 {
-		t.Error("other precomputer methods should not be called")
+	for i := range newTestWorker(&fakePrecomputer{}, WorkerConfig{}).buckets() {
+		fp := &fakePrecomputer{}
+		ft := &fakeFailureTracker{}
+		w := newTestWorkerWithFailures(fp, ft, WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10})
+		b := w.buckets()[i]
+		t.Run(b.bucket, func(t *testing.T) {
+			if _, err := b.find(context.Background(), b.limit); err != nil {
+				t.Fatalf("find: %v", err)
+			}
+			processed, errs := w.processSessions(context.Background(), []analytics.StaleSession{sess("a")}, b.bucket, b.label, b.process, 0)
+			if processed != 1 || errs != 0 {
+				t.Errorf("counts: processed=%d errors=%d, want 1/0", processed, errs)
+			}
+			for name, c := range calls(fp) {
+				want := [2]int{0, 0}
+				if name == b.bucket {
+					want = [2]int{1, 1}
+				}
+				if c != want {
+					t.Errorf("%s: {find, process} calls = %v, want %v", name, c, want)
+				}
+			}
+			if len(ft.calls) != 2 || ft.calls[0].bucket != b.bucket || ft.calls[1].bucket != b.bucket {
+				t.Errorf("failure tracking = %+v, want claim+success under %q", ft.calls, b.bucket)
+			}
+		})
 	}
 }
 
-func TestWorkerProcessSearchIndexSessions_CallsBuildSearchIndexOnly(t *testing.T) {
-	fp := &fakePrecomputer{}
-	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10})
-	processed, _ := w.processSearchIndexSessions(context.Background(), []analytics.StaleSession{sess("a")})
-	if processed != 1 {
-		t.Errorf("processed: want 1, got %d", processed)
+// logRecord returns the first JSON log line whose msg is msg, failing the test
+// when none exists.
+func logRecord(t *testing.T, logs, msg string) map[string]any {
+	t.Helper()
+	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
+		var rec map[string]any
+		if json.Unmarshal([]byte(line), &rec) == nil && rec["msg"] == msg {
+			return rec
+		}
 	}
-	if len(fp.searchIdxCalls) != 1 || fp.searchIdxCalls[0].SessionID != "a" {
-		t.Errorf("BuildSearchIndexOnly calls: %+v", fp.searchIdxCalls)
+	t.Fatalf("no %q log line in:\n%s", msg, logs)
+	return nil
+}
+
+func allBucketsFake() *fakePrecomputer {
+	return &fakePrecomputer{
+		findStaleFn: func(context.Context, int) ([]analytics.StaleSession, error) {
+			return []analytics.StaleSession{sess("r1"), sess("r2")}, nil
+		},
+		findSmartRecapFn: func(context.Context, int) ([]analytics.StaleSession, error) {
+			return []analytics.StaleSession{sess("sr1")}, nil
+		},
+		findSearchIndexFn: func(context.Context, int) ([]analytics.StaleSession, error) {
+			return []analytics.StaleSession{sess("si1"), sess("si2"), sess("si3")}, nil
+		},
+		findTitleFn: func(context.Context, int) ([]analytics.StaleSession, error) {
+			return nil, nil
+		},
+		precomputeRegFn: func(_ context.Context, s analytics.StaleSession) error {
+			if s.SessionID == "r2" {
+				return errors.New("boom")
+			}
+			return nil
+		},
 	}
-	if len(fp.regularCalls) != 0 || len(fp.recapCalls) != 0 {
-		t.Error("other precomputer methods should not be called")
+}
+
+// Summary log keys are <bucket>_found / <bucket>_processed / <bucket>_errors,
+// with the analytics.Bucket* constant as the prefix (0dv8 D2).
+func TestWorkerRunOnce_LogsNormalizedPerBucketKeys(t *testing.T) {
+	w := newTestWorker(allBucketsFake(), WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10})
+	logs := logger.CaptureForTest(func() { w.runOnce(context.Background()) })
+
+	found := logRecord(t, logs, "found stale sessions")
+	wantFound := map[string]float64{
+		"regular_cards_found": 2, "smart_recap_found": 1, "search_index_found": 3, "session_title_found": 0,
+	}
+	for k, v := range wantFound {
+		if found[k] != v {
+			t.Errorf("found stale sessions: %s = %v, want %v", k, found[k], v)
+		}
+	}
+
+	done := logRecord(t, logs, "precomputation cycle complete")
+	wantDone := map[string]float64{
+		"regular_cards_processed": 1, "regular_cards_errors": 1,
+		"smart_recap_processed": 1, "smart_recap_errors": 0,
+		"search_index_processed": 3, "search_index_errors": 0,
+		"session_title_processed": 0, "session_title_errors": 0,
+	}
+	for k, v := range wantDone {
+		if done[k] != v {
+			t.Errorf("precomputation cycle complete: %s = %v, want %v", k, done[k], v)
+		}
+	}
+	for _, old := range []string{"regular_cards", "smart_recap_only", "regular_processed", "regular_errors"} {
+		if _, ok := found[old]; ok {
+			t.Errorf("found stale sessions still carries old key %q", old)
+		}
+		if _, ok := done[old]; ok {
+			t.Errorf("precomputation cycle complete still carries old key %q", old)
+		}
+	}
+}
+
+func TestWorkerRunOnce_DryRunLogsWouldProcessPerBucketKeys(t *testing.T) {
+	fp := allBucketsFake()
+	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10, DryRun: true})
+	logs := logger.CaptureForTest(func() { w.runOnce(context.Background()) })
+
+	rec := logRecord(t, logs, "[DRY-RUN] precomputation cycle complete")
+	want := map[string]float64{
+		"would_process_regular_cards": 2, "would_process_smart_recap": 1,
+		"would_process_search_index": 3, "would_process_session_title": 0,
+	}
+	for k, v := range want {
+		if rec[k] != v {
+			t.Errorf("dry-run summary: %s = %v, want %v", k, rec[k], v)
+		}
+	}
+	if n := strings.Count(logs, "[DRY-RUN] would "); n != 6 {
+		t.Errorf("per-session dry-run lines = %d, want 6 (one per found session)", n)
+	}
+	if len(fp.regularCalls)+len(fp.recapCalls)+len(fp.searchIdxCalls) != 0 {
+		t.Error("dry-run must not process")
 	}
 }
 
@@ -1068,37 +1192,6 @@ func TestWorkerProcessSessions_QuarantineIsReported(t *testing.T) {
 		func(context.Context, analytics.StaleSession) error { return errors.New("boom") }, 0)
 	if errs != 1 {
 		t.Errorf("errors = %d, want 1", errs)
-	}
-}
-
-func TestWorkerBucketWrappers_TrackFailuresUnderTheirBucket(t *testing.T) {
-	cases := []struct {
-		name   string
-		run    func(w *Worker) (int, int)
-		bucket string
-	}{
-		{"regular", func(w *Worker) (int, int) {
-			return w.processRegularSessions(context.Background(), []analytics.StaleSession{sess("a")})
-		}, analytics.BucketRegularCards},
-		{"smart recap", func(w *Worker) (int, int) {
-			return w.processSmartRecapSessions(context.Background(), []analytics.StaleSession{sess("a")})
-		}, analytics.BucketSmartRecap},
-		{"search index", func(w *Worker) (int, int) {
-			return w.processSearchIndexSessions(context.Background(), []analytics.StaleSession{sess("a")})
-		}, analytics.BucketSearchIndex},
-		{"session title", func(w *Worker) (int, int) {
-			return w.processTitleRecomputeSessions(context.Background(), []analytics.StaleSession{sess("a")})
-		}, analytics.BucketSessionTitle},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ft := &fakeFailureTracker{}
-			w := newTestWorkerWithFailures(&fakePrecomputer{}, ft, WorkerConfig{MaxSessions: 10})
-			tc.run(w)
-			if len(ft.calls) != 2 || ft.calls[0].bucket != tc.bucket || ft.calls[1].bucket != tc.bucket {
-				t.Errorf("calls = %+v, want claim+success under %q", ft.calls, tc.bucket)
-			}
-		})
 	}
 }
 

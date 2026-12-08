@@ -2,32 +2,10 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
-	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
-
-// captureLogs runs fn with the package logger redirected to a temp file and
-// returns everything it wrote (JSON lines).
-func captureLogs(t *testing.T, fn func()) string {
-	t.Helper()
-	f, err := os.Create(filepath.Join(t.TempDir(), "log.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	restore := logger.SetOutputForTest(f)
-	fn()
-	restore()
-	out, err := os.ReadFile(f.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
-}
 
 // fatalCalled carries the arguments captured when logFatal is intercepted.
 type fatalCalled struct {

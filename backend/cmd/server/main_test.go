@@ -11,6 +11,7 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
+	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
 
 func TestLoadConfig_DefaultsWhenOnlyRequiredEnvSet(t *testing.T) {
@@ -859,7 +860,7 @@ func TestLoadConfig_WarnsOnPartiallyConfiguredOAuthProvider(t *testing.T) {
 				env.Setenv(k, v)
 			}
 			var cfg Config
-			logs := captureLogs(t, func() { cfg = loadConfig(env.lookup) })
+			logs := logger.CaptureForTest(func() { cfg = loadConfig(env.lookup) })
 
 			got := map[string]string{}
 			for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {

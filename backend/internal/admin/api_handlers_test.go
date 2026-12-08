@@ -1,7 +1,6 @@
 package admin_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -1077,42 +1075,22 @@ func TestAdminSystemSharesAPI(t *testing.T) {
 		if entry["provider"] != "codex" {
 			t.Errorf("audit log: provider = %v, want %q (entry=%v)", entry["provider"], "codex", entry)
 		}
+		if entry["admin_email"] != "admin@example.com" {
+			t.Errorf("audit log: admin_email = %v, want admin@example.com (entry=%v)", entry["admin_email"], entry)
+		}
 	})
 }
 
-// captureAuditLog redirects the logger output through a pipe so tests can read
-// emitted JSON log lines while f runs. The original handler is restored on
-// cleanup. The logger always emits JSON (see internal/logger).
+// captureAuditLog runs f under logger.CaptureForTest and returns the emitted
+// JSON log lines, decoded. Non-JSON lines are skipped.
 func captureAuditLog(t *testing.T, f func()) []map[string]any {
 	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe: %v", err)
-	}
-	t.Cleanup(logger.SetOutputForTest(w))
-
-	f()
-
-	if err := w.Close(); err != nil {
-		t.Fatalf("close pipe: %v", err)
-	}
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, r); err != nil {
-		t.Fatalf("read pipe: %v", err)
-	}
-
-	out := strings.TrimSpace(buf.String())
-	if out == "" {
-		return nil
-	}
-	lines := strings.Split(out, "\n")
-	parsed := make([]map[string]any, 0, len(lines))
-	for _, line := range lines {
+	var parsed []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(logger.CaptureForTest(f)), "\n") {
 		var decoded map[string]any
-		if err := json.Unmarshal([]byte(line), &decoded); err != nil {
-			continue // skip non-JSON lines (e.g. test harness output)
+		if json.Unmarshal([]byte(line), &decoded) == nil {
+			parsed = append(parsed, decoded)
 		}
-		parsed = append(parsed, decoded)
 	}
 	return parsed
 }
@@ -1469,7 +1447,7 @@ func TestAdminSmartRecapPrompt_PutValidation(t *testing.T) {
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
 
-		// Create a string that exceeds 50000 chars
+		// One byte over the 50,000-byte limit
 		longString := strings.Repeat("a", 50001)
 
 		resp, err := client.Request("PUT", "/api/v1/admin/settings/smart-recap-prompt", map[string]string{
@@ -1479,7 +1457,11 @@ func TestAdminSmartRecapPrompt_PutValidation(t *testing.T) {
 			t.Fatalf("PUT request failed: %v", err)
 		}
 		testutil.RequireStatus(t, resp, http.StatusBadRequest)
-		resp.Body.Close()
+		var body map[string]string
+		testutil.ParseJSON(t, resp, &body)
+		if want := "Instructions exceed maximum length of 50,000 bytes"; body["error"] != want {
+			t.Errorf("error = %q, want %q", body["error"], want)
+		}
 	})
 }
 

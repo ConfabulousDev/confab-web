@@ -100,7 +100,7 @@ func (h *Handlers) HandleReleasePrecomputeFailure(w http.ResponseWriter, r *http
 		return
 	}
 
-	auditLog(r, h.db, ActionPrecomputeRelease, map[string]any{
+	auditLog(r, ActionPrecomputeRelease, map[string]any{
 		"session_id": req.SessionID,
 		"bucket":     req.Bucket,
 		"released":   released,
@@ -121,7 +121,7 @@ func (h *Handlers) HandleReleaseAllPrecomputeFailures(w http.ResponseWriter, r *
 		return
 	}
 
-	auditLog(r, h.db, ActionPrecomputeReleaseAll, map[string]any{
+	auditLog(r, ActionPrecomputeReleaseAll, map[string]any{
 		"released": released,
 	})
 	httputil.RespondJSON(w, http.StatusOK, ReleasePrecomputeFailuresResponse{Released: released})
