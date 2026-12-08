@@ -138,12 +138,10 @@ func (s *Server) handleCondensedTranscript(w http.ResponseWriter, r *http.Reques
 		if len(resp.Cards) > 0 {
 			metadata.Analytics = resp.Cards
 		}
-	}
-
-	// Fetch estimated cost from tokens card for numeric conversion
-	if metadata.Analytics != nil {
-		if tokensCard, ok := metadata.Analytics["tokens"].(analytics.TokensCardData); ok {
-			if cost, err := strconv.ParseFloat(tokensCard.EstimatedUSD, 64); err == nil {
+		// Estimated cost comes from tokens_v2, only when it carries provider
+		// data: token-less (and Cursor) sessions omit it rather than read as $0.
+		if cached.TokensV2 != nil && len(cached.TokensV2.Data.ByProvider) > 0 {
+			if cost, err := strconv.ParseFloat(cached.TokensV2.Data.TotalCostUSD, 64); err == nil {
 				metadata.EstimatedCostUSD = &cost
 			}
 		}

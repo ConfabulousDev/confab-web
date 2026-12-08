@@ -316,7 +316,7 @@ func buildPrefixTsquery(query string) string {
 // sessionSelectCols ends with the per-session estimated cost, sourced from the
 // tokens_v2 card (session_card_tokens_v2) via the shared db.V2TotalCostExpr
 // fragment (37cg). It is read raw (nullable text) so a session without a v2 card
-// yields a nil cost — the same shape the flat v1 card produced when absent.
+// yields a nil cost.
 var sessionSelectCols = `
 				s.id, s.external_id, s.first_seen,
 				COALESCE(sf_stats.file_count, 0) as file_count,

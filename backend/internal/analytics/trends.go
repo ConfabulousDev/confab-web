@@ -475,9 +475,8 @@ func (s *Store) aggregateOverviewAndActivity(ctx context.Context, tq trendsQuery
 // 'Claude Code' rows fold into 'claude-code'.
 //
 // The four token counts and cost are read from session_card_tokens_v2's
-// top-level scalars (pjnz retired the flat v1 session_card_tokens table); the
-// counts never re-price, so summing the provider-agnostic v2 count scalars
-// reproduces the v1 flat columns exactly.
+// top-level scalars; the counts never re-price, so the daily sums are the
+// provider-agnostic session totals.
 func (s *Store) aggregateTokens(ctx context.Context, tq trendsQuery) (*TrendsTokensCard, error) {
 	query := tq.cteSQL + `,
 		date_range AS (

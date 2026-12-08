@@ -117,10 +117,7 @@ func buildMultiAgentFixture(t *testing.T) *FileCollection {
 func TestComputeFromFileCollection_MultiAgent(t *testing.T) {
 	fc := buildMultiAgentFixture(t)
 
-	result, err := ComputeFromFileCollection(context.Background(), fc)
-	if err != nil {
-		t.Fatalf("ComputeFromFileCollection failed: %v", err)
-	}
+	result := ComputeFromFileCollection(context.Background(), fc)
 
 	// --- Tokens (TokensAnalyzer) ---
 	t.Run("Tokens", func(t *testing.T) {
@@ -129,14 +126,14 @@ func TestComputeFromFileCollection_MultiAgent(t *testing.T) {
 		// Agent2: ab1(200,100) + ab2(80,40) = 280 input, 140 output
 		// Agent1 has file → no fallback. Agent3 is empty → no contribution.
 		// Total: 330+300+280 = 910 input, 165+150+140 = 455 output
-		if result.InputTokens != 910 {
-			t.Errorf("InputTokens = %d, want 910", result.InputTokens)
+		if v2Tot(result.TokensV2).Input != 910 {
+			t.Errorf("TotalInput = %d, want 910", v2Tot(result.TokensV2).Input)
 		}
-		if result.OutputTokens != 455 {
-			t.Errorf("OutputTokens = %d, want 455", result.OutputTokens)
+		if v2Tot(result.TokensV2).Output != 455 {
+			t.Errorf("TotalOutput = %d, want 455", v2Tot(result.TokensV2).Output)
 		}
-		if result.EstimatedCostUSD.IsZero() {
-			t.Error("EstimatedCostUSD should not be zero")
+		if v2Tot(result.TokensV2).Cost.IsZero() {
+			t.Error("TotalCostUSD should not be zero")
 		}
 	})
 
@@ -292,13 +289,6 @@ func TestComputeFromFileCollection_MultiAgent(t *testing.T) {
 			t.Errorf("RedactionCounts[PASSWORD] = %d, want 1", result.RedactionCounts["PASSWORD"])
 		}
 	})
-
-	// --- No card errors ---
-	t.Run("NoCardErrors", func(t *testing.T) {
-		if len(result.CardErrors) != 0 {
-			t.Errorf("CardErrors = %v, want empty", result.CardErrors)
-		}
-	})
 }
 
 // TestTokensAnalyzer_MultipleAgents verifies token accumulation across multiple agents.
@@ -338,17 +328,17 @@ func TestTokensAnalyzer_MultipleAgents(t *testing.T) {
 	// Agent1 file: 200 input, 100 output, 10 cache_create, 20 cache_read
 	// Agent2 file: 300 input, 150 output, 30 cache_create, 40 cache_read
 	// Both agents have files → fallback NOT used (999/888 ignored)
-	if result.InputTokens != 600 {
-		t.Errorf("InputTokens = %d, want 600", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 600 {
+		t.Errorf("TotalInput = %d, want 600", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 300 {
-		t.Errorf("OutputTokens = %d, want 300", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 300 {
+		t.Errorf("TotalOutput = %d, want 300", v2Tot(result.TokensV2).Output)
 	}
-	if result.CacheCreationTokens != 40 {
-		t.Errorf("CacheCreationTokens = %d, want 40", result.CacheCreationTokens)
+	if v2Tot(result.TokensV2).CacheCreation != 40 {
+		t.Errorf("TotalCacheCreation = %d, want 40", v2Tot(result.TokensV2).CacheCreation)
 	}
-	if result.CacheReadTokens != 60 {
-		t.Errorf("CacheReadTokens = %d, want 60", result.CacheReadTokens)
+	if v2Tot(result.TokensV2).CacheRead != 60 {
+		t.Errorf("TotalCacheRead = %d, want 60", v2Tot(result.TokensV2).CacheRead)
 	}
 }
 
@@ -392,11 +382,11 @@ func TestTokensAnalyzer_MixedAgentCoverage(t *testing.T) {
 	// Main: 100 input, 50 output
 	// Agent1 (file): 200 input, 100 output (fallback 999/999 NOT used)
 	// Agent2 (fallback): 50 input, 25 output
-	if result.InputTokens != 350 {
-		t.Errorf("InputTokens = %d, want 350 (100 main + 200 agent1 file + 50 agent2 fallback)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 350 {
+		t.Errorf("TotalInput = %d, want 350 (100 main + 200 agent1 file + 50 agent2 fallback)", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 175 {
-		t.Errorf("OutputTokens = %d, want 175 (50 main + 100 agent1 file + 25 agent2 fallback)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 175 {
+		t.Errorf("TotalOutput = %d, want 175 (50 main + 100 agent1 file + 25 agent2 fallback)", v2Tot(result.TokensV2).Output)
 	}
 }
 
@@ -643,12 +633,9 @@ func TestEmptyAgentFile(t *testing.T) {
 	}
 
 	// Should still compute fine
-	result, err := ComputeFromFileCollection(context.Background(), fc)
-	if err != nil {
-		t.Fatalf("ComputeFromFileCollection failed: %v", err)
-	}
-	if result.InputTokens != 100 {
-		t.Errorf("InputTokens = %d, want 100", result.InputTokens)
+	result := ComputeFromFileCollection(context.Background(), fc)
+	if v2Tot(result.TokensV2).Input != 100 {
+		t.Errorf("TotalInput = %d, want 100", v2Tot(result.TokensV2).Input)
 	}
 }
 
@@ -675,14 +662,11 @@ func TestAgentWithInvalidLines(t *testing.T) {
 	// Actually, invalid JSON lines become validation errors but the file itself parses.
 	// The agent file will have 0 valid lines but still exist.
 	// Let's verify computation still works.
-	result, err := ComputeFromFileCollection(context.Background(), fc)
-	if err != nil {
-		t.Fatalf("ComputeFromFileCollection failed: %v", err)
-	}
+	result := ComputeFromFileCollection(context.Background(), fc)
 
 	// Main: 100 input, good_agent: 50 input
-	if result.InputTokens != 150 {
-		t.Errorf("InputTokens = %d, want 150", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 150 {
+		t.Errorf("TotalInput = %d, want 150", v2Tot(result.TokensV2).Input)
 	}
 }
 
@@ -771,10 +755,7 @@ func TestComputeStreaming_MatchesFileCollection(t *testing.T) {
 	fc := buildMultiAgentFixture(t)
 
 	// Get result from the FileCollection path (which delegates to ComputeStreaming)
-	fcResult, err := ComputeFromFileCollection(context.Background(), fc)
-	if err != nil {
-		t.Fatalf("ComputeFromFileCollection failed: %v", err)
-	}
+	fcResult := ComputeFromFileCollection(context.Background(), fc)
 
 	// Get result from ComputeStreaming directly with an explicit provider
 	idx := 0
@@ -786,17 +767,14 @@ func TestComputeStreaming_MatchesFileCollection(t *testing.T) {
 		idx++
 		return agent, nil
 	}
-	streamResult, err := ComputeStreaming(context.Background(), fc.Main, provider, nil)
-	if err != nil {
-		t.Fatalf("ComputeStreaming failed: %v", err)
-	}
+	streamResult := ComputeStreaming(context.Background(), fc.Main, provider, nil)
 
 	// Compare key fields
-	if fcResult.InputTokens != streamResult.InputTokens {
-		t.Errorf("InputTokens: fc=%d, stream=%d", fcResult.InputTokens, streamResult.InputTokens)
+	if v2Tot(fcResult.TokensV2).Input != v2Tot(streamResult.TokensV2).Input {
+		t.Errorf("TotalInput: fc=%d, stream=%d", v2Tot(fcResult.TokensV2).Input, v2Tot(streamResult.TokensV2).Input)
 	}
-	if fcResult.OutputTokens != streamResult.OutputTokens {
-		t.Errorf("OutputTokens: fc=%d, stream=%d", fcResult.OutputTokens, streamResult.OutputTokens)
+	if v2Tot(fcResult.TokensV2).Output != v2Tot(streamResult.TokensV2).Output {
+		t.Errorf("TotalOutput: fc=%d, stream=%d", v2Tot(fcResult.TokensV2).Output, v2Tot(streamResult.TokensV2).Output)
 	}
 	if fcResult.TotalToolCalls != streamResult.TotalToolCalls {
 		t.Errorf("TotalToolCalls: fc=%d, stream=%d", fcResult.TotalToolCalls, streamResult.TotalToolCalls)
@@ -857,18 +835,11 @@ func TestComputeStreaming_ProviderErrors(t *testing.T) {
 		}
 	}
 
-	result, err := ComputeStreaming(context.Background(), main, provider, nil)
-	if err != nil {
-		t.Fatalf("ComputeStreaming failed: %v", err)
-	}
+	result := ComputeStreaming(context.Background(), main, provider, nil)
 
 	// Main: 100, agent1: 50 → total 150
-	if result.InputTokens != 150 {
-		t.Errorf("InputTokens = %d, want 150", result.InputTokens)
-	}
-	// 1 skipped agent
-	if result.SkippedAgentFiles != 1 {
-		t.Errorf("SkippedAgentFiles = %d, want 1", result.SkippedAgentFiles)
+	if v2Tot(result.TokensV2).Input != 150 {
+		t.Errorf("TotalInput = %d, want 150", v2Tot(result.TokensV2).Input)
 	}
 }
 
@@ -887,16 +858,10 @@ func TestComputeStreaming_NoAgents(t *testing.T) {
 		return nil, io.EOF
 	}
 
-	result, err := ComputeStreaming(context.Background(), main, provider, nil)
-	if err != nil {
-		t.Fatalf("ComputeStreaming failed: %v", err)
-	}
+	result := ComputeStreaming(context.Background(), main, provider, nil)
 
-	if result.InputTokens != 100 {
-		t.Errorf("InputTokens = %d, want 100", result.InputTokens)
-	}
-	if result.SkippedAgentFiles != 0 {
-		t.Errorf("SkippedAgentFiles = %d, want 0", result.SkippedAgentFiles)
+	if v2Tot(result.TokensV2).Input != 100 {
+		t.Errorf("TotalInput = %d, want 100", v2Tot(result.TokensV2).Input)
 	}
 }
 

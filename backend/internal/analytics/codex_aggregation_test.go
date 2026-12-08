@@ -66,11 +66,11 @@ func TestCodexAggregation_TokensAcrossSubagents(t *testing.T) {
 	if out == nil {
 		t.Fatal("ComputeFromCodexRollout returned nil")
 	}
-	if out.InputTokens != 3000 {
-		t.Errorf("InputTokens = %d, want 3000 (1000 main + 1000 sub1 + 1000 sub2)", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 3000 {
+		t.Errorf("TotalInput = %d, want 3000 (1000 main + 1000 sub1 + 1000 sub2)", v2Tot(out.TokensV2).Input)
 	}
-	if out.OutputTokens != 600 {
-		t.Errorf("OutputTokens = %d, want 600 (200 per rollout * 3)", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 600 {
+		t.Errorf("TotalOutput = %d, want 600 (200 per rollout * 3)", v2Tot(out.TokensV2).Output)
 	}
 }
 

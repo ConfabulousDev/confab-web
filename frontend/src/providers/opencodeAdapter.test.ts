@@ -218,7 +218,7 @@ describe('opencodeAdapter.calculateMessageCost', () => {
 });
 
 // CF-436: OpenCode defines its own tokensCostTooltip and, unlike Claude/Codex,
-// defines neither extendCostTooltip nor tokensFastTooltip.
+// does not define extendCostTooltip.
 describe('opencodeAdapter Tokens-card tooltips', () => {
   it('defines the OpenCode cost tooltip string', () => {
     expect(opencodeAdapter.tokensCostTooltip).toBe(
@@ -228,9 +228,5 @@ describe('opencodeAdapter Tokens-card tooltips', () => {
 
   it('does not define extendCostTooltip (★)', () => {
     expect(opencodeAdapter.extendCostTooltip).toBeUndefined();
-  });
-
-  it('does not define tokensFastTooltip (★)', () => {
-    expect(opencodeAdapter.tokensFastTooltip).toBeUndefined();
   });
 });

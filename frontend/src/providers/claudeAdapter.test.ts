@@ -468,17 +468,11 @@ describe('claudeAdapter.threads', () => {
 });
 
 // CF-436: Per-provider tooltip strings for the Tokens summary card live on
-// the adapter as static fields. Claude defines both cost + fast tooltips.
+// the adapter as static fields.
 describe('claudeAdapter Tokens-card tooltips (CF-436)', () => {
   it('defines tokensCostTooltip mentioning 5-minute prompt caching', () => {
     expect(claudeAdapter.tokensCostTooltip).toBe(
       'Estimated API cost based on token usage and model pricing (assumes 5-minute prompt caching)',
-    );
-  });
-
-  it('defines tokensFastTooltip naming Anthropic fast mode', () => {
-    expect(claudeAdapter.tokensFastTooltip).toBe(
-      'Cost from turns using Anthropic fast mode (2x base rate; Opus 5 and Opus 4.8 only)',
     );
   });
 });

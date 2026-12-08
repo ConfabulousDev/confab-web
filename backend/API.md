@@ -426,6 +426,8 @@ Authorization: Bearer <api_key>
 
 `metadata.title` follows the session list's precedence (`custom_title` > `suggested_session_title` > `summary` > `first_user_message`, skipping empty strings); `""` when none is set. `metadata.repo` is the `owner/repo` extracted from the session's git remote (HTTPS, SSH or `ssh://` remotes, with or without `.git` and trailing slashes). `metadata.repo` and `metadata.branch` are omitted when the session has no repo URL or branch respectively.
 
+`metadata.analytics` is the cached `cards` map from `GET /api/v1/sessions/{id}/analytics` (no computation is triggered); it is omitted when no cards are cached. It has no flat `tokens` card: token usage is in `analytics.tokens_v2`. `metadata.estimated_cost_usd` is `tokens_v2.total_cost_usd` as a number. It is omitted when the session has no cached `tokens_v2` card with provider data, i.e. for token-less and Cursor sessions, rather than reading as `0`.
+
 **Access rules:** Follows the canonical access model (CF-132). Owner always has access. Recipient shares, system shares, and public shares also grant access, and so does admin status (`SUPER_ADMIN_EMAILS` or `users.is_admin`, read-only and redacted). The `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` env var (on-prem) is respected.
 
 **Error responses:**
@@ -1020,13 +1022,6 @@ Returns computed analytics for a session. Uses the same canonical access model a
     "avg_time_ms": 5000
   },
   "cards": {
-    "tokens": {
-      "input": 125000,
-      "output": 48000,
-      "cache_creation": 5000,
-      "cache_read": 12000,
-      "estimated_usd": "1.25"
-    },
     "tokens_v2": {
       "total_cost_usd": "1.230000",
       "total_input": 150000,
@@ -1129,19 +1124,16 @@ Returns computed analytics for a session. Uses the same canonical access model a
 |-------|------|-------------|
 | `computed_at` | string | ISO timestamp when analytics were computed |
 | `computed_lines` | int | Line count through which analytics are computed. May be lower than the session's current line count when stale cards are served; see *Caching and staleness* |
-| `tokens.*` | object | *Deprecated:* Use `cards.tokens` instead |
-| `cost.*` | object | *Deprecated:* Use `cards.tokens.estimated_usd` instead |
+| `tokens.*` | object | *Deprecated:* Use `cards.tokens_v2` totals instead |
+| `cost.*` | object | *Deprecated:* Use `cards.tokens_v2.total_cost_usd` instead |
 | `compaction.*` | object | *Deprecated:* Use `cards.session` instead |
 | `cards` | object | Card-based analytics data (keyed by card name) |
-| `cards.tokens.input` | int | Total input tokens sent to model |
-| `cards.tokens.output` | int | Total output tokens generated |
-| `cards.tokens.cache_creation` | int | Tokens written to cache |
-| `cards.tokens.cache_read` | int | Tokens served from cache |
-| `cards.tokens.estimated_usd` | string | Estimated API cost (assumes 5-min prompt caching) |
-| `cards.tokens_v2` | object\|omitted | Hierarchical per-provider/per-model token breakdown. Cached for every session and part of the cache-validity gate, but **included in the response only when it has provider data** — i.e. omitted only for a token-less session. As of 7eje the per-model tree is built for **all** providers (Claude/Codex via the token analyzers, OpenCode via its compute path). Supersedes `cards.tokens` in the UI when present, and is intended to eventually replace it for all providers. |
-| `cards.tokens_v2.total_cost_usd` | string | Total estimated cost (decimal as string). For Claude this reconciles exactly with `cards.tokens.estimated_usd` (same per-turn cost incl. fast 2× and server-tool); for Codex it may differ slightly when a session mixes models (v2 prices per-rollout, the flat card prices all at the first model); for OpenCode it is OpenCode's reported per-message cost, falling back to Confab's pricing table for models it reports no cost for. |
-| `cards.tokens_v2.total_input` | int | Total input tokens (normalized per provider; matches `cards.tokens.input`) |
-| `cards.tokens_v2.total_output` | int | Total output tokens (matches `cards.tokens.output`) |
+| `cards.tokens_v2` | object\|omitted | The session's tokens card: a hierarchical per-provider/per-model token breakdown. Cached for every session and part of the cache-validity gate, but **included in the response only when it has provider data** — omitted for token-less sessions and for Cursor (whose transcripts carry no usage). Built for **all** providers (Claude/Codex via the token analyzers, OpenCode via its compute path). |
+| `cards.tokens_v2.total_cost_usd` | string | Total estimated cost (decimal as string), the sum of the per-model costs. Claude includes fast 2× and server-tool cost and assumes 5-min prompt caching unless the transcript carries the 1-hour tier split; Codex prices each rollout at its own model; for OpenCode it is OpenCode's reported per-message cost, falling back to Confab's pricing table for models it reports no cost for. |
+| `cards.tokens_v2.total_input` | int | Total input tokens (normalized per provider) |
+| `cards.tokens_v2.total_output` | int | Total output tokens |
+| `cards.tokens_v2.total_cache_creation` | int | Total tokens written to cache |
+| `cards.tokens_v2.total_cache_read` | int | Total tokens served from cache |
 | `cards.tokens_v2.by_provider` | object | Map of provider id → `{cost_usd, models}`. Claude/Codex use the canonical agent id (`claude-code`/`codex`) as the single key with `getModelFamily()` model keys (fast turns under `"<family> · fast"`); OpenCode keys by model vendor. Each model entry has `input`, `output`, `cache_read`, `cache_write`, `reasoning`, `cost_usd`. The `<synthetic>` sentinel (Claude's no-real-model turns) is excluded from the model map at compute time (xz6g); a session whose only turns are synthetic carries no provider data and the card is omitted. Historical sessions reflect this after a recompute (`POST /cards/invalidate`). |
 | `cards.session.duration_ms` | int\|null | Session duration in ms (null if single message) |
 | `cards.session.models_used` | string[] | Unique model IDs used in the session. Always a JSON array, never null. Cursor has no per-line model, so it emits the single model the CLI sent as `metadata.model` (persisted in the `cursor_session_meta` sidecar), or `[]` when none was sent. |
@@ -1190,7 +1182,7 @@ Returns computed analytics for a session. Uses the same canonical access model a
 | `cards.smart_recap.computed_at` | string | RFC 3339 timestamp of generation |
 | `cards.smart_recap.model_used` | string | Model id that generated the recap — an Anthropic (e.g. `claude-haiku-4-5-20251001`) or OpenAI (e.g. `gpt-6-luna`) model id |
 | `cards.smart_recap.llm_provider` | string | LLM provider that generated the recap: `"anthropic"` or `"openai"`. Always present; recaps generated before this field existed report `"anthropic"` |
-| `card_errors` | object\|null | Map of card key to error message for failed computations (graceful degradation) |
+| `card_errors` | object\|null | Map of card key to error message (graceful degradation). Only `smart_recap` is ever set: a failed recap generation |
 | `smart_recap_quota` | object\|null | Per-user quota info (present when quota is capped and viewer is owner; omitted when unlimited or non-owner) |
 | `smart_recap_quota.used` | int | Recaps generated this month |
 | `smart_recap_quota.limit` | int | Monthly cap |
@@ -1199,20 +1191,19 @@ Returns computed analytics for a session. Uses the same canonical access model a
 
 **Graceful Degradation:**
 
-If individual card computations fail, the API returns partial results. Successfully computed cards are included in `cards`, while failed cards have their errors reported in `card_errors`. This allows the frontend to display available data while showing error states for failed cards.
+If Smart Recap generation fails, the API still returns the other cards; `cards.smart_recap` is omitted and the error is reported under `card_errors.smart_recap`, so the frontend can show the computed cards alongside the recap's error state. The deterministic cards have no per-card failure mode: they are computed together or not at all.
 
-Example with partial failure:
+Example with a failed recap:
 ```json
 {
   "computed_at": "2024-01-15T10:30:00Z",
   "computed_lines": 150,
   "cards": {
-    "tokens": { "input": 125000, ... },
+    "tokens_v2": { "total_cost_usd": "1.23", ... },
     "session": { "duration_ms": 3600000, ... }
   },
   "card_errors": {
-    "tools": "unexpected end of JSON input",
-    "code_activity": "context deadline exceeded"
+    "smart_recap": "Failed to generate smart recap"
   }
 }
 ```
@@ -1534,7 +1525,7 @@ Deletes `session_card_*` rows for sessions in a date window so the precompute wo
 {
   "start_date": "2026-04-01T00:00:00Z",
   "end_date": "2026-04-20T23:59:59Z",
-  "card_types": ["session_card_tokens", "session_card_tokens_v2"],
+  "card_types": ["session_card_tokens_v2"],
   "providers": ["claude-code"],
   "reason": "Opus 4.7 pricing backfill",
   "dry_run": false,
@@ -1546,7 +1537,7 @@ Deletes `session_card_*` rows for sessions in a date window so the precompute wo
 |-------|------|-------------|
 | `start_date` | string | Required. ISO-8601 with explicit timezone (`Z` or `±hh:mm`). Filter: `sessions.last_message_at >= start_date`. |
 | `end_date` | string | Optional. Same format as `start_date`. Filter: `last_message_at < end_date`. Must be after `start_date`. |
-| `card_types` | string[] | Required, non-empty. Each entry must be one of: `session_card_tokens`, `session_card_tokens_v2`, `session_card_session`, `session_card_tools`, `session_card_code_activity`, `session_card_conversation`, `session_card_agents_and_skills`, `session_card_redactions`, `session_card_workflows`, `session_card_smart_recap`, `session_title` (see below). Unknown values → `400 unknown card_type: X`. |
+| `card_types` | string[] | Required, non-empty. Each entry must be one of: `session_card_tokens_v2`, `session_card_session`, `session_card_tools`, `session_card_code_activity`, `session_card_conversation`, `session_card_agents_and_skills`, `session_card_redactions`, `session_card_workflows`, `session_card_smart_recap`, `session_title` (see below). Unknown values → `400 unknown card_type: X`. |
 | `providers` | string[] | Optional. Canonical providers (`claude-code`, `codex`, `opencode`, `cursor`) to scope **every** selected target to; legacy `session_type` aliases (e.g. `Claude Code`) are matched server-side. Omitted or empty = all providers. Non-canonical values → `400 unknown provider: X`. |
 | `reason` | string | Required, 1–500 chars. Stored in the audit row. |
 | `dry_run` | bool | Defaults to `true`. `false` to actually delete. |
@@ -1558,7 +1549,7 @@ Deletes `session_card_*` rows for sessions in a date window so the precompute wo
   "correlation_id": "0191a3e0-1234-7000-8000-aabbccddeeff",
   "affected_sessions": 1234,
   "affected_cards": {
-    "session_card_tokens": 1234
+    "session_card_tokens_v2": 1234
   },
   "executed": false
 }
@@ -1616,7 +1607,7 @@ Returns up to 500 most recent audit rows (ordered by `invalidated_at DESC`). Pas
       "admin_user_id": 7,
       "admin_email": "admin@example.com",
       "invalidated_at": "2026-04-20T15:30:00Z",
-      "card_types": ["session_card_tokens"],
+      "card_types": ["session_card_tokens_v2"],
       "correlation_id": "0191a3e0-1234-7000-8000-aabbccddeeff",
       "reason": "Opus 4.7 pricing backfill"
     }
@@ -1641,7 +1632,6 @@ Returns the canonical list of invalidation targets — every card table name plu
 ```json
 {
   "card_types": [
-    "session_card_tokens",
     "session_card_tokens_v2",
     "session_card_session",
     "session_card_tools",
@@ -1732,7 +1722,7 @@ GET /api/v1/admin/session-insights/points
 
 One point per matching session for the Session Insights size scatter. Same scope and query parameters as provider share. When more than `limit` (5,000) sessions match, it returns a deterministic sample (ordered by `md5(id)`), which is stable for a given filter set. `total` counts every matching session, and `returned` is the number of points. Points are ordered by `first_seen`.
 
-Per point: `title` uses the session list's precedence (custom title, suggested title, summary, first user message; empty when none). `repo` is the sanitized `owner/repo` form with no host or credentials. `lines` is the synced transcript line count. `tokens` is input + output from the tokens card, as on Trends, and `cost_usd` is that card's estimated cost. `user_turns` comes from the conversation card and `duration_ms` from the session card. Each card-derived metric is `null` until the session has that card.
+Per point: `title` uses the session list's precedence (custom title, suggested title, summary, first user message; empty when none). `repo` is the sanitized `owner/repo` form with no host or credentials. `lines` is the synced transcript line count. `tokens` is input + output from the `tokens_v2` card, as on Trends, and `cost_usd` is that card's `total_cost_usd`. `user_turns` comes from the conversation card and `duration_ms` from the session card. Each card-derived metric is `null` until the session has that card.
 
 **Response:**
 ```json

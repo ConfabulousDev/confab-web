@@ -95,8 +95,8 @@ func TestOpenCodeProviderParse_MainAndSubagent(t *testing.T) {
 	}
 
 	result := p.ComputeCards(ctx, rollout)
-	if result.InputTokens != 1200 || result.OutputTokens != 600 {
-		t.Errorf("tokens = %d in / %d out, want 1200 / 600 (main + subagent)", result.InputTokens, result.OutputTokens)
+	if v2 := result.TokensV2; v2 == nil || v2.TotalInput != 1200 || v2.TotalOutput != 600 {
+		t.Errorf("tokens_v2 = %+v, want 1200 in / 600 out (main + subagent)", v2)
 	}
 	if result.AssistantMessages != 2 {
 		t.Errorf("AssistantMessages = %d, want 2 (main + subagent)", result.AssistantMessages)

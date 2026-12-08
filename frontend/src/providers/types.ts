@@ -213,13 +213,6 @@ export interface ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts> {
   readonly conversationTimingUnavailableNote?: string;
 
   /**
-   * Per-session Tokens summary card tooltip for the "Fast mode" row.
-   * Only the provider that surfaces the row (Claude's Anthropic priority
-   * tier) defines this. CF-436.
-   */
-  readonly tokensFastTooltip?: string;
-
-  /**
    * et0r: optional multi-thread transcripts (subagents as subtabs). Only
    * Claude implements it today; SessionViewer renders no strip without it.
    */

@@ -120,7 +120,6 @@ export const claudeAdapter: ClaudeAdapter = {
 
   tokensCostTooltip:
     'Estimated API cost based on token usage and model pricing (assumes 5-minute prompt caching)',
-  tokensFastTooltip: `Cost from turns using Anthropic fast mode (${FAST_MODE_MULTIPLIER}x base rate; Opus 5 and Opus 4.8 only)`,
 
   calculateMessageCost(model, usage, message) {
     let cost = calculateCost('claude-code', model, usage);

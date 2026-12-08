@@ -23,22 +23,22 @@ func TestComputeFromJSONL_TokenStats(t *testing.T) {
 	}
 
 	// Check token sums
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 150 {
-		t.Errorf("OutputTokens = %d, want 150", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 150 {
+		t.Errorf("TotalOutput = %d, want 150", v2Tot(result.TokensV2).Output)
 	}
-	if result.CacheCreationTokens != 20 {
-		t.Errorf("CacheCreationTokens = %d, want 20", result.CacheCreationTokens)
+	if v2Tot(result.TokensV2).CacheCreation != 20 {
+		t.Errorf("TotalCacheCreation = %d, want 20", v2Tot(result.TokensV2).CacheCreation)
 	}
-	if result.CacheReadTokens != 80 {
-		t.Errorf("CacheReadTokens = %d, want 80", result.CacheReadTokens)
+	if v2Tot(result.TokensV2).CacheRead != 80 {
+		t.Errorf("TotalCacheRead = %d, want 80", v2Tot(result.TokensV2).CacheRead)
 	}
 
 	// Check cost is computed
-	if result.EstimatedCostUSD.IsZero() {
-		t.Error("EstimatedCostUSD should not be zero")
+	if v2Tot(result.TokensV2).Cost.IsZero() {
+		t.Error("TotalCostUSD should not be zero")
 	}
 }
 
@@ -84,11 +84,11 @@ func TestComputeFromJSONL_EmptyContent(t *testing.T) {
 		t.Fatalf("ComputeFromJSONL failed: %v", err)
 	}
 
-	if result.InputTokens != 0 {
-		t.Errorf("InputTokens = %d, want 0", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 0 {
+		t.Errorf("TotalInput = %d, want 0", v2Tot(result.TokensV2).Input)
 	}
-	if !result.EstimatedCostUSD.Equal(decimal.Zero) {
-		t.Errorf("EstimatedCostUSD = %s, want 0", result.EstimatedCostUSD)
+	if !v2Tot(result.TokensV2).Cost.Equal(decimal.Zero) {
+		t.Errorf("TotalCostUSD = %s, want 0", v2Tot(result.TokensV2).Cost)
 	}
 	if result.CompactionAvgTimeMs != nil {
 		t.Errorf("CompactionAvgTimeMs = %v, want nil", result.CompactionAvgTimeMs)
@@ -107,18 +107,13 @@ func TestComputeFromJSONL_MalformedLines(t *testing.T) {
 	}
 
 	// Should have processed the two valid lines
-	if result.InputTokens != 200 {
-		t.Errorf("InputTokens = %d, want 200", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 200 {
+		t.Errorf("TotalInput = %d, want 200", v2Tot(result.TokensV2).Input)
 	}
 }
 
 func TestToCards(t *testing.T) {
 	result := &ComputeResult{
-		InputTokens:         1000,
-		OutputTokens:        500,
-		CacheCreationTokens: 100,
-		CacheReadTokens:     200,
-		EstimatedCostUSD:    decimal.NewFromFloat(1.50),
 		TokensV2: &TokensV2Data{
 			TotalCostUSD:       "1.5",
 			TotalInput:         1000,
@@ -182,8 +177,8 @@ func TestToCards(t *testing.T) {
 func TestCardsToResponse(t *testing.T) {
 	avgTime := 5000
 	cards := &Cards{
-		// The flat tokens card is now derived from the tokens_v2 top-level scalars
-		// (pjnz retired the v1 storage), so seed v2 with provider data.
+		// The deprecated top-level Tokens/Cost are derived from the tokens_v2
+		// top-level scalars, so seed v2 with provider data.
 		TokensV2: &TokensV2CardRecord{
 			UpToLine: 1500,
 			Data: TokensV2Data{
@@ -236,24 +231,13 @@ func TestCardsToResponse(t *testing.T) {
 	if response.Cards == nil {
 		t.Fatal("Cards should not be nil")
 	}
-	// tokens + tokens_v2 (both derived from the v2 card) + session + tools.
-	if len(response.Cards) != 4 {
-		t.Errorf("Cards length = %d, want 4", len(response.Cards))
+	// tokens_v2 + session + tools. The flat v1 "tokens" card is never served:
+	// tokens_v2 is the sole tokens card.
+	if len(response.Cards) != 3 {
+		t.Errorf("Cards length = %d, want 3", len(response.Cards))
 	}
-
-	// Verify the flat tokens card (derived from the v2 scalars).
-	tokens, ok := response.Cards["tokens"].(TokensCardData)
-	if !ok {
-		t.Fatal("tokens card not found or wrong type")
-	}
-	if tokens.Input != 1000 {
-		t.Errorf("cards.tokens.Input = %d, want 1000", tokens.Input)
-	}
-	if tokens.CacheCreation != 100 {
-		t.Errorf("cards.tokens.CacheCreation = %d, want 100", tokens.CacheCreation)
-	}
-	if tokens.EstimatedUSD != "1.5" {
-		t.Errorf("cards.tokens.EstimatedUSD = %s, want 1.5", tokens.EstimatedUSD)
+	if _, ok := response.Cards["tokens"]; ok {
+		t.Error("ToResponse must not emit the removed flat tokens card")
 	}
 
 	// Verify tokens_v2 card is present (provider data → served).

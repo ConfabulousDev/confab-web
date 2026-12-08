@@ -1,21 +1,13 @@
 package analytics
 
-import "github.com/shopspring/decimal"
-
 // ComputeResult contains the computed analytics from a session.
 // It is the provider-agnostic aggregate produced by each provider's
 // orchestrator (ComputeStreaming for Claude Code, ComputeFromCodexRollout,
 // ComputeFromOpenCodeRollout, ComputeFromCursorRollout), then mapped onto the
 // per-card DB records by store.go.
 type ComputeResult struct {
-	// Token and cost stats (from TokensAnalyzer)
-	InputTokens         int64
-	OutputTokens        int64
-	CacheCreationTokens int64
-	CacheReadTokens     int64
-	EstimatedCostUSD    decimal.Decimal
-
-	// Hierarchical per-provider/per-model token breakdown (from TokensAnalyzer).
+	// Hierarchical per-provider/per-model token breakdown (from TokensAnalyzer):
+	// the sole token and cost output.
 	// Populated by every provider (Claude and Codex via buildV2Tree, OpenCode
 	// directly), but may be nil when a session has no real per-model token data
 	// (e.g. a synthetic-only Claude session, where buildV2Tree returns nil).
@@ -86,12 +78,6 @@ type ComputeResult struct {
 
 	// Validation stats (from parsing)
 	ValidationErrorCount int
-
-	// Per-card computation errors (graceful degradation)
-	CardErrors map[string]string
-
-	// Streaming stats
-	SkippedAgentFiles int // Number of agent files skipped (cap exceeded, download errors)
 }
 
 // newComputeResult returns an empty ComputeResult with every map initialized.

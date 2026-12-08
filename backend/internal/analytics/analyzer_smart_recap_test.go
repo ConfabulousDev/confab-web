@@ -541,8 +541,8 @@ func TestPrepareStats_AllCards(t *testing.T) {
 	avgThinking := int64(6 * 60_000) // 6 minutes, above the 5-minute floor
 	utilization := 42.5
 	stats := map[string]any{
-		"tokens": TokensCardData{
-			Input: 100, Output: 50, CacheRead: 300, CacheCreation: 10, EstimatedUSD: "1.23",
+		"tokens_v2": TokensV2Data{
+			TotalInput: 100, TotalOutput: 50, TotalCacheRead: 300, TotalCacheCreation: 10, TotalCostUSD: "1.23",
 		},
 		"session": SessionCardData{DurationMs: &duration, CompactionAuto: 1, CompactionManual: 2},
 		"conversation": ConversationCardData{
@@ -601,7 +601,7 @@ func TestPrepareStats_OmitsUnremarkableValues(t *testing.T) {
 	zero := int64(0)
 	shortThinking := int64(60_000) // 1 minute, below the 5-minute floor
 	stats := map[string]any{
-		"tokens":            TokensCardData{Input: 5, Output: 1, CacheRead: 95, EstimatedUSD: "0.00"},
+		"tokens_v2":         TokensV2Data{TotalInput: 5, TotalOutput: 1, TotalCacheRead: 95, TotalCostUSD: "0"},
 		"session":           SessionCardData{DurationMs: &zero},
 		"conversation":      ConversationCardData{UserTurns: 1, AssistantTurns: 1, AvgUserThinkingMs: &shortThinking},
 		"code_activity":     CodeActivityCardData{LinesAdded: 7}, // no files read/modified → whole section omitted

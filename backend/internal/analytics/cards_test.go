@@ -310,12 +310,30 @@ func TestIsKnownCardTableName(t *testing.T) {
 		"",
 		"session_card_",
 		"SESSION_CARD_TOKENS",
+		"session_card_tokens", // the retired v1 tokens table (x7tv)
 		"session_card_tokens; DROP TABLE sessions",
 		"sessions",
 	} {
 		if IsKnownCardTableName(name) {
 			t.Errorf("IsKnownCardTableName(%q) = true, want false", name)
 		}
+	}
+}
+
+// TestAllCardTableNames_MatchesCardOps pins the admin invalidation list to the
+// tables the store actually reads and writes: one session_card_<name> table per
+// cardOps entry, plus smart_recap (stored outside the cardOps fan-out). A
+// retired table left in the list would make every invalidation DELETE from it.
+func TestAllCardTableNames_MatchesCardOps(t *testing.T) {
+	want := []string{"session_card_smart_recap"}
+	for _, op := range cardOps {
+		want = append(want, "session_card_"+op.name)
+	}
+	got := slices.Clone(AllCardTableNames)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("AllCardTableNames = %v, want cardOps tables + smart_recap = %v", got, want)
 	}
 }
 

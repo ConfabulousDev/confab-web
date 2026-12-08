@@ -9,6 +9,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 
+	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/api/apitest"
 	"github.com/ConfabulousDev/confab-web/internal/models"
@@ -83,6 +84,66 @@ func TestCondensedTranscript_HTTP_Integration(t *testing.T) {
 		}
 		if !strings.Contains(result.Transcript, "<transcript>") {
 			t.Error("expected transcript to contain <transcript> tag")
+		}
+	})
+
+	// estimated_cost_usd comes from the cached tokens_v2 card's total_cost_usd
+	// and is emitted only when tokens_v2 carries per-provider data; analytics is
+	// the cards map, which no longer carries a flat "tokens" card.
+	t.Run("estimated_cost_usd comes from tokens_v2 total_cost_usd", func(t *testing.T) {
+		env.CleanDB(t)
+
+		user := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+		apiKey := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "Test Key")
+		sessionID := testutil.CreateTestSessionFull(t, env, user.ID, "ext-123", testutil.TestSessionFullOpts{
+			Summary: "Cost test",
+		})
+		testutil.UploadTestTranscript(t, env, user.ID, models.ProviderClaudeCode, "ext-123", "transcript.jsonl", validTestTranscript())
+		testutil.SeedTokensV2Card(t, env, sessionID, analytics.TokensV2Data{
+			TotalCostUSD: "1.25",
+			TotalInput:   1000,
+			TotalOutput:  500,
+			ByProvider: map[string]analytics.TokensV2Provider{
+				"anthropic": {CostUSD: "1.25", Models: map[string]analytics.TokensV2Model{
+					"claude-opus-4": {Input: 1000, Output: 500, CostUSD: "1.25"},
+				}},
+			},
+		})
+
+		result := fetchCondensedTranscript(t, env, apiKey.RawToken, sessionID)
+
+		if result.Metadata.EstimatedCostUSD == nil || *result.Metadata.EstimatedCostUSD != 1.25 {
+			t.Errorf("estimated_cost_usd = %v, want 1.25 (tokens_v2 total_cost_usd)", result.Metadata.EstimatedCostUSD)
+		}
+		if _, ok := result.Metadata.Analytics["tokens_v2"]; !ok {
+			t.Errorf("analytics must carry the tokens_v2 card, got %v", result.Metadata.Analytics)
+		}
+		if _, ok := result.Metadata.Analytics["tokens"]; ok {
+			t.Error("analytics must not carry the removed flat tokens card")
+		}
+	})
+
+	t.Run("estimated_cost_usd omitted when tokens_v2 has no provider data", func(t *testing.T) {
+		env.CleanDB(t)
+
+		user := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+		apiKey := testutil.CreateTestAPIKeyWithToken(t, env, user.ID, "Test Key")
+		sessionID := testutil.CreateTestSessionFull(t, env, user.ID, "ext-123", testutil.TestSessionFullOpts{
+			Summary: "Token-less test",
+		})
+		testutil.UploadTestTranscript(t, env, user.ID, models.ProviderClaudeCode, "ext-123", "transcript.jsonl", validTestTranscript())
+		testutil.SeedTokensV2Card(t, env, sessionID, analytics.TokensV2Data{
+			TotalCostUSD: "0",
+			ByProvider:   map[string]analytics.TokensV2Provider{},
+		})
+
+		result := fetchCondensedTranscript(t, env, apiKey.RawToken, sessionID)
+
+		if result.Metadata.EstimatedCostUSD != nil {
+			t.Errorf("estimated_cost_usd = %v, want omitted for a token-less session", *result.Metadata.EstimatedCostUSD)
+		}
+		if _, ok := result.Metadata.Analytics["tokens_v2"]; ok {
+			t.Error("analytics must not carry an empty tokens_v2 card")
 		}
 	})
 
@@ -727,6 +788,23 @@ func TestSessionFileDownload_HTTP_Integration(t *testing.T) {
 // =============================================================================
 // Test transcript helpers
 // =============================================================================
+
+// fetchCondensedTranscript GETs a session's condensed transcript with an API
+// key and decodes the 200 response.
+func fetchCondensedTranscript(t *testing.T, env *testutil.TestEnvironment, rawKey, sessionID string) api.CondensedTranscriptResponse {
+	t.Helper()
+	ts := apitest.NewServer(t, env, apitest.Options{})
+	client := testutil.NewTestClient(t, ts).WithAPIKey(rawKey)
+	resp, err := client.Get("/api/v1/sessions/" + sessionID + "/condensed-transcript")
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	testutil.RequireStatus(t, resp, http.StatusOK)
+	var result api.CondensedTranscriptResponse
+	testutil.ParseJSON(t, resp, &result)
+	return result
+}
 
 // validTestTranscript returns a minimal valid JSONL transcript that passes full validation.
 // Includes all required fields: parentUuid, isSidechain, userType, cwd, sessionId, version,

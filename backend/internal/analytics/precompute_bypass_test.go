@@ -129,7 +129,7 @@ func TestBypass_OverQuota_InvalidationDoesNotIncludeSmartRecap_NotFound(t *testi
 
 	seedFullQuotaForUser(t, env, user.ID, 5)
 	// Invalidation for tokens only — smart recap bypass should NOT trigger.
-	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{"session_card_tokens"}, time.Now().UTC())
+	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{"session_card_tokens_v2"}, time.Now().UTC())
 
 	store := analytics.NewStore(env.DB.Conn())
 	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))

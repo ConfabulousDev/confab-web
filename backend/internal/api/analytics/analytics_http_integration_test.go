@@ -572,7 +572,7 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Smoke(t *testing.T) {
 	}
 
 	// Cards map should carry the per-card payloads the frontend reads.
-	for _, key := range []string{"tokens", "session", "conversation", "code_activity", "tools"} {
+	for _, key := range []string{"tokens_v2", "session", "conversation", "code_activity", "tools"} {
 		if _, ok := result.Cards[key]; !ok {
 			t.Errorf("expected Cards[%q] to be present in codex analytics response", key)
 		}

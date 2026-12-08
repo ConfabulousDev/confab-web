@@ -54,7 +54,6 @@ function providersGroup(): HTMLElement {
 describe('AdminCardInvalidationsPageContent card-type checkboxes', () => {
   it('renders a checkbox for each provided card type', () => {
     const cardTypes = [
-      'session_card_tokens',
       'session_card_tokens_v2',
       'session_card_workflows',
     ];
@@ -66,8 +65,8 @@ describe('AdminCardInvalidationsPageContent card-type checkboxes', () => {
   });
 
   it('does not render card types that are not in the served list', () => {
-    render(<AdminCardInvalidationsPageContent {...baseProps(['session_card_tokens'])} />);
-    expect(within(targetsGroup()).getByText('session_card_tokens')).toBeInTheDocument();
+    render(<AdminCardInvalidationsPageContent {...baseProps(['session_card_tokens_v2'])} />);
+    expect(within(targetsGroup()).getByText('session_card_tokens_v2')).toBeInTheDocument();
     expect(screen.queryByText('session_card_session')).not.toBeInTheDocument();
     expect(within(targetsGroup()).getAllByRole('checkbox')).toHaveLength(1);
   });
@@ -83,10 +82,10 @@ describe('AdminCardInvalidationsPageContent card-type checkboxes', () => {
 describe('AdminCardInvalidationsPageContent session_title target (nbrd)', () => {
   it('renders a friendly label for session_title and raw names for card tables', () => {
     render(
-      <AdminCardInvalidationsPageContent {...baseProps(['session_card_tokens', 'session_title'])} />,
+      <AdminCardInvalidationsPageContent {...baseProps(['session_card_tokens_v2', 'session_title'])} />,
     );
     const group = targetsGroup();
-    expect(within(group).getByText('session_card_tokens')).toBeInTheDocument();
+    expect(within(group).getByText('session_card_tokens_v2')).toBeInTheDocument();
     expect(within(group).getByLabelText(/session title: re-derive missing codex titles/i)).toBeInTheDocument();
     expect(within(group).getAllByRole('checkbox')).toHaveLength(2);
   });
@@ -100,7 +99,7 @@ describe('AdminCardInvalidationsPageContent session_title target (nbrd)', () => 
 
 describe('AdminCardInvalidationsPageContent provider filter (nbrd)', () => {
   it('renders one checkbox per canonical provider, labeled for display', () => {
-    render(<AdminCardInvalidationsPageContent {...baseProps(['session_card_tokens'])} />);
+    render(<AdminCardInvalidationsPageContent {...baseProps(['session_card_tokens_v2'])} />);
     const group = providersGroup();
     expect(within(group).getAllByRole('checkbox')).toHaveLength(PROVIDER_VALUES.length);
     for (const p of PROVIDER_VALUES) {
@@ -111,7 +110,7 @@ describe('AdminCardInvalidationsPageContent provider filter (nbrd)', () => {
   it('reflects the selected providers', () => {
     render(
       <AdminCardInvalidationsPageContent
-        {...baseProps(['session_card_tokens'])}
+        {...baseProps(['session_card_tokens_v2'])}
         selectedProviders={new Set(['codex'])}
       />,
     );
@@ -161,14 +160,14 @@ describe('AdminCardInvalidationsPageContent execute confirmation (kyrr)', () => 
   const preview = {
     correlation_id: 'c0ffee00-0000-0000-0000-000000000000',
     affected_sessions: 42,
-    affected_cards: { session_card_tokens: 42 },
+    affected_cards: { session_card_tokens_v2: 42 },
     executed: false,
   };
 
   function modalProps(confirmInput: string): AdminCardInvalidationsPageContentProps {
     return {
-      ...baseProps(['session_card_tokens']),
-      selectedCards: new Set<string>(['session_card_tokens']),
+      ...baseProps(['session_card_tokens_v2']),
+      selectedCards: new Set<string>(['session_card_tokens_v2']),
       reason: 'pricing backfill',
       preview,
       showConfirmModal: true,

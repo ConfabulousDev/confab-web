@@ -24,36 +24,35 @@ func NewStore(db *sql.DB) *Store {
 // Conversion helpers
 // =============================================================================
 
-// ToCards converts a ComputeResult to Cards for storage.
-// Cards with computation errors are left nil, and errors are propagated via CardErrors.
+// ToCards converts a ComputeResult to Cards for storage. Every card is written.
 func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 	now := time.Now().UTC()
-
-	cards := &Cards{
-		CardErrors: r.CardErrors,
-	}
 
 	// tokens_v2 is always written (empty data for a token-less session), so it
 	// participates in AllValid and the staleness gate exactly like the other
 	// cards — mirroring the Workflows card's "always written, empty for N/A
-	// sessions" pattern. As of pjnz it is the sole tokens card; the flat v1
-	// tokens card is no longer written.
-	if _, hasErr := r.CardErrors["tokens_v2"]; !hasErr {
-		data := TokensV2Data{TotalCostUSD: "0", ByProvider: map[string]TokensV2Provider{}}
-		if r.TokensV2 != nil {
-			data = *r.TokensV2
-		}
-		cards.TokensV2 = &TokensV2CardRecord{
+	// sessions" pattern.
+	tokensV2 := TokensV2Data{TotalCostUSD: "0", ByProvider: map[string]TokensV2Provider{}}
+	if r.TokensV2 != nil {
+		tokensV2 = *r.TokensV2
+	}
+
+	// Workflows is always written (empty runs for non-workflow sessions), so the
+	// card participates in the all-cards-exist staleness gate like the others.
+	runs := r.Workflows
+	if runs == nil {
+		runs = []WorkflowRun{}
+	}
+
+	return &Cards{
+		TokensV2: &TokensV2CardRecord{
 			SessionID:  sessionID,
 			Version:    TokensV2CardVersion,
 			ComputedAt: now,
 			UpToLine:   lineCount,
-			Data:       data,
-		}
-	}
-
-	if _, hasErr := r.CardErrors["session"]; !hasErr {
-		cards.Session = &SessionCardRecord{
+			Data:       tokensV2,
+		},
+		Session: &SessionCardRecord{
 			SessionID:  sessionID,
 			Version:    SessionCardVersion,
 			ComputedAt: now,
@@ -75,11 +74,8 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 			CompactionAuto:      r.CompactionAuto,
 			CompactionManual:    r.CompactionManual,
 			CompactionAvgTimeMs: r.CompactionAvgTimeMs,
-		}
-	}
-
-	if _, hasErr := r.CardErrors["tools"]; !hasErr {
-		cards.Tools = &ToolsCardRecord{
+		},
+		Tools: &ToolsCardRecord{
 			SessionID:  sessionID,
 			Version:    ToolsCardVersion,
 			ComputedAt: now,
@@ -87,11 +83,8 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 			TotalCalls: r.TotalToolCalls,
 			ToolStats:  r.ToolStats,
 			ErrorCount: r.ToolErrorCount,
-		}
-	}
-
-	if _, hasErr := r.CardErrors["code_activity"]; !hasErr {
-		cards.CodeActivity = &CodeActivityCardRecord{
+		},
+		CodeActivity: &CodeActivityCardRecord{
 			SessionID:         sessionID,
 			Version:           CodeActivityCardVersion,
 			ComputedAt:        now,
@@ -102,11 +95,8 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 			LinesRemoved:      r.LinesRemoved,
 			SearchCount:       r.SearchCount,
 			LanguageBreakdown: r.LanguageBreakdown,
-		}
-	}
-
-	if _, hasErr := r.CardErrors["conversation"]; !hasErr {
-		cards.Conversation = &ConversationCardRecord{
+		},
+		Conversation: &ConversationCardRecord{
 			SessionID:                sessionID,
 			Version:                  ConversationCardVersion,
 			ComputedAt:               now,
@@ -118,11 +108,8 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 			TotalAssistantDurationMs: r.TotalAssistantDurationMs,
 			TotalUserDurationMs:      r.TotalUserDurationMs,
 			AssistantUtilizationPct:  r.AssistantUtilizationPct,
-		}
-	}
-
-	if _, hasErr := r.CardErrors["agents_and_skills"]; !hasErr {
-		cards.AgentsAndSkills = &AgentsAndSkillsCardRecord{
+		},
+		AgentsAndSkills: &AgentsAndSkillsCardRecord{
 			SessionID:        sessionID,
 			Version:          AgentsAndSkillsCardVersion,
 			ComputedAt:       now,
@@ -131,37 +118,23 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 			SkillInvocations: r.TotalSkillInvocations,
 			AgentStats:       r.AgentStats,
 			SkillStats:       r.SkillStats,
-		}
-	}
-
-	if _, hasErr := r.CardErrors["redactions"]; !hasErr {
-		cards.Redactions = &RedactionsCardRecord{
+		},
+		Redactions: &RedactionsCardRecord{
 			SessionID:       sessionID,
 			Version:         RedactionsCardVersion,
 			ComputedAt:      now,
 			UpToLine:        lineCount,
 			TotalRedactions: r.TotalRedactions,
 			RedactionCounts: r.RedactionCounts,
-		}
-	}
-
-	// Workflows is always written (empty runs for non-workflow sessions), so the
-	// card participates in the all-cards-exist staleness gate like the others.
-	if _, hasErr := r.CardErrors["workflows"]; !hasErr {
-		runs := r.Workflows
-		if runs == nil {
-			runs = []WorkflowRun{}
-		}
-		cards.Workflows = &WorkflowsCardRecord{
+		},
+		Workflows: &WorkflowsCardRecord{
 			SessionID:  sessionID,
 			Version:    WorkflowsCardVersion,
 			ComputedAt: now,
 			UpToLine:   lineCount,
 			Runs:       runs,
-		}
+		},
 	}
-
-	return cards
 }
 
 // ToResponse converts Cards to an AnalyticsResponse for the API.
@@ -171,7 +144,7 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 	}
 
 	// Get ComputedAt and ComputedLines from the first available card
-	// (tokens_v2 preferred, but fallback to others if it failed)
+	// (tokens_v2 preferred, falling back to the others if it is missing)
 	switch {
 	case c.TokensV2 != nil:
 		response.ComputedAt = c.TokensV2.ComputedAt
@@ -199,15 +172,9 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 		response.ComputedLines = c.Workflows.UpToLine
 	}
 
-	// The flat tokens card (legacy top-level Tokens/Cost plus cards["tokens"]) is
-	// derived from the tokens_v2 top-level scalars: pjnz retired the flat v1
-	// session_card_tokens storage, so v2 is the sole source. The scalars
-	// (total_input/total_output/total_cache_creation/total_cache_read/
-	// total_cost_usd) reproduce the v1 flat columns exactly. The flat card is
-	// served only when v2 carries provider data (i.e. a token-bearing session);
-	// the frontend's dedup gate then suppresses it in favor of tokens_v2. The
-	// fast-mode breakdown is not reconstructable from the v2 top-level scalars and
-	// is dropped here — it surfaced only on this dedup-hidden flat card.
+	// tokens_v2 is the sole tokens card: served only when it carries provider
+	// data (i.e. a token-bearing session). The deprecated top-level Tokens/Cost
+	// are derived from its top-level scalars.
 	if c.TokensV2 != nil && len(c.TokensV2.Data.ByProvider) > 0 {
 		v2 := c.TokensV2.Data
 		response.Tokens = TokenStats{
@@ -218,14 +185,6 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 		}
 		estimatedCost, _ := decimal.NewFromString(v2.TotalCostUSD)
 		response.Cost = CostStats{EstimatedUSD: estimatedCost}
-
-		response.Cards["tokens"] = TokensCardData{
-			Input:         v2.TotalInput,
-			Output:        v2.TotalOutput,
-			CacheCreation: v2.TotalCacheCreation,
-			CacheRead:     v2.TotalCacheRead,
-			EstimatedUSD:  v2.TotalCostUSD,
-		}
 
 		// tokens_v2: hierarchical per-provider/per-model breakdown. The stored
 		// Data is already the API wire shape.
@@ -327,11 +286,6 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 		response.Cards["workflows"] = WorkflowsCardData{
 			Runs: c.Workflows.Runs,
 		}
-	}
-
-	// Include per-card errors if any (graceful degradation)
-	if len(c.CardErrors) > 0 {
-		response.CardErrors = c.CardErrors
 	}
 
 	return response

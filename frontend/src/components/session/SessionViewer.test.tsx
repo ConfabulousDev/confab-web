@@ -23,7 +23,7 @@ import {
 } from '@/test-fixtures/claudeSubagent';
 import type { SessionDetail } from '@/schemas/api';
 import type { SessionAnalytics } from '@/schemas/api';
-import { makeSessionDetailFixture } from '@/test-fixtures/session';
+import { makeSessionDetailFixture, makeTokensV2Fixture } from '@/test-fixtures/session';
 import type { ProviderId } from '@/utils/providers';
 import {
   fetchParsedCodexTranscript,
@@ -154,13 +154,12 @@ const codexAnalytics: SessionAnalytics = {
   cost: { estimated_usd: '0.0123' },
   compaction: { auto: 0, manual: 0 },
   cards: {
-    tokens: {
-      input: 800,
-      output: 200,
-      cache_creation: 0,
-      cache_read: 200,
-      estimated_usd: '0.0123',
-    },
+    tokens_v2: makeTokensV2Fixture(
+      'codex',
+      'gpt-5',
+      { input: 800, output: 200, cache_creation: 0, cache_read: 200 },
+      '0.0123',
+    ),
   },
 };
 

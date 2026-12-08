@@ -402,8 +402,8 @@ func TestSmartRecap_ErrorPropagation(t *testing.T) {
 		if !ok {
 			t.Fatal("expected cards map in response")
 		}
-		if _, hasTokens := cards["tokens"]; !hasTokens {
-			t.Error("expected tokens card to still be present")
+		if _, hasTokens := cards["tokens_v2"]; !hasTokens {
+			t.Error("expected tokens_v2 card to still be present")
 		}
 
 		// smart_recap should NOT be in cards (generation failed)

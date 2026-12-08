@@ -212,8 +212,9 @@ type TrendsTopSessionsCard struct {
 //
 // Scope vs the Tokens headline: rows sum the v2 per-model cost (covers only
 // sessions WITH v2 data — partial during backfill), while the h7xe grand-total
-// headline sums the flat card (full coverage). They are deliberately DIFFERENT
-// scopes and do NOT reconcile; PctOfTotal is each row's share of the v2
+// headline sums each session's v2 top-level scalars (every session with a
+// tokens_v2 card). They are deliberately DIFFERENT scopes and do NOT
+// reconcile; PctOfTotal is each row's share of the v2
 // model-attributed total (rows sum to ~100% among themselves), and the frontend
 // shows a coverage caption — never a reconciliation line.
 //

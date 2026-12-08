@@ -27,7 +27,7 @@ All types are inferred from Zod schemas via `z.infer<>`:
 **Analytics types:**
 - `SessionAnalytics` -- Full analytics response with cards, errors, quota
 - `AnalyticsCards` -- Map of card key to card data (all optional)
-- Card data types: `TokensCardData`, `SessionCardData`, `ConversationCardData`, `CodeActivityCardData`, `ToolsCardData`, `AgentsAndSkillsCardData`, `RedactionsCardData`, `SmartRecapCardData`
+- Card data types: `SessionCardData`, `ConversationCardData`, `CodeActivityCardData`, `ToolsCardData`, `AgentsAndSkillsCardData`, `RedactionsCardData`, `SmartRecapCardData`
 - `SmartRecapQuotaInfo` -- Quota tracking for AI recap generation
 - `AnnotatedItem` -- List item with optional message deep-link reference
 

@@ -53,20 +53,20 @@ func TestTokensAnalyzer(t *testing.T) {
 		t.Fatalf("Analyze failed: %v", err)
 	}
 
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 150 {
-		t.Errorf("OutputTokens = %d, want 150", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 150 {
+		t.Errorf("TotalOutput = %d, want 150", v2Tot(result.TokensV2).Output)
 	}
-	if result.CacheCreationTokens != 20 {
-		t.Errorf("CacheCreationTokens = %d, want 20", result.CacheCreationTokens)
+	if v2Tot(result.TokensV2).CacheCreation != 20 {
+		t.Errorf("TotalCacheCreation = %d, want 20", v2Tot(result.TokensV2).CacheCreation)
 	}
-	if result.CacheReadTokens != 30 {
-		t.Errorf("CacheReadTokens = %d, want 30", result.CacheReadTokens)
+	if v2Tot(result.TokensV2).CacheRead != 30 {
+		t.Errorf("TotalCacheRead = %d, want 30", v2Tot(result.TokensV2).CacheRead)
 	}
-	if result.EstimatedCostUSD.IsZero() {
-		t.Error("EstimatedCostUSD should not be zero")
+	if v2Tot(result.TokensV2).Cost.IsZero() {
+		t.Error("TotalCostUSD should not be zero")
 	}
 }
 
@@ -293,17 +293,17 @@ func TestTokensAnalyzer_AgentUsage(t *testing.T) {
 
 	// Main transcript: 100 input + 50 output
 	// Agent: 50 input + 200 output + 100 cache_create + 500 cache_read
-	if result.InputTokens != 150 {
-		t.Errorf("InputTokens = %d, want 150 (100 main + 50 agent)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 150 {
+		t.Errorf("TotalInput = %d, want 150 (100 main + 50 agent)", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 250 {
-		t.Errorf("OutputTokens = %d, want 250 (50 main + 200 agent)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 250 {
+		t.Errorf("TotalOutput = %d, want 250 (50 main + 200 agent)", v2Tot(result.TokensV2).Output)
 	}
-	if result.CacheCreationTokens != 100 {
-		t.Errorf("CacheCreationTokens = %d, want 100", result.CacheCreationTokens)
+	if v2Tot(result.TokensV2).CacheCreation != 100 {
+		t.Errorf("TotalCacheCreation = %d, want 100", v2Tot(result.TokensV2).CacheCreation)
 	}
-	if result.CacheReadTokens != 500 {
-		t.Errorf("CacheReadTokens = %d, want 500", result.CacheReadTokens)
+	if v2Tot(result.TokensV2).CacheRead != 500 {
+		t.Errorf("TotalCacheRead = %d, want 500", v2Tot(result.TokensV2).CacheRead)
 	}
 }
 
@@ -327,11 +327,11 @@ func TestTokensAnalyzer_NonAgentToolResult(t *testing.T) {
 	}
 
 	// Only main transcript tokens should be counted
-	if result.InputTokens != 100 {
-		t.Errorf("InputTokens = %d, want 100", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 100 {
+		t.Errorf("TotalInput = %d, want 100", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 50 {
-		t.Errorf("OutputTokens = %d, want 50", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 50 {
+		t.Errorf("TotalOutput = %d, want 50", v2Tot(result.TokensV2).Output)
 	}
 }
 
@@ -512,8 +512,8 @@ func TestComputeFromJSONL(t *testing.T) {
 	}
 
 	// Verify both tokens and session data are computed
-	if result.InputTokens != 100 {
-		t.Errorf("InputTokens = %d, want 100", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 100 {
+		t.Errorf("TotalInput = %d, want 100", v2Tot(result.TokensV2).Input)
 	}
 	if result.CompactionAuto != 1 {
 		t.Errorf("CompactionAuto = %d, want 1", result.CompactionAuto)
@@ -605,11 +605,11 @@ func TestTokensAnalyzer_WithAgentFile(t *testing.T) {
 	// Main: 100 input, 50 output
 	// Agent: 150+50=200 input, 75+25=100 output
 	// Total: 300 input, 150 output
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300 (100 main + 200 agent)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300 (100 main + 200 agent)", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 150 {
-		t.Errorf("OutputTokens = %d, want 150 (50 main + 100 agent)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 150 {
+		t.Errorf("TotalOutput = %d, want 150 (50 main + 100 agent)", v2Tot(result.TokensV2).Output)
 	}
 }
 
@@ -642,11 +642,11 @@ func TestTokensAnalyzer_FallbackWithoutAgentFile(t *testing.T) {
 	// Main: 100 input, 50 output
 	// Fallback: 200 input, 100 output
 	// Total: 300 input, 150 output
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300 (100 main + 200 fallback)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300 (100 main + 200 fallback)", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 150 {
-		t.Errorf("OutputTokens = %d, want 150 (50 main + 100 fallback)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 150 {
+		t.Errorf("TotalOutput = %d, want 150 (50 main + 100 fallback)", v2Tot(result.TokensV2).Output)
 	}
 }
 
@@ -1285,11 +1285,11 @@ func TestTokensAnalyzer_Dedup(t *testing.T) {
 	// msg-002: input=200, output=60
 	// Total: 300 input, 140 output
 	// WITHOUT dedup it would be: 300+200=500 input, 10+50+80+60=200 output
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 140 {
-		t.Errorf("OutputTokens = %d, want 140 (80 final from msg-001 + 60 from msg-002)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 140 {
+		t.Errorf("TotalOutput = %d, want 140 (80 final from msg-001 + 60 from msg-002)", v2Tot(result.TokensV2).Output)
 	}
 }
 
@@ -1505,11 +1505,11 @@ func TestTokensAnalyzer_ContextReplayDedup(t *testing.T) {
 	// msg-002: input=300, output=100
 	// Total: 800 input, 300 output
 	// WITHOUT dedup: 1300 input, 500 output (2x from replay)
-	if result.InputTokens != 800 {
-		t.Errorf("InputTokens = %d, want 800 (replay not double-counted)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 800 {
+		t.Errorf("TotalInput = %d, want 800 (replay not double-counted)", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 300 {
-		t.Errorf("OutputTokens = %d, want 300 (replay not double-counted)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 300 {
+		t.Errorf("TotalOutput = %d, want 300 (replay not double-counted)", v2Tot(result.TokensV2).Output)
 	}
 }
 

@@ -68,7 +68,7 @@ var cardHeaderCols = []string{"session_id", "version", "computed_at", "up_to_lin
 
 // cardTable describes one session_card_* table for SQL generation.
 type cardTable struct {
-	name     string   // table name, e.g. "session_card_tokens"
+	name     string   // table name, e.g. "session_card_tokens_v2"
 	dataCols []string // card-specific columns, after the shared header
 }
 

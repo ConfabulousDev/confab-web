@@ -38,19 +38,19 @@ func TestComputeOpenCodeTokens_AnthropicProvider(t *testing.T) {
 	if out == nil {
 		t.Fatal("ComputeFromOpenCodeRollout returned nil")
 	}
-	if out.InputTokens != 10000 {
-		t.Errorf("InputTokens = %d, want 10000 (Anthropic: input is total, not adjusted)", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 10000 {
+		t.Errorf("TotalInput = %d, want 10000 (Anthropic: input is total, not adjusted)", v2Tot(out.TokensV2).Input)
 	}
-	if out.OutputTokens != 5000 {
-		t.Errorf("OutputTokens = %d, want 5000", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 5000 {
+		t.Errorf("TotalOutput = %d, want 5000", v2Tot(out.TokensV2).Output)
 	}
-	if out.CacheCreationTokens != 2000 {
-		t.Errorf("CacheCreationTokens = %d, want 2000 (Anthropic: cache_write is billed independently)", out.CacheCreationTokens)
+	if v2Tot(out.TokensV2).CacheCreation != 2000 {
+		t.Errorf("TotalCacheCreation = %d, want 2000 (Anthropic: cache_write is billed independently)", v2Tot(out.TokensV2).CacheCreation)
 	}
-	if out.CacheReadTokens != 3000 {
-		t.Errorf("CacheReadTokens = %d, want 3000", out.CacheReadTokens)
+	if v2Tot(out.TokensV2).CacheRead != 3000 {
+		t.Errorf("TotalCacheRead = %d, want 3000", v2Tot(out.TokensV2).CacheRead)
 	}
-	if out.EstimatedCostUSD.IsZero() {
+	if v2Tot(out.TokensV2).Cost.IsZero() {
 		t.Errorf("EstimatedCostUSD = 0, want non-zero for known Anthropic model")
 	}
 }
@@ -69,19 +69,19 @@ func TestComputeOpenCodeTokens_OpenAIProvider(t *testing.T) {
 		t.Fatal("ComputeFromOpenCodeRollout returned nil")
 	}
 	// OpenAI: cached is subset of input, so uncached = input - cached = 6000
-	if out.InputTokens != 6000 {
-		t.Errorf("InputTokens = %d, want 6000 (OpenAI: 10000 raw - 4000 cached)", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 6000 {
+		t.Errorf("TotalInput = %d, want 6000 (OpenAI: 10000 raw - 4000 cached)", v2Tot(out.TokensV2).Input)
 	}
-	if out.CacheReadTokens != 4000 {
-		t.Errorf("CacheReadTokens = %d, want 4000", out.CacheReadTokens)
+	if v2Tot(out.TokensV2).CacheRead != 4000 {
+		t.Errorf("TotalCacheRead = %d, want 4000", v2Tot(out.TokensV2).CacheRead)
 	}
 	// OpenAI: cache writes are free
-	if out.CacheCreationTokens != 0 {
-		t.Errorf("CacheCreationTokens = %d, want 0 (OpenAI doesn't charge cache writes)", out.CacheCreationTokens)
+	if v2Tot(out.TokensV2).CacheCreation != 0 {
+		t.Errorf("TotalCacheCreation = %d, want 0 (OpenAI doesn't charge cache writes)", v2Tot(out.TokensV2).CacheCreation)
 	}
 	// OpenAI: reasoning is subset of output, output passes through unchanged
-	if out.OutputTokens != 2000 {
-		t.Errorf("OutputTokens = %d, want 2000 (reasoning is subset, not additive)", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 2000 {
+		t.Errorf("TotalOutput = %d, want 2000 (reasoning is subset, not additive)", v2Tot(out.TokensV2).Output)
 	}
 }
 
@@ -104,24 +104,21 @@ func TestComputeOpenCodeTokens_V2Tree(t *testing.T) {
 	}
 	v2 := out.TokensV2
 
-	// Totals mirror the flat card (consistency invariant).
-	if v2.TotalInput != out.InputTokens || v2.TotalInput != 16000 {
-		t.Errorf("TotalInput = %d, want 16000 (== flat InputTokens %d)", v2.TotalInput, out.InputTokens)
+	if v2.TotalInput != 16000 {
+		t.Errorf("TotalInput = %d, want 16000", v2.TotalInput)
 	}
-	if v2.TotalOutput != out.OutputTokens || v2.TotalOutput != 8000 {
-		t.Errorf("TotalOutput = %d, want 8000 (== flat OutputTokens %d)", v2.TotalOutput, out.OutputTokens)
+	if v2.TotalOutput != 8000 {
+		t.Errorf("TotalOutput = %d, want 8000", v2.TotalOutput)
 	}
-	// pjnz: top-level cache scalars mirror the flat card's cache columns. anthropic
-	// CacheRead 3000 + openai CacheRead 2000 = 5000; cache creation 2000 + 0 = 2000.
-	if v2.TotalCacheRead != out.CacheReadTokens || v2.TotalCacheRead != 5000 {
-		t.Errorf("TotalCacheRead = %d, want 5000 (== flat CacheReadTokens %d)", v2.TotalCacheRead, out.CacheReadTokens)
+	// anthropic CacheRead 3000 + openai CacheRead 2000 = 5000; cache creation
+	// 2000 + 0 = 2000.
+	if v2.TotalCacheRead != 5000 {
+		t.Errorf("TotalCacheRead = %d, want 5000", v2.TotalCacheRead)
 	}
-	if v2.TotalCacheCreation != out.CacheCreationTokens || v2.TotalCacheCreation != 2000 {
-		t.Errorf("TotalCacheCreation = %d, want 2000 (== flat CacheCreationTokens %d)", v2.TotalCacheCreation, out.CacheCreationTokens)
+	if v2.TotalCacheCreation != 2000 {
+		t.Errorf("TotalCacheCreation = %d, want 2000", v2.TotalCacheCreation)
 	}
-	if v2.TotalCostUSD != out.EstimatedCostUSD.String() {
-		t.Errorf("TotalCostUSD = %q, want %q (flat cost)", v2.TotalCostUSD, out.EstimatedCostUSD.String())
-	}
+	requireV2CostReconciles(t, v2)
 
 	if len(v2.ByProvider) != 2 {
 		t.Fatalf("ByProvider has %d providers, want 2: %+v", len(v2.ByProvider), v2.ByProvider)
@@ -164,7 +161,7 @@ func TestComputeOpenCodeTokens_PrefersReportedCost(t *testing.T) {
 		t.Fatal("TokensV2 not populated")
 	}
 	want := "0.42"
-	if got := out.EstimatedCostUSD.String(); got != want {
+	if got := v2Tot(out.TokensV2).Cost.String(); got != want {
 		t.Errorf("EstimatedCostUSD = %s, want %s (reported cost, not $0 pricing fallback)", got, want)
 	}
 	if out.TokensV2.TotalCostUSD != want {
@@ -193,19 +190,19 @@ func TestComputeOpenCodeTokens_MultiProviderSession(t *testing.T) {
 		t.Fatal("ComputeFromOpenCodeRollout returned nil")
 	}
 	// Anthropic: input=10000 (no adjustment); OpenAI: input=8000-2000=6000
-	if out.InputTokens != 16000 {
-		t.Errorf("InputTokens = %d, want 16000 (10000 Anthropic + 6000 OpenAI uncached)", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 16000 {
+		t.Errorf("TotalInput = %d, want 16000 (10000 Anthropic + 6000 OpenAI uncached)", v2Tot(out.TokensV2).Input)
 	}
-	if out.OutputTokens != 8000 {
-		t.Errorf("OutputTokens = %d, want 8000 (5000 + 3000)", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 8000 {
+		t.Errorf("TotalOutput = %d, want 8000 (5000 + 3000)", v2Tot(out.TokensV2).Output)
 	}
-	if out.CacheCreationTokens != 2000 {
-		t.Errorf("CacheCreationTokens = %d, want 2000 (only Anthropic charges writes)", out.CacheCreationTokens)
+	if v2Tot(out.TokensV2).CacheCreation != 2000 {
+		t.Errorf("TotalCacheCreation = %d, want 2000 (only Anthropic charges writes)", v2Tot(out.TokensV2).CacheCreation)
 	}
-	if out.CacheReadTokens != 5000 {
-		t.Errorf("CacheReadTokens = %d, want 5000 (3000 + 2000)", out.CacheReadTokens)
+	if v2Tot(out.TokensV2).CacheRead != 5000 {
+		t.Errorf("TotalCacheRead = %d, want 5000 (3000 + 2000)", v2Tot(out.TokensV2).CacheRead)
 	}
-	if out.EstimatedCostUSD.IsZero() {
+	if v2Tot(out.TokensV2).Cost.IsZero() {
 		t.Errorf("EstimatedCostUSD = 0, want non-zero for known models")
 	}
 }
@@ -222,15 +219,15 @@ func TestComputeOpenCodeTokens_UnknownModel(t *testing.T) {
 	if out == nil {
 		t.Fatal("ComputeFromOpenCodeRollout returned nil")
 	}
-	if !out.EstimatedCostUSD.IsZero() {
-		t.Errorf("EstimatedCostUSD = %s, want 0 for unknown model", out.EstimatedCostUSD)
+	if !v2Tot(out.TokensV2).Cost.IsZero() {
+		t.Errorf("TotalCostUSD = %s, want 0 for unknown model", v2Tot(out.TokensV2).Cost)
 	}
 	// Token counts still pass through even without pricing
-	if out.InputTokens != 1000 {
-		t.Errorf("InputTokens = %d, want 1000", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 1000 {
+		t.Errorf("TotalInput = %d, want 1000", v2Tot(out.TokensV2).Input)
 	}
-	if out.OutputTokens != 500 {
-		t.Errorf("OutputTokens = %d, want 500", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 500 {
+		t.Errorf("TotalOutput = %d, want 500", v2Tot(out.TokensV2).Output)
 	}
 }
 
@@ -248,7 +245,7 @@ func TestComputeOpenCodeTokens_CostPrecision(t *testing.T) {
 		t.Fatal("ComputeFromOpenCodeRollout returned nil")
 	}
 	// Cost must be positive and precise for a large known-model session
-	if out.EstimatedCostUSD.LessThanOrEqual(decimal.Zero) {
-		t.Errorf("EstimatedCostUSD = %s, want positive for large known-model session", out.EstimatedCostUSD)
+	if v2Tot(out.TokensV2).Cost.LessThanOrEqual(decimal.Zero) {
+		t.Errorf("TotalCostUSD = %s, want positive for large known-model session", v2Tot(out.TokensV2).Cost)
 	}
 }

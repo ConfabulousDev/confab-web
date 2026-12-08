@@ -9,16 +9,10 @@ import (
 
 // TokensResult contains token usage and cost metrics.
 type TokensResult struct {
-	InputTokens         int64
-	OutputTokens        int64
-	CacheCreationTokens int64
-	CacheReadTokens     int64
-	EstimatedCostUSD    decimal.Decimal
-
-	// TokensV2 is the per-provider → per-model breakdown built alongside the flat
-	// totals. by_provider has a single canonical-agent key ("claude-code"); model
-	// keys are getModelFamily() families, with fast turns under "<family> · fast".
-	// Its TotalCostUSD reconciles exactly with EstimatedCostUSD.
+	// TokensV2 is the per-provider → per-model breakdown. by_provider has a
+	// single canonical-agent key ("claude-code"); model keys are getModelFamily()
+	// families, with fast turns under "<family> · fast". Nil for a session with
+	// no real (non-synthetic) token usage.
 	TokensV2 *TokensV2Data
 }
 
@@ -35,9 +29,9 @@ type TokensAnalyzer struct {
 	// provider) used to attribute unknown-model warnings. Nil on test/Analyze
 	// paths; pricingForModel falls back to the default logger.
 	log *slog.Logger
-	// byModel accumulates the per-model tokens_v2 breakdown alongside the flat
-	// totals, keyed by getModelFamily() family (fast turns under "<family> · fast").
-	// Lazily initialized so a zero-value analyzer needs no constructor.
+	// byModel accumulates the per-model tokens_v2 breakdown, keyed by
+	// getModelFamily() family (fast turns under "<family> · fast"). Lazily
+	// initialized so a zero-value analyzer needs no constructor.
 	byModel map[string]*v2ModelAgg
 }
 
@@ -88,14 +82,13 @@ func buildV2Tree(providerID string, byModel map[string]*v2ModelAgg) *TokensV2Dat
 	}
 }
 
-// accumulateV2 folds one group/agent's usage into the per-model tree. The cost is
-// the same value already added to the flat total, so the v2 tree reconciles with
-// EstimatedCostUSD exactly. Fast turns route to a synthetic "<family> · fast" key.
+// accumulateV2 folds one group/agent's usage and cost into the per-model tree.
+// Fast turns route to a synthetic "<family> · fast" key.
 func (a *TokensAnalyzer) accumulateV2(model string, fast bool, usage *TokenUsage, cost decimal.Decimal) {
 	// <synthetic> turns carry no real model/usage ($0, 0 tokens); exclude them from
 	// the v2 tree at the source so no recomputed session surfaces a synthetic model
 	// entry on any card (xz6g). A synthetic-only session thus leaves byModel empty,
-	// and buildV2Tree returns nil — an unserved/empty card, matching the flat path.
+	// and buildV2Tree returns nil — an unserved/empty card.
 	if model == syntheticModelKey {
 		return
 	}
@@ -122,7 +115,6 @@ func (a *TokensAnalyzer) accumulateV2(model string, fast bool, usage *TokenUsage
 func (a *TokensAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 	if isMain {
 		a.mainFile = file
-		a.result.EstimatedCostUSD = decimal.Zero
 	}
 
 	for _, group := range file.AssistantMessageGroups() {
@@ -137,15 +129,8 @@ func (a *TokensAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 		}
 
 		usage := group.FinalUsage
-		a.result.InputTokens += usage.InputTokens
-		a.result.OutputTokens += usage.OutputTokens
-		a.result.CacheCreationTokens += usage.CacheCreationInputTokens
-		a.result.CacheReadTokens += usage.CacheReadInputTokens
-
 		pricing := pricingForModel(a.log, group.Model)
-		cost := CalculateTotalCost(pricing, usage)
-		a.result.EstimatedCostUSD = a.result.EstimatedCostUSD.Add(cost)
-		a.accumulateV2(group.Model, group.IsFastMode, usage, cost)
+		a.accumulateV2(group.Model, group.IsFastMode, usage, CalculateTotalCost(pricing, usage))
 	}
 }
 
@@ -164,19 +149,12 @@ func (a *TokensAnalyzer) Finalize(hasAgentFile func(string) bool) {
 			}
 
 			usage := agentResult.Usage
-			a.result.InputTokens += usage.InputTokens
-			a.result.OutputTokens += usage.OutputTokens
-			a.result.CacheCreationTokens += usage.CacheCreationInputTokens
-			a.result.CacheReadTokens += usage.CacheReadInputTokens
-
 			// File-less sub-agents carry token usage but no model name, so price
 			// them at the main session model they were spawned under. If the main
 			// session itself has no resolvable model, pricingForModel treats the
 			// empty name as an expected sentinel (zero cost, DEBUG, no WARN).
 			pricing := pricingForModel(a.log, a.mainModel)
-			cost := CalculateTotalCost(pricing, usage)
-			a.result.EstimatedCostUSD = a.result.EstimatedCostUSD.Add(cost)
-			a.accumulateV2(a.mainModel, usage.Speed == SpeedFast, usage, cost)
+			a.accumulateV2(a.mainModel, usage.Speed == SpeedFast, usage, CalculateTotalCost(pricing, usage))
 		}
 	}
 }

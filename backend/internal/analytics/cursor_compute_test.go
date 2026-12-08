@@ -194,8 +194,8 @@ func TestComputeFromCursorRolloutAlwaysWritesEmptyTokensV2(t *testing.T) {
 	if result.TokensV2.TotalCostUSD != "0" {
 		t.Errorf("TokensV2.TotalCostUSD = %q, want %q", result.TokensV2.TotalCostUSD, "0")
 	}
-	if result.InputTokens != 0 || result.OutputTokens != 0 {
-		t.Errorf("token counts must be zero, got input=%d output=%d", result.InputTokens, result.OutputTokens)
+	if v2Tot(result.TokensV2).Input != 0 || v2Tot(result.TokensV2).Output != 0 {
+		t.Errorf("token counts must be zero, got input=%d output=%d", v2Tot(result.TokensV2).Input, v2Tot(result.TokensV2).Output)
 	}
 }
 

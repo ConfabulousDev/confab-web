@@ -328,19 +328,19 @@ func TestComputeFromCodexRollout_TokenCost_GPT5(t *testing.T) {
 	}
 
 	// Adapter must subtract cached from input: uncached = 10000 - 4000 = 6000.
-	if out.InputTokens != 6000 {
-		t.Errorf("InputTokens = %d, want 6000 (10000 raw - 4000 cached)", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 6000 {
+		t.Errorf("TotalInput = %d, want 6000 (10000 raw - 4000 cached)", v2Tot(out.TokensV2).Input)
 	}
-	if out.CacheReadTokens != 4000 {
-		t.Errorf("CacheReadTokens = %d, want 4000", out.CacheReadTokens)
+	if v2Tot(out.TokensV2).CacheRead != 4000 {
+		t.Errorf("TotalCacheRead = %d, want 4000", v2Tot(out.TokensV2).CacheRead)
 	}
-	if out.CacheCreationTokens != 0 {
-		t.Errorf("CacheCreationTokens = %d, want 0 (OpenAI doesn't charge cache writes)", out.CacheCreationTokens)
+	if v2Tot(out.TokensV2).CacheCreation != 0 {
+		t.Errorf("TotalCacheCreation = %d, want 0 (OpenAI doesn't charge cache writes)", v2Tot(out.TokensV2).CacheCreation)
 	}
 	// CF-471: OutputTokens passes the wire value through unchanged.
 	// reasoning_output_tokens is a subset of output_tokens, not additive.
-	if out.OutputTokens != 2000 {
-		t.Errorf("OutputTokens = %d, want 2000 (wire output_tokens; reasoning is a subset)", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 2000 {
+		t.Errorf("TotalOutput = %d, want 2000 (wire output_tokens; reasoning is a subset)", v2Tot(out.TokensV2).Output)
 	}
 
 	// Cost: uncached_input*1.25 + cached*0.125 + output*10 per million.
@@ -348,8 +348,8 @@ func TestComputeFromCodexRollout_TokenCost_GPT5(t *testing.T) {
 	//     = (7500 + 500 + 20000) / 1_000_000
 	//     = 0.028
 	want := decimal.NewFromFloat(0.028)
-	if out.EstimatedCostUSD.Sub(want).Abs().GreaterThan(decimal.NewFromFloat(0.001)) {
-		t.Errorf("EstimatedCostUSD = %s, want ~0.028", out.EstimatedCostUSD)
+	if v2Tot(out.TokensV2).Cost.Sub(want).Abs().GreaterThan(decimal.NewFromFloat(0.001)) {
+		t.Errorf("TotalCostUSD = %s, want ~0.028", v2Tot(out.TokensV2).Cost)
 	}
 }
 
@@ -367,8 +367,8 @@ func TestComputeFromCodexRollout_UnknownModel(t *testing.T) {
 	if out == nil {
 		t.Fatal("ComputeFromCodexRollout returned nil")
 	}
-	if !out.EstimatedCostUSD.IsZero() {
-		t.Errorf("EstimatedCostUSD = %s, want 0 for unknown model", out.EstimatedCostUSD)
+	if !v2Tot(out.TokensV2).Cost.IsZero() {
+		t.Errorf("TotalCostUSD = %s, want 0 for unknown model", v2Tot(out.TokensV2).Cost)
 	}
 }
 

@@ -20,7 +20,7 @@ func TestParseInvalidateCardsRequest_Success(t *testing.T) {
 	req := &InvalidateCardsRequest{
 		StartDate: "2026-04-01T00:00:00+02:00",
 		EndDate:   "2026-04-10T00:00:00Z",
-		CardTypes: []string{"session_card_tokens", analytics.SessionTitleInvalidationTarget},
+		CardTypes: []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
 		Providers: []string{models.ProviderClaudeCode},
 		Reason:    "  pricing fix  ",
 		DryRun:    &falseVal,
@@ -55,7 +55,7 @@ func TestParseInvalidateCardsRequest_Success(t *testing.T) {
 func TestParseInvalidateCardsRequest_Defaults(t *testing.T) {
 	out, dryRun, _, err := parseInvalidateCardsRequest(&InvalidateCardsRequest{
 		StartDate: "2026-04-01T00:00:00Z",
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "r",
 	})
 	if err != nil {
@@ -73,7 +73,7 @@ func TestParseInvalidateCardsRequest_Defaults(t *testing.T) {
 }
 
 func TestParseInvalidateCardsRequest_ReasonLengthBoundary(t *testing.T) {
-	base := InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens"}}
+	base := InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens_v2"}}
 
 	ok := base
 	ok.Reason = strings.Repeat("a", maxReasonLen)
@@ -97,32 +97,32 @@ func TestParseInvalidateCardsRequest_Errors(t *testing.T) {
 	}{
 		{
 			name:    "whitespace start_date",
-			req:     InvalidateCardsRequest{StartDate: "   ", CardTypes: []string{"session_card_tokens"}, Reason: "r"},
+			req:     InvalidateCardsRequest{StartDate: "   ", CardTypes: []string{"session_card_tokens_v2"}, Reason: "r"},
 			wantErr: "start_date is required",
 		},
 		{
 			name:    "unparseable end_date",
-			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", EndDate: "2026-04-10", CardTypes: []string{"session_card_tokens"}, Reason: "r"},
+			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", EndDate: "2026-04-10", CardTypes: []string{"session_card_tokens_v2"}, Reason: "r"},
 			wantErr: "timestamp must include timezone (Z or ±hh:mm): 2026-04-10",
 		},
 		{
 			name:    "end equal to start",
-			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", EndDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens"}, Reason: "r"},
+			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", EndDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens_v2"}, Reason: "r"},
 			wantErr: "end_date must be after start_date",
 		},
 		{
 			name:    "unknown card type",
-			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens", "nope"}, Reason: "r"},
+			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens_v2", "nope"}, Reason: "r"},
 			wantErr: "unknown card_type: nope",
 		},
 		{
 			name:    "legacy provider alias",
-			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens"}, Providers: []string{models.ProviderClaudeCodeLegacy}, Reason: "r"},
+			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens_v2"}, Providers: []string{models.ProviderClaudeCodeLegacy}, Reason: "r"},
 			wantErr: "unknown provider: " + models.ProviderClaudeCodeLegacy,
 		},
 		{
 			name:    "whitespace reason",
-			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens"}, Reason: " \t "},
+			req:     InvalidateCardsRequest{StartDate: "2026-04-01T00:00:00Z", CardTypes: []string{"session_card_tokens_v2"}, Reason: " \t "},
 			wantErr: "reason is required",
 		},
 	}
