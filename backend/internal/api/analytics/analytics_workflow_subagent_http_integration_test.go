@@ -79,15 +79,16 @@ func TestGetSessionAnalytics_WorkflowSubagent_HTTP_Integration(t *testing.T) {
 
 		var result analytics.AnalyticsResponse
 		testutil.ParseJSON(t, resp, &result)
+		tokens := requireTokensV2(t, result)
 
 		// Main 100 + subagent 700 = 800 input; 50 + 300 = 350 output.
 		// The journal contributes nothing; the async_launched main result is not
 		// double-counted on top of the agent file.
-		if result.Tokens.Input != 800 {
-			t.Errorf("Tokens.Input = %d, want 800 (main 100 + workflow subagent 700, journal excluded, no double count)", result.Tokens.Input)
+		if tokens.TotalInput != 800 {
+			t.Errorf("tokens_v2.total_input = %d, want 800 (main 100 + workflow subagent 700, journal excluded, no double count)", tokens.TotalInput)
 		}
-		if result.Tokens.Output != 350 {
-			t.Errorf("Tokens.Output = %d, want 350 (main 50 + workflow subagent 300)", result.Tokens.Output)
+		if tokens.TotalOutput != 350 {
+			t.Errorf("tokens_v2.total_output = %d, want 350 (main 50 + workflow subagent 300)", tokens.TotalOutput)
 		}
 	})
 }

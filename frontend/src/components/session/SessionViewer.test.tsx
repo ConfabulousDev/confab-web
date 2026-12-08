@@ -150,9 +150,6 @@ function makeSession(overrides: Partial<SessionDetail> = {}): SessionDetail {
 const codexAnalytics: SessionAnalytics = {
   computed_at: '2026-05-13T01:01:00Z',
   computed_lines: 10,
-  tokens: { input: 800, output: 200, cache_creation: 0, cache_read: 200 },
-  cost: { estimated_usd: '0.0123' },
-  compaction: { auto: 0, manual: 0 },
   cards: {
     tokens_v2: makeTokensV2Fixture(
       'codex',

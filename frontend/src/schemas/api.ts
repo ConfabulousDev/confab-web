@@ -174,23 +174,6 @@ export const GitHubLinksResponseSchema = z.object({
 // Analytics Schemas
 // ============================================================================
 
-const TokenStatsSchema = z.object({
-  input: z.number(),
-  output: z.number(),
-  cache_creation: z.number(),
-  cache_read: z.number(),
-});
-
-const CostStatsSchema = z.object({
-  estimated_usd: z.string().refine((s) => /^-?\d+(\.\d+)?$/.test(s), { message: 'Invalid decimal' }), // Decimal serialized as string from backend
-});
-
-const CompactionInfoSchema = z.object({
-  auto: z.number(),
-  manual: z.number(),
-  avg_time_ms: z.number().nullable().optional(),
-});
-
 // Card data schemas for the cards-based format
 // tokens_v2: hierarchical per-provider per-model breakdown. Built for all
 // providers (7eje): Claude/Codex key by_provider on the canonical agent id with
@@ -370,11 +353,7 @@ const AnalyticsCardsSchema = z.object({
 export const SessionAnalyticsSchema = z.object({
   computed_at: z.string(), // ISO timestamp when analytics were computed
   computed_lines: z.number(), // Line count when analytics were computed
-  // Legacy flat format (deprecated - use cards instead)
-  tokens: TokenStatsSchema,
-  cost: CostStatsSchema,
-  compaction: CompactionInfoSchema,
-  // New cards-based format (optional for empty analytics)
+  // Per-card payloads (optional for empty analytics)
   cards: AnalyticsCardsSchema.optional().nullable(),
   // Per-card errors (graceful degradation): maps card key to error message.
   // Only "smart_recap" is set today (a failed recap generation).

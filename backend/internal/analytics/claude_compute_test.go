@@ -177,8 +177,7 @@ func TestToCards(t *testing.T) {
 func TestCardsToResponse(t *testing.T) {
 	avgTime := 5000
 	cards := &Cards{
-		// The deprecated top-level Tokens/Cost are derived from the tokens_v2
-		// top-level scalars, so seed v2 with provider data.
+		// tokens_v2 is served only with provider data, so seed it.
 		TokensV2: &TokensV2CardRecord{
 			UpToLine: 1500,
 			Data: TokensV2Data{
@@ -211,27 +210,10 @@ func TestCardsToResponse(t *testing.T) {
 
 	response := cards.ToResponse()
 
-	// Check legacy flat format
 	if response.ComputedLines != 1500 {
 		t.Errorf("ComputedLines = %d, want 1500", response.ComputedLines)
 	}
-	if response.Tokens.Input != 1000 {
-		t.Errorf("Tokens.Input = %d, want 1000", response.Tokens.Input)
-	}
-	if response.Tokens.Output != 500 {
-		t.Errorf("Tokens.Output = %d, want 500", response.Tokens.Output)
-	}
-	if !response.Cost.EstimatedUSD.Equal(decimal.NewFromFloat(1.50)) {
-		t.Errorf("Cost.EstimatedUSD = %s, want 1.50", response.Cost.EstimatedUSD)
-	}
-	if response.Compaction.Auto != 2 {
-		t.Errorf("Compaction.Auto = %d, want 2", response.Compaction.Auto)
-	}
-	if *response.Compaction.AvgTimeMs != 5000 {
-		t.Errorf("Compaction.AvgTimeMs = %d, want 5000", *response.Compaction.AvgTimeMs)
-	}
 
-	// Check new cards format
 	if response.Cards == nil {
 		t.Fatal("Cards should not be nil")
 	}
@@ -244,9 +226,13 @@ func TestCardsToResponse(t *testing.T) {
 		t.Error("ToResponse must not emit the removed flat tokens card")
 	}
 
-	// Verify tokens_v2 card is present (provider data → served).
-	if _, ok := response.Cards["tokens_v2"].(TokensV2Data); !ok {
+	// Verify tokens_v2 card is present (provider data → served) with the totals.
+	v2, ok := response.Cards["tokens_v2"].(TokensV2Data)
+	if !ok {
 		t.Fatal("tokens_v2 card not found or wrong type")
+	}
+	if v2.TotalInput != 1000 || v2.TotalOutput != 500 || v2.TotalCostUSD != "1.5" {
+		t.Errorf("tokens_v2 totals = input %d / output %d / cost %s, want 1000/500/1.5", v2.TotalInput, v2.TotalOutput, v2.TotalCostUSD)
 	}
 
 	// Verify session card (now includes compaction)
@@ -256,6 +242,9 @@ func TestCardsToResponse(t *testing.T) {
 	}
 	if session.CompactionAuto != 2 {
 		t.Errorf("cards.session.CompactionAuto = %d, want 2", session.CompactionAuto)
+	}
+	if session.CompactionAvgTimeMs == nil || *session.CompactionAvgTimeMs != 5000 {
+		t.Errorf("cards.session.CompactionAvgTimeMs = %v, want 5000", session.CompactionAvgTimeMs)
 	}
 
 	// Verify tools card

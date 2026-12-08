@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SessionDetailSchema, SessionListResponseSchema } from './api';
+import { SessionAnalyticsSchema, SessionDetailSchema, SessionListResponseSchema } from './api';
 
 const baseDetail = {
   id: '123e4567-e89b-12d3-a456-426614174000',
@@ -56,5 +56,34 @@ describe('SessionListResponseSchema access_type', () => {
 
   it.each(['public_share', 'recipient'])('rejects %s', (accessType) => {
     expect(SessionListResponseSchema.safeParse(listWith(accessType)).success).toBe(false);
+  });
+});
+
+describe('SessionAnalyticsSchema deprecated flat fields', () => {
+  const minimal = { computed_at: '2026-01-02T03:01:00Z', computed_lines: 101, cards: {} };
+
+  it('parses an analytics response without top-level tokens/cost/compaction', () => {
+    const result = SessionAnalyticsSchema.safeParse(minimal);
+    expect(result.success).toBe(true);
+  });
+
+  it('still parses an older response that sends them, and drops them', () => {
+    const legacy = {
+      ...minimal,
+      tokens: { input: 1, output: 2, cache_creation: 3, cache_read: 4 },
+      cost: { estimated_usd: '0.01' },
+      compaction: { auto: 1, manual: 0 },
+    };
+    const result = SessionAnalyticsSchema.safeParse(legacy);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).not.toHaveProperty('tokens');
+      expect(result.data).not.toHaveProperty('cost');
+      expect(result.data).not.toHaveProperty('compaction');
+    }
+  });
+
+  it('still rejects a response missing computed_lines', () => {
+    expect(SessionAnalyticsSchema.safeParse({ ...minimal, computed_lines: undefined }).success).toBe(false);
   });
 });

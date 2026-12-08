@@ -169,8 +169,8 @@ const mockMessages: TranscriptLine[] = [
   mockAssistantMessage2,
 ];
 
-// Helper to create analytics with both legacy and cards format. Serves a
-// tokens_v2 card (the sole tokens card) built from the base totals.
+// Helper to create analytics cards from flat base totals. Serves a tokens_v2
+// card (the sole tokens card) built from the base totals.
 function createAnalytics(base: {
   computed_at: string;
   computed_lines: number;
@@ -204,7 +204,8 @@ function createAnalytics(base: {
   const assistantMessages = base.session?.assistant_messages ?? assistantTurns;
 
   return {
-    ...base,
+    computed_at: base.computed_at,
+    computed_lines: base.computed_lines,
     cards: {
       tokens_v2: makeTokensV2Fixture('claude-code', 'sonnet-4', base.tokens, base.cost.estimated_usd),
       session: {

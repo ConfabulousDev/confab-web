@@ -1,20 +1,6 @@
 {
   "computed_at": "2026-01-02T03:01:00Z",
   "computed_lines": 101,
-  "tokens": {
-    "input": 1000,
-    "output": 2000,
-    "cache_creation": 300,
-    "cache_read": 4000
-  },
-  "cost": {
-    "estimated_usd": "1.2345"
-  },
-  "compaction": {
-    "auto": 20,
-    "manual": 21,
-    "avg_time_ms": 22
-  },
   "cards": {
     "agents_and_skills": {
       "agent_invocations": 61,

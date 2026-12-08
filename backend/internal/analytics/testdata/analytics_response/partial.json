@@ -1,19 +1,6 @@
 {
   "computed_at": "2026-01-02T03:20:00Z",
   "computed_lines": 9,
-  "tokens": {
-    "input": 0,
-    "output": 0,
-    "cache_creation": 0,
-    "cache_read": 0
-  },
-  "cost": {
-    "estimated_usd": "0"
-  },
-  "compaction": {
-    "auto": 0,
-    "manual": 0
-  },
   "cards": {
     "conversation": {
       "user_turns": 3,
