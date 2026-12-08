@@ -1,25 +1,5 @@
 .chartContainer { composes: chartContainer from './trendsChart.module.css'; }
 .chartLabel { composes: chartLabel from './trendsChart.module.css'; }
-.tooltip { composes: tooltip from './trendsChart.module.css'; }
-.tooltipDate { composes: tooltipDate from './trendsChart.module.css'; }
-.tooltipValue { composes: tooltipValue from './trendsChart.module.css'; }
-.tooltipRow { composes: tooltipRow from './trendsChart.module.css'; }
-.tooltipDot { composes: tooltipDot from './trendsChart.module.css'; }
-
-.tooltipBreakdown {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-border);
-}
-
-.tooltipProviderLabel {
-  color: var(--color-text-secondary);
-}
-
-.tooltipProviderValue {
-  /* Color is owned by CostAmount (--color-cost); keep layout only. */
-  margin-left: auto;
-}
 
 /* Prominent top-level "Total Cost" row above the per-provider stack.
    Deliberately larger than the nested per-provider Cost row so the

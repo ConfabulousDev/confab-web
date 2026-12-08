@@ -15,8 +15,8 @@ Analytics card components for the session summary panel. Each card visualizes on
 | `SessionCard.tsx` | Session metadata: message counts, duration, models (via shared `formatModelDisplayName`), compaction stats. Provider copy comes from the adapter (CF-437, wtg6): the Messages tooltip's `userMessagesTooltip` and, in `sessionCardBreakdown.ts`, the `reasoningLabel` bar name (default Thinking) and the `collapsesEqualToolResults` rule that hides an equal Tool results bar (Codex) |
 | `ConversationCard.tsx` | Turn-based metrics: user/assistant turns, avg response time, token speed (output tokens/sec, CF-525), utilization. `tokenSpeed` is precomputed by the registry's `getExtraProps(ctx)` (it needs the Tokens card's `output` plus this card's `total_assistant_duration_ms`), so the card stays presentational. For unmeasured providers (`!isTokensMeasurable(provider)` — Cursor), per-turn timing fields are null on the wire; instead of five "Not available" rows the card renders the adapter's `conversationTimingUnavailableNote` as a `CardWrapper` footer (zsk4) and shows only its real rows (user prompts; token speed as "—"). |
 | `CodeActivityCard.tsx` | Code activity: distinct files read/modified, lines added/removed, Languages chart (keys are language labels such as `typescript` or `other`, counted as distinct files; exported `LanguageTooltip` shows the label as-is — h207). Row tooltips from the adapter's `codeActivityTooltips` (Codex: CF-439, m2ky). Hidden by the registry gate when there is no file or search activity |
-| `ToolsCard.tsx` | Tool usage stats: per-tool success/error counts. Exports `prepareChartData` for testing. Defensively filters orphan `<unknown>` entries so a literal `<unknown>` bar never paints, even for stale ComputeResults predating the CF-438 backend skip. |
-| `AgentsAndSkillsCard.tsx` | Agent and skill invocation counts with per-type breakdown. Provider-agnostic copy: Claude buckets by `subagent_type`, Codex (CF-443) buckets by `agent_role` (`"default"`, `"explorer"`). Renders for both providers via the registry's `agent_invocations + skill_invocations > 0` gate. |
+| `ToolsCard.tsx` | Tool usage stats: per-tool success/error counts, drawn by the shared `charts/SuccessErrorBarChart` with MCP tools labelled by `formatToolName`. Its row prep drops orphan `<unknown>` entries, so a literal `<unknown>` bar never paints, even for stale ComputeResults predating the CF-438 backend skip. |
+| `AgentsAndSkillsCard.tsx` | Agent and skill invocation counts with per-type breakdown. Provider-agnostic copy: Claude buckets by `subagent_type`, Codex (CF-443) buckets by `agent_role` (`"default"`, `"explorer"`). Renders for both providers via the registry's `agent_invocations + skill_invocations > 0` gate. Agents and skills share one `charts/SuccessErrorBarChart` (compact density, colours and tooltip badge from `utils/agentSkillChart`), shown only when it has rows. |
 | `RedactionsCard.tsx` | Redaction counts by type (shown only when redactions exist) |
 | `WorkflowsCard.tsx` | Per-run workflow subagent aggregates (CF-534): one row per run labelled `Run 1…N` (opaque `run_id` in hover title), showing agent count, a token subtotal, cost, an activity-span duration, and a `succeeded/total completed` count when the run journal was uploaded (`has_journal`). Backend-sourced (`cards.workflows`); hidden when there are no runs. |
 | `SmartRecapCard.tsx` | AI-generated session recap with actionable suggestions and deep links. `MessageLink` short-circuits when `item.message_id` is empty — this is the intentional state for Codex sessions (Codex rollout JSONL has no stable per-message id; the backend `prepareCodexTranscript` synthesizes ids only for the LLM's internal use, and `codexProvider.ClearMessageIDs()` zeroes them before the card is saved). Claude sessions render the icon link; Codex sessions render plain text. The subtitle shows `time · <LLM vendor glyph> model · quota`: a local `LLM_VENDORS` map keyed by `llm_provider` (`anthropic` → `ClaudeCodeIcon`, `openai` → `CodexIcon`) renders the glyph with `role="img"` + `aria-label`/`title` "Anthropic"/"OpenAI" (pedp). This map is keyed by **LLM vendor**, not coding agent — do not fold it into `utils/providers.ts`. |
@@ -109,7 +109,7 @@ See the `/add-session-card` skill for a full step-by-step playbook including bac
 - `registry.test.ts` -- Registry ordering, no `*ForRegistry` wrappers, `isCardVisible` gates (default and per-card, incl. Smart Recap's ctx cases), `getExtraProps` for Smart Recap and Conversation
 - `SessionCard.test.tsx` -- Duration/model/messages formatting, compaction rows
 - `ConversationCard.test.tsx` -- Per-field nullability and duration formatting
-- `ToolsCard.test.tsx` -- Subtitle pluralization, empty-state hiding, tooltip payload
+- `ToolsCard.test.tsx` -- Subtitle pluralization, loading/error states, the CF-438 `<unknown>` row filter
 - `AgentsAndSkillsCard.test.tsx` -- Loading/error/empty paths, agent+skill legend
 - `RedactionsCard.test.tsx` -- Sort-by-count ordering, singular/plural tooltip
 - `WorkflowsCard.test.tsx` -- Per-run rows, agent-count pluralization, journal status / no-journal, empty + loading states
@@ -117,7 +117,9 @@ See the `/add-session-card` skill for a full step-by-step playbook including bac
 
 Chart-based card tests run under a global `recharts` mock in `src/test/setup.ts`
 that invokes inline `tickFormatter` and `Tooltip.content` callbacks with a
-synthetic payload so per-card `CustomTooltip` logic is exercised.
+synthetic payload so per-card `CustomTooltip` logic is exercised. The mocked
+`BarChart`/`AreaChart` also expose `data-row-count`, so a card's row prep
+(filters, caps) is assertable without real bars.
 
 ## Dependencies
 

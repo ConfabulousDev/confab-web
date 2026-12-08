@@ -1,0 +1,17 @@
+.breakdown {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.providerLabel {
+  color: var(--color-text-secondary);
+}
+
+/* A formatter may return its own coloured element (CostAmount owns
+   --color-cost); plain values take the primary text colour. */
+.providerValue {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}

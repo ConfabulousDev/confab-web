@@ -2,25 +2,11 @@ import { useMemo } from 'react';
 import { TrendsCard, StatRow } from './TrendsCard';
 import { CodeIcon, FileIcon, PlusIcon, MinusIcon } from '@/components/icons';
 import type { TrendsActivityCard as TrendsActivityCardData } from '@/schemas/api';
-import {
-  providerLabel,
-  providerChartColor,
-} from '@/utils/providers';
 import { findAdapter } from '@/providers/registry';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
+import { DailyProviderStackedChart } from '@/components/charts/DailyProviderStackedChart';
+import { formatTokenCount } from '@/utils/tokenStats';
+import { plural } from '@/utils/formatting';
 import styles from './TrendsActivityCard.module.css';
-
-// Synthetic single-stack key used when no per_provider breakdown is on the
-// wire (older backends emit `{}` for every day). Cannot collide with a
-// canonical provider id.
-const FALLBACK_STACK_KEY = '__total__';
 
 // h207: a session's Files Read/Modified count distinct files; Trends adds those
 // per-session counts up, so it is not a count of distinct files across sessions.
@@ -36,16 +22,8 @@ interface TrendsActivityCardProps {
   providersPresent: string[];
 }
 
-function formatNumber(n: number): string {
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
-}
-
-function formatChartDate(dateStr: string): string {
-  const date = new Date(dateStr + 'T00:00:00');
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+function formatSessionTotal(count: number): string {
+  return plural(count, 'session');
 }
 
 function InfoIcon({ text }: { text: string }) {
@@ -56,90 +34,29 @@ function InfoIcon({ text }: { text: string }) {
   );
 }
 
-function providerColor(providerId: string): string {
-  if (providerId === FALLBACK_STACK_KEY) return 'var(--color-accent)';
-  return providerChartColor(providerId);
-}
-
-interface ChartRow {
-  date: string;
-  total: number;
-  [providerId: string]: string | number;
-}
-
-interface TooltipPayloadEntry {
-  name: string;
-  value: number;
-  color: string;
-  payload: ChartRow;
-}
-
-interface CustomTooltipProps {
-  active?: boolean;
-  payload?: TooltipPayloadEntry[];
-  showBreakdown: boolean;
-}
-
-function CustomTooltip({ active, payload, showBreakdown }: CustomTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]!.payload;
-  const formattedDate = new Date(row.date + 'T00:00:00').toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-  const nonZero = payload.filter((p) => p.value > 0);
-
-  return (
-    <div className={styles.tooltip}>
-      <div className={styles.tooltipDate}>{formattedDate}</div>
-      <div className={styles.tooltipValue}>
-        {row.total} session{row.total !== 1 ? 's' : ''}
-      </div>
-      {showBreakdown && nonZero.length > 0 && (
-        <div className={styles.tooltipBreakdown}>
-          {nonZero.map((p) => (
-            <div key={p.name} className={styles.tooltipRow}>
-              <span className={styles.tooltipDot} style={{ background: p.color }} />
-              <span className={styles.tooltipProviderLabel}>{providerLabel(p.name)}</span>
-              <span className={styles.tooltipProviderValue}>{p.value}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCardProps) {
   // Stacked-bar series: union of canonical providers across days, alphabetical.
-  // Falls back to a single synthetic stack when no per_provider data is on the
-  // wire (older backends).
+  // With no per_provider data on the wire (older backends) the chart falls back
+  // to a single stack.
   const stackProviderIds: string[] = useMemo(() => {
-    if (!data) return [];
     const seen = new Set<string>();
-    for (const d of data.daily_session_counts) {
+    for (const d of data?.daily_session_counts ?? []) {
       for (const id of Object.keys(d.per_provider)) {
         if (d.per_provider[id] !== 0) seen.add(id);
       }
     }
-    if (seen.size > 0) return Array.from(seen).sort();
-    return data.daily_session_counts.length > 0 ? [FALLBACK_STACK_KEY] : [];
+    return Array.from(seen).sort();
   }, [data]);
 
-  const chartData: ChartRow[] = useMemo(() => {
-    if (!data) return [];
-    return data.daily_session_counts.map((d) => {
-      const row: ChartRow = { date: d.date, total: d.session_count };
-      for (const providerId of stackProviderIds) {
-        row[providerId] =
-          providerId === FALLBACK_STACK_KEY
-            ? d.session_count
-            : d.per_provider[providerId] ?? 0;
-      }
-      return row;
-    });
-  }, [data, stackProviderIds]);
+  const dailyCounts = useMemo(
+    () =>
+      (data?.daily_session_counts ?? []).map((d) => ({
+        date: d.date,
+        total: d.session_count,
+        perProvider: d.per_provider,
+      })),
+    [data],
+  );
 
   if (!data) return null;
 
@@ -152,10 +69,7 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
     ? `${FILES_SUMMED_NOTE}\n${filesReadCaveat}`
     : FILES_SUMMED_NOTE;
 
-  const hasChartData = chartData.length > 1;
-  // Fallback path always emits exactly one stack key, so length > 1 implies
-  // real per-provider stacking and the breakdown is meaningful.
-  const tooltipShowBreakdown = stackProviderIds.length > 1;
+  const hasChartData = dailyCounts.length > 1;
 
   return (
     <TrendsCard title="Code Activity" icon={CodeIcon}>
@@ -163,7 +77,7 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
         label="Files Read"
         value={
           <>
-            {formatNumber(data.total_files_read)}
+            {formatTokenCount(data.total_files_read)}
             <InfoIcon text={filesReadNote} />
           </>
         }
@@ -173,7 +87,7 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
         label="Files Modified"
         value={
           <>
-            {formatNumber(data.total_files_modified)}
+            {formatTokenCount(data.total_files_modified)}
             <InfoIcon text={FILES_SUMMED_NOTE} />
           </>
         }
@@ -181,46 +95,26 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
       />
       <StatRow
         label="Lines Added"
-        value={`+${formatNumber(data.total_lines_added)}`}
+        value={`+${formatTokenCount(data.total_lines_added)}`}
         icon={PlusIcon}
       />
       <StatRow
         label="Lines Removed"
-        value={`-${formatNumber(data.total_lines_removed)}`}
+        value={`-${formatTokenCount(data.total_lines_removed)}`}
         icon={MinusIcon}
       />
 
       {hasChartData && (
         <div className={styles.chartContainer}>
           <div className={styles.chartLabel}>Sessions per Day</div>
-          <ResponsiveContainer width="100%" height={140}>
-            <BarChart data={chartData} margin={{ top: 8, right: 0, left: 0, bottom: 24 }}>
-              <XAxis
-                dataKey="date"
-                tickFormatter={formatChartDate}
-                tick={{ fontSize: 10, fill: 'var(--color-text-muted)' }}
-                axisLine={false}
-                tickLine={false}
-                angle={-45}
-                textAnchor="end"
-                height={40}
-              />
-              <YAxis hide domain={[0, 'dataMax']} />
-              <Tooltip
-                content={<CustomTooltip showBreakdown={tooltipShowBreakdown} />}
-                cursor={{ fill: 'var(--color-bg-hover)', opacity: 0.5 }}
-              />
-              {stackProviderIds.map((providerId) => (
-                <Bar
-                  key={providerId}
-                  dataKey={providerId}
-                  stackId="sessions"
-                  fill={providerColor(providerId)}
-                  isAnimationActive={false}
-                />
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
+          <DailyProviderStackedChart
+            days={dailyCounts}
+            providerIds={stackProviderIds}
+            height={140}
+            fallbackColor="var(--color-accent)"
+            formatTotal={formatSessionTotal}
+            formatValue={String}
+          />
         </div>
       )}
     </TrendsCard>

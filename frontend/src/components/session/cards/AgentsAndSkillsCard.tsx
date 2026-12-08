@@ -3,87 +3,10 @@ import { useCardState } from './useCardState';
 import { UsersIcon, ZapIcon } from '@/components/icons';
 import type { AgentsAndSkillsCardData } from '@/schemas/api';
 import type { CardProps } from './types';
-import { TruncatedYAxisTick } from '@/components/charts/TruncatedYAxisTick';
-import { AGENT_SKILL_COLORS, type ChartDataItem } from '@/utils/agentSkillChart';
-import { truncatedYAxisWidth } from '@/utils/chartLabels';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-} from 'recharts';
+import { SuccessErrorBarChart } from '@/components/charts/SuccessErrorBarChart';
+import { byTotalDesc, toSuccessErrorRows } from '@/components/charts/successErrorRows';
+import { AGENT_SKILL_COLORS, agentSkillBadge, agentSkillColors } from '@/utils/agentSkillChart';
 import styles from './AgentsAndSkillsCard.module.css';
-
-function prepareChartData(
-  agentStats: Record<string, { success: number; errors: number }>,
-  skillStats: Record<string, { success: number; errors: number }>
-): ChartDataItem[] {
-  const agentData: ChartDataItem[] = Object.entries(agentStats).map(([name, stats]) => ({
-    name,
-    success: stats.success,
-    errors: stats.errors,
-    total: stats.success + stats.errors,
-    type: 'agent' as const,
-  }));
-
-  const skillData: ChartDataItem[] = Object.entries(skillStats).map(([name, stats]) => ({
-    name,
-    success: stats.success,
-    errors: stats.errors,
-    total: stats.success + stats.errors,
-    type: 'skill' as const,
-  }));
-
-  // Combine and sort by total (longest bar first)
-  return [...agentData, ...skillData].sort((a, b) => b.total - a.total);
-}
-
-interface CustomTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    name: string;
-    value: number;
-    dataKey: string;
-    color: string;
-    payload: ChartDataItem;
-  }>;
-}
-
-function CustomTooltip({ active, payload }: CustomTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-
-  const firstPayload = payload[0];
-  if (!firstPayload) return null;
-  const item = firstPayload.payload;
-  const success = payload.find((p) => p.dataKey === 'success')?.value ?? 0;
-  const errors = payload.find((p) => p.dataKey === 'errors')?.value ?? 0;
-  const total = success + errors;
-  const typeLabel = item.type === 'agent' ? 'Agent' : 'Skill';
-  const colors = AGENT_SKILL_COLORS[item.type];
-
-  return (
-    <div className={styles.tooltip}>
-      <div className={styles.tooltipTitle}>
-        {item.name}
-        <span className={styles.tooltipType}>{typeLabel}</span>
-      </div>
-      <div className={styles.tooltipRow}>
-        <span className={styles.tooltipDot} style={{ backgroundColor: colors.success }} />
-        <span>Success: {success}</span>
-      </div>
-      {errors > 0 && (
-        <div className={styles.tooltipRow}>
-          <span className={styles.tooltipDot} style={{ backgroundColor: colors.error }} />
-          <span>Errors: {errors}</span>
-        </div>
-      )}
-      <div className={styles.tooltipTotal}>Total: {total}</div>
-    </div>
-  );
-}
 
 export function AgentsAndSkillsCard({ data, loading, error }: CardProps<AgentsAndSkillsCardData>) {
   const guard = useCardState(data, loading, error, { title: 'Agents and Skills', icon: UsersIcon });
@@ -91,19 +14,11 @@ export function AgentsAndSkillsCard({ data, loading, error }: CardProps<AgentsAn
 
   if (!data) return null;
 
-  const chartData = prepareChartData(data.agent_stats, data.skill_stats);
-
-  // Calculate dynamic height based on number of items (24px per item, min 80px)
-  const chartHeight = Math.max(80, chartData.length * 24);
-
-  const yAxisWidth = truncatedYAxisWidth(
-    chartData.map((d) => d.name),
-    6,
-  );
-
-  // Find max value for integer ticks
-  const maxTotal = Math.max(...chartData.map((d) => d.total));
-  const tickCount = Math.min(maxTotal + 1, 6); // Max 6 ticks
+  // Agents and skills share one chart, longest bar first.
+  const chartData = [
+    ...toSuccessErrorRows(data.agent_stats, { type: 'agent' }),
+    ...toSuccessErrorRows(data.skill_stats, { type: 'skill' }),
+  ].sort(byTotalDesc);
 
   return (
     <CardWrapper title="Agents and Skills" icon={UsersIcon}>
@@ -123,52 +38,12 @@ export function AgentsAndSkillsCard({ data, loading, error }: CardProps<AgentsAn
             </div>
           </div>
 
-          <div className={styles.chartContainer} style={{ height: chartHeight }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={chartData}
-                layout="vertical"
-                margin={{ top: 0, right: 24, left: 0, bottom: 0 }}
-                barSize={14}
-              >
-                <XAxis
-                  type="number"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={maxTotal > 2 ? { fontSize: 10, fill: 'var(--color-text-tertiary)' } : false}
-                  tickCount={tickCount}
-                  allowDecimals={false}
-                  tickFormatter={(value) => (value === 0 ? '' : String(Math.floor(value)))}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={<TruncatedYAxisTick />}
-                  width={yAxisWidth}
-                  interval={0}
-                />
-                <Tooltip
-                  content={<CustomTooltip />}
-                  cursor={{ fill: 'var(--color-bg-hover)', opacity: 0.5 }}
-                  wrapperStyle={{ zIndex: 9999, pointerEvents: 'none', transition: 'none' }}
-                  allowEscapeViewBox={{ x: true, y: true }}
-                  isAnimationActive={false}
-                />
-                <Bar dataKey="success" stackId="stack" radius={[2, 2, 2, 2]} isAnimationActive={false}>
-                  {chartData.map((entry, index) => (
-                    <Cell key={`success-${index}`} fill={AGENT_SKILL_COLORS[entry.type].success} />
-                  ))}
-                </Bar>
-                <Bar dataKey="errors" stackId="stack" radius={[2, 2, 2, 2]} isAnimationActive={false}>
-                  {chartData.map((entry, index) => (
-                    <Cell key={`error-${index}`} fill={AGENT_SKILL_COLORS[entry.type].error} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <SuccessErrorBarChart
+            rows={chartData}
+            colorsFor={agentSkillColors}
+            badgeFor={agentSkillBadge}
+            density="compact"
+          />
         </>
       )}
     </CardWrapper>

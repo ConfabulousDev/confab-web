@@ -28,9 +28,17 @@ vi.mock('recharts', async () => {
   type AnyProps = { children?: React.ReactNode };
   const Passthrough = ({ children }: AnyProps) =>
     React.createElement('div', { 'data-testid': 'recharts-stub' }, children);
+  // Charts also surface how many data rows they were handed, so a card's row
+  // prep (filters, caps) is observable without real bars.
+  const ChartStub = ({ children, data }: AnyProps & { data?: readonly unknown[] }) =>
+    React.createElement(
+      'div',
+      { 'data-testid': 'recharts-stub', 'data-row-count': data?.length },
+      children,
+    );
 
-  // Synthetic payload covers both card CustomTooltip shapes (`success`/`errors`
-  // dataKeys, plus the per-row `payload.payload` with name/displayName/type).
+  // Synthetic payload covers the card tooltip shapes (`success`/`errors`
+  // dataKeys, plus the per-row `payload.payload` fields the tooltips read).
   const tooltipPayload = [
     {
       value: 1,
@@ -39,7 +47,6 @@ vi.mock('recharts', async () => {
       color: '#000',
       payload: {
         name: 'sample',
-        displayName: 'sample',
         success: 1,
         errors: 0,
         total: 1,
@@ -57,7 +64,6 @@ vi.mock('recharts', async () => {
       color: '#000',
       payload: {
         name: 'sample',
-        displayName: 'sample',
         success: 1,
         errors: 0,
         total: 1,
@@ -109,9 +115,9 @@ vi.mock('recharts', async () => {
 
   return {
     ResponsiveContainer: Passthrough,
-    BarChart: Passthrough,
+    BarChart: ChartStub,
     Bar: () => null,
-    AreaChart: Passthrough,
+    AreaChart: ChartStub,
     Area: () => null,
     XAxis: (props: AxisProps) => Axis({ ...props, 'data-testid': 'recharts-xaxis' }),
     YAxis: (props: AxisProps) => Axis({ ...props, 'data-testid': 'recharts-yaxis' }),

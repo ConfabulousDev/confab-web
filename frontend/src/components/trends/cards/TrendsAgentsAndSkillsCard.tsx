@@ -1,134 +1,23 @@
 import { TrendsCard } from './TrendsCard';
 import { UsersIcon } from '@/components/icons';
 import type { TrendsAgentsAndSkillsCard as TrendsAgentsAndSkillsCardData } from '@/schemas/api';
-import { TruncatedYAxisTick } from '@/components/charts/TruncatedYAxisTick';
-import { AGENT_SKILL_COLORS, type ChartDataItem } from '@/utils/agentSkillChart';
-import { truncatedYAxisWidth } from '@/utils/chartLabels';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-} from 'recharts';
+import { SuccessErrorBarChart } from '@/components/charts/SuccessErrorBarChart';
+import { toSuccessErrorRows, type SuccessErrorRow } from '@/components/charts/successErrorRows';
+import { agentSkillBadge, agentSkillColors } from '@/utils/agentSkillChart';
 import styles from './TrendsAgentsAndSkillsCard.module.css';
 
-function prepareChartData(
-  stats: Record<string, { success: number; errors: number }>,
-  type: 'agent' | 'skill'
-): ChartDataItem[] {
-  return Object.entries(stats)
-    .map(([name, s]) => ({
-      name,
-      success: s.success,
-      errors: s.errors,
-      total: s.success + s.errors,
-      type,
-    }))
-    .sort((a, b) => b.total - a.total);
-}
+// Each section is short (often one or two rows), so it keeps a lower floor
+// than the regular preset's 120px.
+const SECTION_MIN_HEIGHT = 80;
 
-interface CustomTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    name: string;
-    value: number;
-    dataKey: string;
-    color: string;
-    payload: ChartDataItem;
-  }>;
-}
-
-function CustomTooltip({ active, payload }: CustomTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-
-  const firstPayload = payload[0];
-  if (!firstPayload) return null;
-  const item = firstPayload.payload;
-  const success = payload.find((p) => p.dataKey === 'success')?.value ?? 0;
-  const errors = payload.find((p) => p.dataKey === 'errors')?.value ?? 0;
-  const total = success + errors;
-  const typeLabel = item.type === 'agent' ? 'Agent' : 'Skill';
-  const colors = AGENT_SKILL_COLORS[item.type];
-
+function SectionChart({ rows }: { rows: SuccessErrorRow[] }) {
   return (
-    <div className={styles.tooltip}>
-      <div className={styles.tooltipTitle}>
-        {item.name}
-        <span className={styles.tooltipType}>{typeLabel}</span>
-      </div>
-      <div className={styles.tooltipRow}>
-        <span className={styles.tooltipDot} style={{ backgroundColor: colors.success }} />
-        <span>Success: {success.toLocaleString()}</span>
-      </div>
-      {errors > 0 && (
-        <div className={styles.tooltipRow}>
-          <span className={styles.tooltipDot} style={{ backgroundColor: colors.error }} />
-          <span>Errors: {errors.toLocaleString()}</span>
-        </div>
-      )}
-      <div className={styles.tooltipTotal}>Total: {total.toLocaleString()}</div>
-    </div>
-  );
-}
-
-interface SectionChartProps {
-  data: ChartDataItem[];
-}
-
-function SectionChart({ data }: SectionChartProps) {
-  const chartHeight = Math.max(80, data.length * 28);
-  const yAxisWidth = truncatedYAxisWidth(
-    data.map((d) => d.name),
-    4,
-  );
-
-  return (
-    <div className={styles.chartContainer} style={{ height: chartHeight }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          data={data}
-          layout="vertical"
-          margin={{ top: 0, right: 24, left: 0, bottom: 0 }}
-          barSize={16}
-        >
-          <XAxis
-            type="number"
-            axisLine={false}
-            tickLine={false}
-            tick={{ fontSize: 10, fill: 'var(--color-text-tertiary)' }}
-            tickFormatter={(value) => (value === 0 ? '' : value.toLocaleString())}
-          />
-          <YAxis
-            type="category"
-            dataKey="name"
-            axisLine={false}
-            tickLine={false}
-            tick={<TruncatedYAxisTick />}
-            width={yAxisWidth}
-            interval={0}
-          />
-          <Tooltip
-            content={<CustomTooltip />}
-            cursor={{ fill: 'var(--color-bg-hover)', opacity: 0.5 }}
-            wrapperStyle={{ transition: 'none' }}
-            isAnimationActive={false}
-          />
-          <Bar dataKey="success" stackId="stack" radius={[2, 2, 2, 2]} isAnimationActive={false}>
-            {data.map((entry, index) => (
-              <Cell key={`success-${index}`} fill={AGENT_SKILL_COLORS[entry.type].success} />
-            ))}
-          </Bar>
-          <Bar dataKey="errors" stackId="stack" radius={[2, 2, 2, 2]} isAnimationActive={false}>
-            {data.map((entry, index) => (
-              <Cell key={`error-${index}`} fill={AGENT_SKILL_COLORS[entry.type].error} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <SuccessErrorBarChart
+      rows={rows}
+      colorsFor={agentSkillColors}
+      badgeFor={agentSkillBadge}
+      minHeight={SECTION_MIN_HEIGHT}
+    />
   );
 }
 
@@ -142,8 +31,8 @@ export function TrendsAgentsAndSkillsCard({ data }: TrendsAgentsAndSkillsCardPro
   const totalInvocations = data.total_agent_invocations + data.total_skill_invocations;
   if (totalInvocations === 0) return null;
 
-  const agentChartData = prepareChartData(data.agent_stats, 'agent');
-  const skillChartData = prepareChartData(data.skill_stats, 'skill');
+  const agentChartData = toSuccessErrorRows(data.agent_stats, { type: 'agent' });
+  const skillChartData = toSuccessErrorRows(data.skill_stats, { type: 'skill' });
 
   // Build subtitle
   let subtitle: string;
@@ -160,14 +49,14 @@ export function TrendsAgentsAndSkillsCard({ data }: TrendsAgentsAndSkillsCardPro
       <TrendsCard title="Agents & Skills" icon={UsersIcon} subtitle={subtitle}>
         <div className={styles.sectionHeading}>Agents</div>
         {agentChartData.length > 0 ? (
-          <SectionChart data={agentChartData} />
+          <SectionChart rows={agentChartData} />
         ) : (
           <div className={styles.emptyMessage}>None</div>
         )}
 
         <div className={styles.sectionHeading}>Skills</div>
         {skillChartData.length > 0 ? (
-          <SectionChart data={skillChartData} />
+          <SectionChart rows={skillChartData} />
         ) : (
           <div className={styles.emptyMessage}>None</div>
         )}

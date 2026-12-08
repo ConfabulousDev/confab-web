@@ -157,3 +157,16 @@ describe('TrendsActivityCard null data', () => {
     expect(container.firstChild).toBeNull();
   });
 });
+
+describe('TrendsActivityCard number formatting (s4t0)', () => {
+  it('abbreviates thousands with a lowercase k, like the Tokens card', () => {
+    render(
+      <TrendsActivityCard
+        data={makeData({ total_lines_added: 12345, total_lines_removed: 999 })}
+        providersPresent={[]}
+      />,
+    );
+    expect(screen.getByText('+12.3k')).toBeInTheDocument();
+    expect(screen.getByText('-999')).toBeInTheDocument();
+  });
+});
