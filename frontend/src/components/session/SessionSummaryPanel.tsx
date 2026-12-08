@@ -7,11 +7,9 @@ import Alert from '@/components/Alert';
 import { MoreVerticalIcon, GitHubIcon } from '@/components/icons';
 import CardGrid from '@/components/CardGrid';
 import type { SessionAnalytics, GitHubLink, AnalyticsCards } from '@/schemas/api';
-import { getOrderedCards } from './cards';
+import { getOrderedCards, isCardVisible, type CardRenderContext } from './cards';
 import GitHubLinksCard from './GitHubLinksCard';
-import { computeTokenSpeed } from '@/utils/tokenStats';
-import { isTokensMeasurable } from '@/providers/registry';
-import { DOCS_URL } from '@/utils/externalLinks';
+import { findAdapter } from '@/providers/registry';
 import styles from './SessionSummaryPanel.module.css';
 
 // Lookup maps for card grid layout classes
@@ -50,9 +48,8 @@ function describeAnalyticsError(error: Error): string {
 interface SessionSummaryPanelProps {
   sessionId: string;
   isOwner: boolean;
-  /** Session provider (e.g. "claude-code" | "codex"). Forwarded to cards that
-   *  render provider-aware copy (ConversationCard, TokensV2Card, SessionCard,
-   *  CodeActivityCard). */
+  /** Session provider (e.g. "claude-code" | "codex"). Passed to every card
+   *  (`CardProps.provider`) and selects the adapter's `unmeasuredSummaryNote`. */
   provider: string;
   /** For Storybook: pass analytics directly instead of fetching from API */
   initialAnalytics?: SessionAnalytics;
@@ -136,9 +133,6 @@ function SessionSummaryPanel({ sessionId, isOwner, provider, initialAnalytics, i
     }
   }, [sessionId, isRegenerating, initialAnalytics, forceRefetch]);
 
-  // Get cards data from the new cards-based format
-  const cards: Partial<AnalyticsCards> = analytics?.cards ?? {};
-
   // Get per-card errors for graceful degradation
   const cardErrors: Record<string, string> = analytics?.card_errors ?? {};
 
@@ -184,90 +178,61 @@ function SessionSummaryPanel({ sessionId, isOwner, provider, initialAnalytics, i
       );
     }
 
-    // Render a single card definition
+    const cards: AnalyticsCards = analytics.cards ?? {};
+    const ctx: CardRenderContext = {
+      provider,
+      cards,
+      analytics,
+      sessionId,
+      isOwner,
+      isRegenerating,
+      onRefresh: handleRegenerateSmartRecap,
+    };
+    const unmeasuredNote = findAdapter(provider)?.unmeasuredSummaryNote;
+
     const renderCard = (cardDef: (typeof orderedCards)[number]) => {
       const CardComponent = cardDef.component;
       const cardData = cards[cardDef.key] ?? null;
       const cardError = cardErrors[cardDef.key];
 
-      // Skip rendering wrapper if card wouldn't render (avoids empty grid cells)
-      // But always render if there's an error (to show the error state)
-      if (!cardError && cardDef.shouldRender && !loading && !cardDef.shouldRender(cardData)) {
-        return null;
-      }
+      // wtg6: the registry gate is the only visibility mechanism, applied even
+      // while a poll refetches (loading is true on every poll), so absent or
+      // empty cards never flash a skeleton or leave an empty grid cell. An
+      // errored card always renders, to show its error state.
+      const visible = !!cardError || isCardVisible(cardDef, cardData, ctx);
+
+      // 2qwe: the one generic slot. A provider whose adapter sets
+      // `unmeasuredSummaryNote` (Cursor) gets a subtle muted note in its own
+      // full-width row right after the Smart Recap slot (registry order 0), so
+      // the recap leads rather than a prominent banner above the whole grid.
+      // It renders whether or not the recap itself is visible.
+      const noteAfter = cardDef.key === 'smart_recap' ? unmeasuredNote : undefined;
+
+      if (!visible && !noteAfter) return null;
 
       const spanClass = SPAN_CLASSES[String(cardDef.span)] ?? '';
       const sizeClass = cardDef.size ? (SIZE_CLASSES[cardDef.size] ?? '') : '';
 
-      // Build additional props for specific cards
-      const extraProps: Record<string, unknown> = {};
-      if (cardDef.key === 'smart_recap') {
-        extraProps.sessionId = sessionId;
-        extraProps.missingReason = analytics?.smart_recap_missing_reason;
-        if (isOwner) {
-          // Only show quota to session owner (private info)
-          extraProps.quota = analytics?.smart_recap_quota;
-          // Provide refresh capability to owners
-          extraProps.onRefresh = handleRegenerateSmartRecap;
-          extraProps.isRefreshing = isRegenerating;
-        }
-      }
-      if (
-        cardDef.key === 'conversation' ||
-        cardDef.key === 'tokens_v2' ||
-        cardDef.key === 'session' ||
-        cardDef.key === 'code_activity'
-      ) {
-        extraProps.provider = provider;
-      }
-      // CF-525: token speed lives on the Conversation card but needs the Tokens
-      // (tokens_v2) card's output count. Compute it once here — the only place
-      // holding every card — and pass a precomputed value, so the card stays
-      // presentational and never reaches into another card's data. null →
-      // renders as "—".
-      if (cardDef.key === 'conversation') {
-        extraProps.tokenSpeed = computeTokenSpeed(
-          cards.tokens_v2?.total_output ?? 0,
-          cards.conversation?.total_assistant_duration_ms ?? 0,
-        );
-      }
-
-      const cardWrapper = (
-        <div className={`${spanClass} ${sizeClass}`.trim()}>
-          <CardComponent
-            data={cardData}
-            loading={loading}
-            error={cardError}
-            {...extraProps}
-          />
-        </div>
-      );
-
-      // 2qwe: for providers without measurable tokens (Cursor), the recap leads
-      // and a subtle muted note explaining the missing token/cost/timing metrics
-      // follows directly beneath it — rather than a prominent info banner above
-      // the whole grid. Inject the note in its own full-width grid row right
-      // after the Smart Recap card (registry order 0).
-      if (cardDef.key === 'smart_recap' && !isTokensMeasurable(provider)) {
-        return (
-          <Fragment key={cardDef.key}>
-            {cardWrapper}
-            <div className={styles.spanFull}>
-              <p className={styles.unmeasuredTokensNote}>
-                Token and cost data are not recorded in Cursor&apos;s local agent transcript, so
-                Confabulous Code cannot compute per-session usage from synced files. Turn timing and token
-                speed are unavailable for the same reason.{' '}
-                <a href={`${DOCS_URL}/providers/cursor/#tokens-and-cost`} target="_blank" rel="noopener noreferrer">
-                  Learn more
-                </a>
-                . Real Cursor usage from Cursor&apos;s Dashboard API is planned for a future release.
-              </p>
+      return (
+        <Fragment key={cardDef.key}>
+          {visible && (
+            <div className={`${spanClass} ${sizeClass}`.trim()}>
+              <CardComponent
+                data={cardData}
+                loading={loading}
+                error={cardError}
+                provider={provider}
+                {...cardDef.getExtraProps?.(ctx)}
+              />
             </div>
-          </Fragment>
-        );
-      }
-
-      return <Fragment key={cardDef.key}>{cardWrapper}</Fragment>;
+          )}
+          {noteAfter && (
+            <div className={styles.spanFull}>
+              <p className={styles.unmeasuredTokensNote}>{noteAfter}</p>
+            </div>
+          )}
+        </Fragment>
+      );
     };
 
     return (

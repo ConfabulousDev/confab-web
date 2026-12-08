@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { TokensV2Card, type TokensV2CardData } from './TokensV2Card';
+import { TokensV2Card } from './TokensV2Card';
+import type { TokensV2CardData } from '@/schemas/api';
 
 // d3rp: single-provider, single MODEL section → auto-expands (1 section total).
 function makeSingleModel(): TokensV2CardData {

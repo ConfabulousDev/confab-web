@@ -14,7 +14,7 @@
 // The cast from a concrete adapter to `OpaqueAdapter` happens exactly once
 // per adapter, in the `REGISTRY` map in `registry.ts`.
 
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import type { ProviderId } from '@/utils/providers';
 import type { TokenUsage } from '@/utils/tokenStats';
 import type { TranscriptLine } from '@/types';
@@ -211,6 +211,40 @@ export interface ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts> {
    * carry real per-turn timing (Claude, Codex, OpenCode).
    */
   readonly conversationTimingUnavailableNote?: string;
+
+  // ── Session-summary / Trends card copy (wtg6) ──────────────────────────
+  // Provider-specific card wording lives here, not as provider-id literals in
+  // the cards. Every field is optional; omitted means the card's default
+  // (Claude) wording.
+
+  /**
+   * Muted note rendered by SessionSummaryPanel in its one generic slot, a
+   * full-width row right after Smart Recap (2qwe). Set by providers whose
+   * transcripts carry no token/cost/timing data (Cursor).
+   */
+  readonly unmeasuredSummaryNote?: ReactNode;
+
+  /** Session card reasoning-bar label (CF-437). Default: Thinking / Thinking blocks. */
+  readonly reasoningLabel?: { short: string; full: string };
+
+  /** Session card "Messages" tooltip's user-messages clause (CF-437). */
+  readonly userMessagesTooltip?: string;
+
+  /**
+   * Session card: hide the Tool results bar when it equals Tool calls, because
+   * every call has exactly one output so the two bars are redundant (Codex,
+   * CF-437). Still shown when they diverge (failed or pending tools).
+   */
+  readonly collapsesEqualToolResults?: boolean;
+
+  /** Code Activity card row tooltips (Codex: CF-439, m2ky). */
+  readonly codeActivityTooltips?: { searches?: string; filesRead?: string };
+
+  /**
+   * Trends Code Activity "Files Read" caveat, shown when this provider is in
+   * the window because some of its sessions contribute no file reads (m2ky).
+   */
+  readonly trendsFilesReadCaveat?: string;
 
   /**
    * et0r: optional multi-thread transcripts (subagents as subtabs). Only

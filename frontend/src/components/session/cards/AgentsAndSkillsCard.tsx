@@ -91,11 +91,6 @@ export function AgentsAndSkillsCard({ data, loading, error }: CardProps<AgentsAn
 
   if (!data) return null;
 
-  const totalInvocations = data.agent_invocations + data.skill_invocations;
-
-  // Don't render the card if nothing was used
-  if (totalInvocations === 0) return null;
-
   const chartData = prepareChartData(data.agent_stats, data.skill_stats);
 
   // Calculate dynamic height based on number of items (24px per item, min 80px)

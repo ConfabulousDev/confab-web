@@ -105,9 +105,6 @@ export function ToolsCard({ data, loading, error }: CardProps<ToolsCardData>) {
 
   if (!data) return null;
 
-  // Don't render the card if no tools were used
-  if (data.total_calls === 0) return null;
-
   const chartData = prepareChartData(data.tool_stats);
 
   // Calculate dynamic height based on number of tools (min 120px, 28px per tool)

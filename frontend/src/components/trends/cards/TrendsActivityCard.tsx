@@ -6,6 +6,7 @@ import {
   providerLabel,
   providerChartColor,
 } from '@/utils/providers';
+import { findAdapter } from '@/providers/registry';
 import {
   BarChart,
   Bar,
@@ -21,17 +22,12 @@ import styles from './TrendsActivityCard.module.css';
 // canonical provider id.
 const FALLBACK_STACK_KEY = '__total__';
 
-// m2ky: Codex >=0.149.1 does report file reads (from its own `parsed_cmd`
-// command classification), so the old "no Read tool" claim is false. Only the
-// pre-0.149.1 era is missing from the total, and a Trends window can span both.
-const FILES_READ_CAVEAT = 'Excludes Codex sessions from before CLI 0.149.1, which did not report file reads';
-
 interface TrendsActivityCardProps {
   data: TrendsActivityCardData | null;
   // Canonical provider ids in the filtered window (TrendsResponse.providers_present).
-  // Drives the Files Read row's caveat: a ⓘ tooltip whenever Codex is present,
-  // because Codex sessions from before CLI 0.149.1 contribute no file reads
-  // (m2ky). The row itself always renders.
+  // Drives the Files Read row's caveat: a ⓘ tooltip whenever a present
+  // provider's adapter defines `trendsFilesReadCaveat` (Codex: sessions from
+  // before CLI 0.149.1 contribute no file reads, m2ky). The row always renders.
   providersPresent: string[];
 }
 
@@ -134,10 +130,11 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
 
   if (!data) return null;
 
-  // Files Read: the row used to be hidden for a Codex-only window because the
-  // total was structurally 0. Codex >=0.149.1 reports it for real (m2ky), so
-  // the row always renders and the caveat marks the partial older-era total.
-  const hasCodex = providersPresent.includes('codex');
+  // Files Read always renders; a present provider's adapter caveat (Codex's
+  // pre-0.149.1 era, m2ky) marks a partial total. Unknown ids carry none.
+  const filesReadCaveat = providersPresent
+    .map((id) => findAdapter(id)?.trendsFilesReadCaveat)
+    .find((caveat) => caveat != null);
 
   const hasChartData = chartData.length > 1;
   // Fallback path always emits exactly one stack key, so length > 1 implies
@@ -151,11 +148,11 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
         value={
           <>
             {formatNumber(data.total_files_read)}
-            {hasCodex && (
+            {filesReadCaveat && (
               <span
                 className={styles.caveatIcon}
-                title={FILES_READ_CAVEAT}
-                aria-label={FILES_READ_CAVEAT}
+                title={filesReadCaveat}
+                aria-label={filesReadCaveat}
               >
                 ⓘ
               </span>

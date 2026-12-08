@@ -22,22 +22,6 @@ import { ClaudeCodeIcon, CodexIcon, CursorIcon, OpenCodeIcon } from '@/component
 export const PROVIDER_VALUES = ['claude-code', 'codex', 'opencode', 'cursor'] as const;
 export type ProviderId = (typeof PROVIDER_VALUES)[number];
 
-/**
- * Per-card provider-specific tooltip strings. Keyed by card name, then by row.
- * Undefined entries are interpreted as "no provider-specific tooltip on this
- * row" — the card falls back to whatever default tooltip (if any) the row has.
- *
- * Currently only Codex declares any entries; Claude leaves `cardTooltips`
- * undefined since its row labels are self-explanatory for that provider.
- * Added in CF-439 for the Code Activity card's Searches row.
- */
-interface ProviderCardTooltips {
-  codeActivity?: {
-    searches?: string;
-    filesRead?: string;
-  };
-}
-
 interface ProviderMetadata {
   id: ProviderId;
   /** Filter chip / dropdown label (e.g. "Claude Code"). */
@@ -55,8 +39,6 @@ interface ProviderMetadata {
     idLabel: string;
     commandHint: string;
   };
-  /** Optional per-card tooltip overrides. See `ProviderCardTooltips`. */
-  cardTooltips?: ProviderCardTooltips;
 }
 
 export const PROVIDER_METADATA: Record<ProviderId, ProviderMetadata> = {
@@ -75,17 +57,6 @@ export const PROVIDER_METADATA: Record<ProviderId, ProviderMetadata> = {
     icon: CodexIcon,
     brandColor: '#10a37f',
     resumeCommand: { idLabel: 'Copy Codex ID', commandHint: 'for codex resume' },
-    cardTooltips: {
-      codeActivity: {
-        // Both figures come from Codex's own per-command classification
-        // (`parsed_cmd`), which it only started recording in 0.149.1. Older
-        // sessions logged the command line with no indication of its purpose,
-        // so they read 0 rather than a guess. Web searches are excluded from
-        // Searches either way — that's web, not file search (CF-439, m2ky).
-        searches: 'File searches, from Codex 0.149.1 onward; earlier sessions show 0. Web searches are counted as tools, not file searches.',
-        filesRead: 'From Codex 0.149.1 onward; earlier sessions did not record what a command was doing, so they show 0.',
-      },
-    },
   },
   opencode: {
     id: 'opencode',

@@ -14,25 +14,15 @@ function makeData(overrides: Partial<AgentsAndSkillsCardData> = {}): AgentsAndSk
 }
 
 describe('AgentsAndSkillsCard', () => {
-  it('returns null when total invocations is 0', () => {
-    const { container } = render(
-      <AgentsAndSkillsCard
-        data={makeData({ agent_invocations: 0, skill_invocations: 0 })}
-        loading={false}
-      />
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
-
   it('renders loading state with title only when loading and no data', () => {
-    const { getByText } = render(<AgentsAndSkillsCard data={null} loading={true} />);
+    const { getByText } = render(<AgentsAndSkillsCard provider="claude-code" data={null} loading={true} />);
     expect(getByText('Agents and Skills')).toBeInTheDocument();
     expect(getByText('Loading...')).toBeInTheDocument();
   });
 
   it('renders CardError when error and no data', () => {
     const { getByText } = render(
-      <AgentsAndSkillsCard data={null} loading={false} error="boom" />
+      <AgentsAndSkillsCard provider="claude-code" data={null} loading={false} error="boom" />
     );
     expect(getByText('Agents and Skills')).toBeInTheDocument();
     expect(getByText(/Failed to compute: boom/)).toBeInTheDocument();
@@ -40,14 +30,14 @@ describe('AgentsAndSkillsCard', () => {
 
   it('continues to render data when error is present but data is also present', () => {
     const { getByText, queryByText } = render(
-      <AgentsAndSkillsCard data={makeData()} loading={false} error="stale" />
+      <AgentsAndSkillsCard provider="claude-code" data={makeData()} loading={false} error="stale" />
     );
     expect(getByText('Agent invocations')).toBeInTheDocument();
     expect(queryByText(/Failed to compute/)).toBeNull();
   });
 
   it('renders both invocation stat rows and Agents/Skills legend when chart data present', () => {
-    const { getByText } = render(<AgentsAndSkillsCard data={makeData()} loading={false} />);
+    const { getByText } = render(<AgentsAndSkillsCard provider="claude-code" data={makeData()} loading={false} />);
     expect(getByText('Agent invocations')).toBeInTheDocument();
     expect(getByText('Skill invocations')).toBeInTheDocument();
     expect(getByText('Agents')).toBeInTheDocument();
@@ -56,7 +46,7 @@ describe('AgentsAndSkillsCard', () => {
 
   it('renders recharts stub container when chart data present', () => {
     const { getAllByTestId } = render(
-      <AgentsAndSkillsCard data={makeData()} loading={false} />
+      <AgentsAndSkillsCard provider="claude-code" data={makeData()} loading={false} />
     );
     expect(getAllByTestId('recharts-stub').length).toBeGreaterThan(0);
   });

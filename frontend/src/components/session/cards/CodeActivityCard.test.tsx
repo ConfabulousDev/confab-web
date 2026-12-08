@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import { CodeActivityCard } from './CodeActivityCard';
 import type { CodeActivityCardData } from '@/schemas/api';
-import { PROVIDER_METADATA } from '@/utils/providers';
+import { codexAdapter } from '@/providers/codexAdapter';
 
-const CODEX_TOOLTIPS = PROVIDER_METADATA.codex.cardTooltips?.codeActivity;
+const CODEX_TOOLTIPS = codexAdapter.codeActivityTooltips;
 
 function makeData(overrides: Partial<CodeActivityCardData> = {}): CodeActivityCardData {
   return {
@@ -19,22 +19,6 @@ function makeData(overrides: Partial<CodeActivityCardData> = {}): CodeActivityCa
 }
 
 describe('CodeActivityCard', () => {
-  it('returns null when no files and no searches', () => {
-    const { container } = render(
-      <CodeActivityCard
-        data={makeData({
-          files_read: 0,
-          files_modified: 0,
-          search_count: 0,
-          language_breakdown: {},
-        })}
-        loading={false}
-        provider="claude-code"
-      />
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
-
   it('renders all stat rows', () => {
     const { getByText } = render(
       <CodeActivityCard data={makeData()} loading={false} provider="claude-code" />

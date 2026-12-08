@@ -153,27 +153,6 @@ export const SearchOnly: Story = {
   },
 };
 
-export const NoActivity: Story = {
-  args: {
-    data: {
-      files_read: 0,
-      files_modified: 0,
-      lines_added: 0,
-      lines_removed: 0,
-      search_count: 0,
-      language_breakdown: {},
-    },
-    loading: false,
-  },
-  parameters: {
-    docs: {
-      description: {
-        story: 'When no file activity, the card is not rendered (returns null).',
-      },
-    },
-  },
-};
-
 export const Loading: Story = {
   args: {
     data: undefined,

@@ -13,6 +13,7 @@ import type { SessionCardData } from '@/schemas/api';
 import type { CardProps } from './types';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { prepareBreakdownData, type BreakdownEntry } from './sessionCardBreakdown';
+import { getAdapter } from '@/providers/registry';
 import styles from './SessionCard.module.css';
 
 const TOOLTIPS = {
@@ -23,10 +24,9 @@ const TOOLTIPS = {
   compactionAuto: 'Compactions triggered automatically when context limit reached',
   compactionManual: 'Compactions triggered manually by user',
   compactionAvgTime: 'Average time for server-side summarization (auto compactions only)',
-  // userMessages varies by provider (CF-437) — see userMessagesTooltip below.
-  userMessagesClaude: 'All user-role messages (human prompts + tool results)',
-  userMessagesCodex:
-    'User-role messages (human prompts only; tool outputs counted separately)',
+  // Default user-messages clause; providers override it via the adapter's
+  // `userMessagesTooltip` (CF-437, wtg6).
+  userMessages: 'All user-role messages (human prompts + tool results)',
 };
 
 interface CustomTooltipProps {
@@ -75,33 +75,15 @@ function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
-interface SessionCardProps extends CardProps<SessionCardData> {
-  /** Session provider (CF-437). Drives reasoning bar label, tool-results bar
-   *  visibility, and Messages tooltip wording. */
-  provider: string;
-}
-
-/**
- * Registry-friendly wrapper. The card registry's generic component type
- * doesn't model `provider`; SessionSummaryPanel injects it at runtime via
- * extraProps. This wrapper defaults provider to "claude-code" if it ever
- * arrives unset — defensive against a runtime hole. Direct callers of
- * SessionCard still get the TS-enforced required prop.
- */
-export function SessionCardForRegistry(
-  props: Omit<SessionCardProps, 'provider'> & { provider?: string }
-) {
-  return <SessionCard {...props} provider={props.provider ?? 'claude-code'} />;
-}
-
-export function SessionCard({ data, loading, error, provider }: SessionCardProps) {
+/** `provider` (CF-437) selects the adapter's reasoning-bar label, tool-results
+ *  collapse and Messages tooltip wording. */
+export function SessionCard({ data, loading, error, provider }: CardProps<SessionCardData>) {
   const guard = useCardState(data, loading, error, { title: 'Session', icon: TerminalIcon });
   if (guard) return guard;
 
   if (!data) return null;
 
-  const isCodex = provider === 'codex';
-  const userMessagesTooltip = isCodex ? TOOLTIPS.userMessagesCodex : TOOLTIPS.userMessagesClaude;
+  const userMessagesTooltip = getAdapter(provider).userMessagesTooltip ?? TOOLTIPS.userMessages;
 
   const hasCompaction = data.compaction_auto > 0 || data.compaction_manual > 0;
   const breakdownData = prepareBreakdownData(data, provider);

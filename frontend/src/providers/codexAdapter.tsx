@@ -110,6 +110,27 @@ export const codexAdapter: CodexAdapter = {
 
   tokensCostTooltip: 'Estimated API cost based on token usage and OpenAI model pricing.',
 
+  // CF-437: Codex calls its hidden thinking "reasoning", counts only human
+  // prompts as user messages, and logs exactly one output per tool call.
+  reasoningLabel: { short: 'Reasoning', full: 'Reasoning steps' },
+  userMessagesTooltip: 'User-role messages (human prompts only; tool outputs counted separately)',
+  collapsesEqualToolResults: true,
+
+  // Both figures come from Codex's own per-command classification
+  // (`parsed_cmd`), which it only started recording in 0.149.1. Older sessions
+  // logged the command line with no indication of its purpose, so they read 0
+  // rather than a guess. Web searches are excluded from Searches either way —
+  // that's web, not file search (CF-439, m2ky).
+  codeActivityTooltips: {
+    searches:
+      'File searches, from Codex 0.149.1 onward; earlier sessions show 0. Web searches are counted as tools, not file searches.',
+    filesRead:
+      'From Codex 0.149.1 onward; earlier sessions did not record what a command was doing, so they show 0.',
+  },
+  // m2ky: only the pre-0.149.1 era is missing from a Trends files-read total,
+  // and a window can span both eras.
+  trendsFilesReadCaveat: 'Excludes Codex sessions from before CLI 0.149.1, which did not report file reads',
+
   calculateMessageCost(model, usage) {
     // Codex has no fast multiplier and no server-tool dollars. Parse layer
     // already split input into uncached + cacheRead; `usage.output` is the

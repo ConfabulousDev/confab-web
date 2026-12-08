@@ -22,6 +22,7 @@ import {
 } from '@/components/session/cursorCategories';
 import CursorFilterDropdown from '@/components/session/CursorFilterDropdown';
 import CursorTranscriptPane from '@/components/session/CursorTranscriptPane';
+import { DOCS_URL } from '@/utils/externalLinks';
 import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
 import type { CursorAdapter, SessionMetaFallback, SessionMetaResult } from './types';
 
@@ -89,6 +90,18 @@ export const cursorAdapter: CursorAdapter = {
 
   conversationTimingUnavailableNote:
     "Turn timing and utilization aren't available for Cursor sessions. Cursor's agent transcript records conversation and tool calls but not per-message timestamps, so assistant/user durations and utilization can't be computed from synced files.",
+
+  unmeasuredSummaryNote: (
+    <>
+      Token and cost data are not recorded in Cursor&apos;s local agent transcript, so
+      Confabulous Code cannot compute per-session usage from synced files. Turn timing and token
+      speed are unavailable for the same reason.{' '}
+      <a href={`${DOCS_URL}/providers/cursor/#tokens-and-cost`} target="_blank" rel="noopener noreferrer">
+        Learn more
+      </a>
+      . Real Cursor usage from Cursor&apos;s Dashboard API is planned for a future release.
+    </>
+  ),
 
   calculateMessageCost: () => 0,
 
