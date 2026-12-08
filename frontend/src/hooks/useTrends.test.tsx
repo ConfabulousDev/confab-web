@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
+import { withQueryClient } from '@/test/queryClient';
 import { useTrends } from './useTrends';
-import { trendsAPI } from '@/services/api';
+import { trendsAPI, type TrendsParams } from '@/services/api';
 import type { TrendsResponse } from '@/schemas/api';
 
 vi.mock('@/services/api', () => ({
@@ -32,6 +33,13 @@ function makeResponse(overrides: Partial<TrendsResponse> = {}): TrendsResponse {
   };
 }
 
+function renderTrends(params: TrendsParams = {}) {
+  return renderHook(({ p }: { p: TrendsParams }) => useTrends(p), {
+    initialProps: { p: params },
+    wrapper: withQueryClient(),
+  });
+}
+
 describe('useTrends', () => {
   beforeEach(() => {
     vi.mocked(trendsAPI.get).mockReset();
@@ -41,7 +49,7 @@ describe('useTrends', () => {
     const response = makeResponse();
     vi.mocked(trendsAPI.get).mockResolvedValue(response);
 
-    const { result } = renderHook(() => useTrends({ startDate: '2025-01-01' }));
+    const { result } = renderTrends({ startDate: '2025-01-01' });
 
     expect(result.current.loading).toBe(true);
     expect(result.current.data).toBeNull();
@@ -55,72 +63,67 @@ describe('useTrends', () => {
   it('captures error from rejected API', async () => {
     vi.mocked(trendsAPI.get).mockRejectedValue(new Error('boom'));
 
-    const { result } = renderHook(() => useTrends());
+    const { result } = renderTrends();
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBeInstanceOf(Error);
     expect(result.current.error?.message).toBe('boom');
     expect(result.current.data).toBeNull();
   });
 
-  it('wraps non-Error rejections in an Error', async () => {
-    vi.mocked(trendsAPI.get).mockRejectedValue('string failure');
-
-    const { result } = renderHook(() => useTrends());
-
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBeInstanceOf(Error);
-    expect(result.current.error?.message).toBe('Failed to fetch trends');
-  });
-
-  it('refetch() with no args re-uses captured initial params', async () => {
+  // 897f: params are the query key, so a URL-driven filter change (including
+  // browser back/forward) refetches without the page calling refetch.
+  it('refetches when the params change', async () => {
     vi.mocked(trendsAPI.get).mockResolvedValue(makeResponse());
-    const { result } = renderHook(() => useTrends({ startDate: '2025-01-01' }));
+    const { result, rerender } = renderTrends({ startDate: '2025-01-01' });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await result.current.refetch();
-    expect(trendsAPI.get).toHaveBeenLastCalledWith({ startDate: '2025-01-01' });
-  });
+    rerender({ p: { startDate: '2025-01-01', providers: ['claude-code'], owners: ['a@example.com'] } });
 
-  it('refetch(newParams) updates params and uses them', async () => {
-    vi.mocked(trendsAPI.get).mockResolvedValue(makeResponse());
-    const { result } = renderHook(() => useTrends({ startDate: '2025-01-01' }));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await result.current.refetch({ startDate: '2025-02-01', endDate: '2025-02-28' });
-    expect(trendsAPI.get).toHaveBeenLastCalledWith({
-      startDate: '2025-02-01',
-      endDate: '2025-02-28',
-    });
-  });
-
-  // CF-424: provider filter is forwarded verbatim to the trends API client.
-  it('refetch with providers forwards the array to trendsAPI.get', async () => {
-    vi.mocked(trendsAPI.get).mockResolvedValue(makeResponse());
-    const { result } = renderHook(() => useTrends({ startDate: '2025-01-01' }));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await result.current.refetch({ startDate: '2025-01-01', providers: ['claude-code'] });
+    await waitFor(() => expect(trendsAPI.get).toHaveBeenCalledTimes(2));
     expect(trendsAPI.get).toHaveBeenLastCalledWith({
       startDate: '2025-01-01',
       providers: ['claude-code'],
+      owners: ['a@example.com'],
     });
   });
 
-  // CF-495: owner filter is forwarded verbatim to the trends API client.
-  // Pinned by `useTrends` so the page can drive owner narrowing via refetch.
-  it('refetch with owners forwards the array to trendsAPI.get', async () => {
+  it('does not refetch when re-rendered with equal params', async () => {
     vi.mocked(trendsAPI.get).mockResolvedValue(makeResponse());
-    const { result } = renderHook(() => useTrends({ startDate: '2025-01-01' }));
+    const { result, rerender } = renderTrends({ startDate: '2025-01-01', repos: ['a/b'] });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await result.current.refetch({
-      startDate: '2025-01-01',
-      owners: ['alice@example.com', 'bob@example.com'],
-    });
-    expect(trendsAPI.get).toHaveBeenLastCalledWith({
-      startDate: '2025-01-01',
-      owners: ['alice@example.com', 'bob@example.com'],
-    });
+    rerender({ p: { startDate: '2025-01-01', repos: ['a/b'] } });
+
+    expect(result.current.loading).toBe(false);
+    expect(trendsAPI.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the previous data on screen while new params load', async () => {
+    const first = makeResponse({ session_count: 1 });
+    vi.mocked(trendsAPI.get).mockResolvedValueOnce(first).mockReturnValueOnce(new Promise(() => {}));
+    const { result, rerender } = renderTrends({ startDate: '2025-01-01' });
+    await waitFor(() => expect(result.current.data).toEqual(first));
+
+    rerender({ p: { startDate: '2025-02-01' } });
+
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.data).toEqual(first);
+  });
+
+  it('shows cached data at once when returning to earlier params (back/forward)', async () => {
+    const jan = makeResponse({ session_count: 1 });
+    const feb = makeResponse({ session_count: 2 });
+    vi.mocked(trendsAPI.get).mockImplementation((p) =>
+      p?.startDate === '2025-01-01' ? Promise.resolve(jan) : Promise.resolve(feb),
+    );
+    const { result, rerender } = renderTrends({ startDate: '2025-01-01' });
+    await waitFor(() => expect(result.current.data).toEqual(jan));
+    rerender({ p: { startDate: '2025-02-01' } });
+    await waitFor(() => expect(result.current.data).toEqual(feb));
+    vi.mocked(trendsAPI.get).mockReturnValue(new Promise(() => {}));
+
+    rerender({ p: { startDate: '2025-01-01' } });
+
+    expect(result.current.data).toEqual(jan);
   });
 });

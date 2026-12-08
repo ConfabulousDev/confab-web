@@ -1,11 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render as rtlRender, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import type { GitHubLink } from '@/services/api';
+import { withQueryClient } from '@/test/queryClient';
 import GitHubLinksCard from './GitHubLinksCard';
 
-vi.mock('@/hooks', () => ({
-  useVisibility: () => true,
-}));
+function render(ui: ReactElement) {
+  return rtlRender(ui, { wrapper: withQueryClient() });
+}
 
 vi.mock('@/services/api', () => ({
   githubLinksAPI: {
@@ -18,6 +20,8 @@ vi.mock('@/services/api', () => ({
 import { githubLinksAPI } from '@/services/api';
 
 const mockList = vi.mocked(githubLinksAPI.list);
+const mockCreate = vi.mocked(githubLinksAPI.create);
+const mockDelete = vi.mocked(githubLinksAPI.delete);
 
 const ADD_FORM_PLACEHOLDER = 'https://github.com/owner/repo/pull/123';
 
@@ -135,5 +139,127 @@ describe('GitHubLinksCard', () => {
 
     await waitFor(() => expect(onHasLinksChange).toHaveBeenLastCalledWith(false));
     expect(onHasLinksChange).not.toHaveBeenCalledWith(true);
+  });
+});
+
+const commitLink: GitHubLink = {
+  ...prLink,
+  id: 2,
+  link_type: 'commit',
+  url: 'https://github.com/acme/widgets/commit/abcdef1234',
+  ref: 'abcdef1234',
+  title: undefined,
+};
+
+// 897f: one useQuery with refetchInterval replaces the two fetch paths and the
+// setInterval + useVisibility poll.
+describe('GitHubLinksCard data', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('shows "Failed to load" when the first load fails', async () => {
+    mockList.mockRejectedValue(new Error('boom'));
+
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+
+    expect(await screen.findByText('Failed to load')).toBeInTheDocument();
+  });
+
+  it('polls every 60s and shows newly linked items', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockList.mockResolvedValue({ links: [prLink] });
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    await screen.findByText('#42');
+    mockList.mockResolvedValue({ links: [prLink, commitLink] });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(await screen.findByText('abcdef1')).toBeInTheDocument();
+    expect(mockList).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the links on screen with no error when a poll fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockList.mockResolvedValue({ links: [prLink] });
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    await screen.findByText('#42');
+    mockList.mockRejectedValue(new Error('poll failed'));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('#42')).toBeInTheDocument();
+    expect(screen.queryByText('Failed to load')).not.toBeInTheDocument();
+  });
+
+  it('makes no request when initialLinks are given', async () => {
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow initialLinks={[prLink]} />);
+
+    expect(screen.getByText('#42')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockList).not.toHaveBeenCalled();
+  });
+
+  it('refetches the links after adding one', async () => {
+    mockList.mockResolvedValueOnce({ links: [] }).mockResolvedValue({ links: [prLink] });
+    mockCreate.mockResolvedValue(prLink);
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    const input = await screen.findByPlaceholderText(ADD_FORM_PLACEHOLDER);
+
+    fireEvent.change(input, { target: { value: prLink.url } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('#42')).toBeInTheDocument();
+    expect(mockCreate).toHaveBeenCalledWith('session-1', { url: prLink.url, source: 'manual' });
+  });
+
+  it('shows the error message when adding fails and keeps the links', async () => {
+    mockList.mockResolvedValue({ links: [prLink] });
+    mockCreate.mockRejectedValue(new Error('Not a GitHub URL'));
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    await screen.findByText('#42');
+
+    fireEvent.click(screen.getByTitle('Link to GitHub PR or commit'));
+    fireEvent.change(screen.getByPlaceholderText(ADD_FORM_PLACEHOLDER), { target: { value: 'https://x.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('Not a GitHub URL')).toBeInTheDocument();
+    expect(screen.getByText('#42')).toBeInTheDocument();
+  });
+
+  it('removes a link and refetches', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mockList.mockResolvedValueOnce({ links: [prLink] }).mockResolvedValue({ links: [] });
+    mockDelete.mockResolvedValue(undefined);
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    await screen.findByText('#42');
+
+    fireEvent.click(screen.getByTitle('Remove link'));
+
+    await waitFor(() => expect(screen.queryByText('#42')).not.toBeInTheDocument());
+    expect(mockDelete).toHaveBeenCalledWith('session-1', 1);
+  });
+
+  it('shows "Failed to delete" when removing fails', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mockList.mockResolvedValue({ links: [prLink] });
+    mockDelete.mockRejectedValue(new Error('500'));
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    await screen.findByText('#42');
+
+    fireEvent.click(screen.getByTitle('Remove link'));
+
+    expect(await screen.findByText('Failed to delete')).toBeInTheDocument();
+    expect(screen.getByText('#42')).toBeInTheDocument();
   });
 });

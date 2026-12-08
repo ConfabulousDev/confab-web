@@ -80,19 +80,16 @@ function ShareDialog({ sessionId, isOpen, onClose }: ShareDialogProps) {
     createShare,
     revokeShare,
     resetForm,
-    fetchShares,
   } = useShareDialog({
     sessionId,
     userEmail: user?.email,
+    enabled: isOpen,
   });
 
+  // A fresh form on every open (the shares list refetches via `enabled`).
   useEffect(() => {
-    if (isOpen) {
-      resetForm();
-      fetchShares();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+    if (isOpen) resetForm();
+  }, [isOpen, resetForm]);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} className={styles.modal} ariaLabel="Share Session" showCloseButton={false}>

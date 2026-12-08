@@ -54,43 +54,34 @@ function TrendsPage() {
 
   const { filters, setAll } = useURLFilters<TrendsPageState>(config);
 
-  const buildParams = useCallback(
-    (f: TrendsPageState): TrendsParams => ({
-      startDate: f.dateRange.startDate,
-      endDate: f.dateRange.endDate,
-      repos: f.repos,
-      includeNoRepo: f.includeNoRepo,
-      providers: f.providers,
-      owners: f.owners,
-      models: f.models,
-      topN: Number(f.topN),
-    }),
-    [],
-  );
-
   // Fetch trends data. CF-495: filter_options.repos + .owners come from the
   // response itself — no side-call to /api/sessions needed.
-  const { data, loading, error, refetch } = useTrends(buildParams(filters));
+  // The params are the query key: the URL filters alone drive the data.
+  const params: TrendsParams = {
+    startDate: filters.dateRange.startDate,
+    endDate: filters.dateRange.endDate,
+    repos: filters.repos,
+    includeNoRepo: filters.includeNoRepo,
+    providers: filters.providers,
+    owners: filters.owners,
+    models: filters.models,
+    topN: Number(filters.topN),
+  };
+  const { data, loading, error } = useTrends(params);
 
   const availableRepos = useMemo(() => data?.filter_options.repos ?? [], [data]);
   const availableOwners = useMemo(() => data?.filter_options.owners ?? [], [data]);
   const availableModels = useMemo(() => data?.filter_options.models ?? [], [data]);
   const modelFilterActive = filters.models.length > 0;
 
-  // Commit a new page state: persist to the URL and refetch in one step. Both
-  // the filter bar and the card's topN selector route through here.
-  const commit = useCallback((next: TrendsPageState) => {
-    setAll(next);
-    refetch(buildParams(next));
-  }, [setAll, refetch, buildParams]);
-
+  // Both the filter bar and the card's topN selector only write the URL.
   const handleFilterChange = useCallback((newFilters: TrendsFiltersValue) => {
-    commit({ ...newFilters, topN: filters.topN });
-  }, [commit, filters.topN]);
+    setAll({ ...newFilters, topN: filters.topN });
+  }, [setAll, filters.topN]);
 
   const handleTopNChange = useCallback((n: number) => {
-    commit({ ...filters, topN: String(n) });
-  }, [commit, filters]);
+    setAll({ ...filters, topN: String(n) });
+  }, [setAll, filters]);
 
   // CF-495: owner-narrowed empty state — when a filter is set but yields
   // zero sessions, hint at the cause and offer a one-click clear.

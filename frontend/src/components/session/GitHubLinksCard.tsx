@@ -1,11 +1,14 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useVisibility } from '@/hooks';
+import { useState, useEffect, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { githubLinksAPI, type GitHubLink } from '@/services/api';
+import { STALE } from '@/queryClient';
 import { GitHubIcon } from '@/components/icons';
 import styles from './GitHubLinksCard.module.css';
 
-// Polling interval for GitHub links (60 seconds)
+// Polling interval for GitHub links (60 seconds). React Query pauses it while
+// the tab is hidden (refetchIntervalInBackground defaults to false).
 const GITHUB_LINKS_POLL_INTERVAL_MS = 60000;
+const NO_LINKS: GitHubLink[] = [];
 
 interface GitHubLinksCardProps {
   sessionId: string;
@@ -44,75 +47,28 @@ const PlusIcon = (
 );
 
 function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLinksChange }: GitHubLinksCardProps) {
-  const isVisible = useVisibility();
+  const queryClient = useQueryClient();
+  const linksKey = ['github-links', sessionId];
+  const linksQuery = useQuery({
+    queryKey: linksKey,
+    queryFn: () => githubLinksAPI.list(sessionId),
+    enabled: initialLinks === undefined,
+    staleTime: STALE.ALWAYS,
+    refetchInterval: GITHUB_LINKS_POLL_INTERVAL_MS,
+  });
+  const links = initialLinks ?? linksQuery.data?.links ?? NO_LINKS;
+  const loading = initialLinks === undefined && linksQuery.isPending;
+  // React Query keeps the last links when a poll fails, so only a failed
+  // first load (no data yet) is shown.
+  const loadFailed = linksQuery.isError && linksQuery.data === undefined;
 
-  // State
-  const [links, setLinks] = useState<GitHubLink[]>(initialLinks ?? []);
-  const [loading, setLoading] = useState(initialLinks === undefined);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newUrl, setNewUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
 
-  const fetchLinks = useCallback(async (showLoading = true) => {
-    if (initialLinks !== undefined) return;
-    try {
-      if (showLoading) setLoading(true);
-      const response = await githubLinksAPI.list(sessionId);
-      setLinks(response.links);
-      setError(null);
-    } catch (err) {
-      if (showLoading) {
-        console.error('Failed to fetch GitHub links:', err);
-        setError('Failed to load');
-      } else {
-        console.warn('Failed to poll GitHub links:', err);
-      }
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, [sessionId, initialLinks]);
-
-  // Initial fetch with cleanup to prevent race conditions
-  useEffect(() => {
-    let cancelled = false;
-
-    const doFetch = async () => {
-      if (initialLinks !== undefined) return;
-      try {
-        setLoading(true);
-        const response = await githubLinksAPI.list(sessionId);
-        if (!cancelled) {
-          setLinks(response.links);
-          setError(null);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error('Failed to fetch GitHub links:', err);
-          setError('Failed to load');
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    doFetch();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, initialLinks]);
-
-  // Poll when visible
-  useEffect(() => {
-    if (initialLinks !== undefined || !isVisible) return;
-    const pollLinks = () => fetchLinks(false);
-    const intervalId = setInterval(pollLinks, GITHUB_LINKS_POLL_INTERVAL_MS);
-    return () => clearInterval(intervalId);
-  }, [initialLinks, isVisible, fetchLinks]);
+  const refreshLinks = () => queryClient.invalidateQueries({ queryKey: linksKey });
 
   // Auto-show the add form when revealed via menu (only if empty), unless the
   // user dismissed it. Hiding the card re-arms the auto-show for the next reveal.
@@ -138,16 +94,17 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
 
     try {
       setAdding(true);
+      setActionError(null);
       await githubLinksAPI.create(sessionId, {
         url: newUrl.trim(),
         source: 'manual',
       });
       setNewUrl('');
       setShowAddForm(false);
-      await fetchLinks();
+      await refreshLinks();
     } catch (err) {
       console.error('Failed to add GitHub link:', err);
-      setError(err instanceof Error ? err.message : 'Failed to add');
+      setActionError((err instanceof Error && err.message) || 'Failed to add');
     } finally {
       setAdding(false);
     }
@@ -157,11 +114,12 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
     if (!window.confirm('Remove this GitHub link?')) return;
     try {
       setDeleting(linkId);
+      setActionError(null);
       await githubLinksAPI.delete(sessionId, linkId);
-      await fetchLinks();
+      await refreshLinks();
     } catch (err) {
       console.error('Failed to delete GitHub link:', err);
-      setError('Failed to delete');
+      setActionError('Failed to delete');
     } finally {
       setDeleting(null);
     }
@@ -216,7 +174,9 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
       </div>
 
       <div className={styles.cardContent}>
-        {error && <div className={styles.error}>{error}</div>}
+        {(actionError || loadFailed) && (
+          <div className={styles.error}>{actionError ?? 'Failed to load'}</div>
+        )}
 
         {addFormOpen && (
           <form onSubmit={handleAddLink} className={styles.addForm}>

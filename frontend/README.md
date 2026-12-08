@@ -21,7 +21,7 @@ React + TypeScript single-page application for the Confab dashboard. For an arch
 See [`src/README.md`](src/README.md) for the module-by-module index and data-flow diagram. Highlights:
 
 - `src/pages/` — route components, lazy-imported in `router.tsx`.
-- `src/hooks/` — data fetching, polling, auth, UI state.
+- `src/hooks/` — data fetching (React Query; the analytics and transcript polls are hand-rolled), polling, auth, UI state.
 - `src/services/` — API client wrapper (Zod-validated).
 - `src/schemas/` — Zod schemas for API responses.
 - `src/components/` — shared UI; session/cards live under `components/session/cards/`.
