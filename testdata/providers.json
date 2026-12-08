@@ -1,0 +1,4 @@
+{
+  "_comment": "Canonical provider ids, in display order. Loaded by BOTH backend/internal/models/provider_test.go (vs CanonicalProviders) and frontend/src/utils/providers.test.ts (vs PROVIDER_VALUES), so the Go and TypeScript provider lists can't drift apart. Adding a provider means updating this file and both lists together.",
+  "providers": ["claude-code", "codex", "opencode", "cursor"]
+}

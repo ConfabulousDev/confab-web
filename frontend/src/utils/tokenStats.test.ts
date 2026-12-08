@@ -20,6 +20,7 @@ import {
   formatTokenSpeed,
   computeMessageTokenSpeed,
   FAST_MODE_MULTIPLIER,
+  WEB_SEARCH_COST_PER_REQUEST,
 } from './tokenStats';
 import { PRICING_FIXTURE } from '@/test/pricingFixture';
 
@@ -447,6 +448,23 @@ describe('calculateCost — Fable/Mythos 5.1 and 5.2 cache reads', () => {
 describe('FAST_MODE_MULTIPLIER', () => {
   it('is 2x, matching published fast-mode pricing', () => {
     expect(FAST_MODE_MULTIPLIER).toBe(2);
+  });
+});
+
+// The two flat pricing constants are hardcoded here and in the backend's
+// analytics/pricing.go. Both test suites assert them against the repo-root
+// testdata/pricing_constants.json (decimal strings), so they can't drift apart.
+describe('pricing constants parity fixture', () => {
+  const fixture: Record<string, string> = JSON.parse(
+    readFileSync(resolve(process.cwd(), '..', 'testdata', 'pricing_constants.json'), 'utf-8'),
+  );
+
+  it.each([
+    ['web_search_cost_per_request', WEB_SEARCH_COST_PER_REQUEST],
+    ['fast_mode_multiplier', FAST_MODE_MULTIPLIER],
+  ] as const)('%s matches the shared fixture', (key, value) => {
+    expect(typeof fixture[key]).toBe('string');
+    expect(value).toBe(Number(fixture[key]));
   });
 });
 

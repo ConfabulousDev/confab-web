@@ -52,6 +52,42 @@ func TestGetModelFamily_Parity(t *testing.T) {
 	}
 }
 
+// TestPricingConstants_MatchSharedFixture loads the repo-root
+// testdata/pricing_constants.json, which frontend/src/utils/tokenStats.test.ts
+// also asserts against WEB_SEARCH_COST_PER_REQUEST and FAST_MODE_MULTIPLIER,
+// so the flat pricing constants the two languages hardcode can't drift apart.
+// Values are decimal strings so neither side rounds through a float.
+func TestPricingConstants_MatchSharedFixture(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "testdata", "pricing_constants.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read shared pricing constants fixture %s: %v", path, err)
+	}
+	var fixture struct {
+		WebSearchCostPerRequest decimal.Decimal `json:"web_search_cost_per_request"`
+		FastModeMultiplier      decimal.Decimal `json:"fast_mode_multiplier"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse shared pricing constants fixture: %v", err)
+	}
+	for _, c := range []struct {
+		name      string
+		got, want decimal.Decimal
+	}{
+		{"webSearchPricePerRequest", webSearchPricePerRequest, fixture.WebSearchCostPerRequest},
+		{"fastModeMultiplier", fastModeMultiplier, fixture.FastModeMultiplier},
+	} {
+		if c.want.IsZero() {
+			t.Errorf("fixture value for %s is missing or zero", c.name)
+			continue
+		}
+		if !c.got.Equal(c.want) {
+			t.Errorf("%s = %s, want testdata/pricing_constants.json %s (update the fixture and frontend tokenStats.ts together)",
+				c.name, c.got, c.want)
+		}
+	}
+}
+
 func TestGetModelFamily(t *testing.T) {
 	tests := []struct {
 		input    string

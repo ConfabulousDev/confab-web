@@ -1,6 +1,9 @@
 package models
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"testing"
@@ -187,5 +190,30 @@ func TestProviderDisplayNamesCoverCanonicalProviders(t *testing.T) {
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("providerDisplayNames keys = %v, want CanonicalProviders %v", got, want)
+	}
+}
+
+// TestCanonicalProvidersMatchSharedFixture loads the repo-root
+// testdata/providers.json, which frontend/src/utils/providers.test.ts also
+// asserts against PROVIDER_VALUES, so the Go and TypeScript provider lists
+// can't drift apart. Order-sensitive: filter UIs show providers in this order.
+func TestCanonicalProvidersMatchSharedFixture(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "testdata", "providers.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read shared provider fixture %s: %v", path, err)
+	}
+	var fixture struct {
+		Providers []string `json:"providers"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse shared provider fixture: %v", err)
+	}
+	if len(fixture.Providers) == 0 {
+		t.Fatal("shared provider fixture lists no providers")
+	}
+	if !reflect.DeepEqual(CanonicalProviders, fixture.Providers) {
+		t.Errorf("CanonicalProviders = %v, want testdata/providers.json %v (update the fixture and frontend PROVIDER_VALUES together)",
+			CanonicalProviders, fixture.Providers)
 	}
 }

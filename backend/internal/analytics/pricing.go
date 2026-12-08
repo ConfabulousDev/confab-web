@@ -189,6 +189,10 @@ var webSearchPricePerRequest = decimal.NewFromFloat(0.01) // $10 per 1,000 searc
 // and Opus 4.8, $8/$40 against $4/$20 on Claude Opus 5.5, and $16/$80 against
 // $8/$40 on Claude Fable 5.2 and Mythos 5.2.
 // Source: https://docs.anthropic.com/en/build-with-claude/fast-mode
+//
+// This and webSearchPricePerRequest mirror the frontend's FAST_MODE_MULTIPLIER
+// and WEB_SEARCH_COST_PER_REQUEST; both sides are parity-tested against the
+// repo-root testdata/pricing_constants.json.
 var fastModeMultiplier = decimal.NewFromInt(2)
 
 // CalculateCost calculates token-only cost for the given counts.

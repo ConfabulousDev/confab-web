@@ -9,7 +9,8 @@
 // list and validation. PROVIDER_VALUES is the closed-enum cosmetic projection
 // the frontend uses for filter chips; the backend may emit additional values
 // during a rollout (handled by providerLabel passthrough + the 'claude' /
-// 'neutral' fallback policies below).
+// 'neutral' fallback policies below). providers.test.ts and the backend's
+// models/provider_test.go both assert their list equals testdata/providers.json.
 //
 // Marketing prose hardcoded outside this file: Quickstart.tsx, HeroCards.tsx,
 // QuickstartCTA.tsx spell out the provider list ("Claude Code, Codex, OpenCode,

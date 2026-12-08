@@ -36,7 +36,8 @@ const ProviderClaudeCodeLegacy = "Claude Code"
 
 // CanonicalProviders is the closed enum exposed to API callers, filter
 // UIs, and validation. Wire input is canonical-only; legacy values are a
-// DB-side concern.
+// DB-side concern. Must equal the repo-root testdata/providers.json, in order
+// (also asserted against the frontend's PROVIDER_VALUES).
 var CanonicalProviders = []string{
 	ProviderClaudeCode,
 	ProviderCodex,
