@@ -40,7 +40,8 @@ describe('AdminUnpricedModelsPageContent', () => {
 
   it('shows a loading state while fetching', () => {
     render(<AdminUnpricedModelsPageContent {...base} data={null} isLoading />);
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
   });
 
   it('shows an error alert when the fetch failed', () => {

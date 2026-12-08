@@ -121,7 +121,8 @@ describe('AdminPrecomputeFailuresPageContent', () => {
 
   it('shows loading and error states', () => {
     const { unmount } = renderContent({ data: null, isLoading: true });
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
     unmount();
     renderContent({ data: null, error: 'Failed to load precompute failures.' });
     expect(screen.getByText('Failed to load precompute failures.')).toBeInTheDocument();

@@ -183,31 +183,6 @@
   color: var(--color-text-secondary);
 }
 
-/* Confirm modal */
-.confirmModal {
-  padding: var(--spacing-md);
-}
-
-.confirmModal h3 {
-  margin: 0 0 var(--spacing-md) 0;
-  font-size: var(--font-base);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
-}
-
-.confirmModal p {
-  font-size: var(--font-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-  margin: 0 0 var(--spacing-lg) 0;
-}
-
-.modalActions {
-  display: flex;
-  gap: var(--spacing-sm);
-  justify-content: flex-end;
-}
-
 .cardTypesEmpty {
   color: var(--color-text-muted);
   font-size: 0.875rem;

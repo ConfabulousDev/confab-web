@@ -12,6 +12,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton';
 import ErrorDisplay from '@/components/ErrorDisplay';
 import Button from '@/components/Button';
 import Alert from '@/components/Alert';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { KeyIcon, ActiveIcon, AlertCircleIcon, ClockIcon } from '@/components/icons';
 import styles from './APIKeysPage.module.css';
 
@@ -47,6 +48,7 @@ function APIKeysPage() {
   const { copy, copied } = useCopyToClipboard();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
+  const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null);
 
   // Fetch API keys
   const { data: keys = [], isLoading, error, refetch } = useQuery({
@@ -107,11 +109,11 @@ function APIKeysPage() {
     createMutation.mutate(validation.data.name);
   };
 
-  const deleteKey = async (id: number, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? This cannot be undone.`)) {
-      return;
-    }
-    deleteMutation.mutate(id);
+  // The dialog closes on confirm; a failure shows in the delete error Alert.
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    deleteMutation.mutate(pendingDelete.id);
+    setPendingDelete(null);
   };
 
   return (
@@ -275,7 +277,7 @@ function APIKeysPage() {
                     <Button
                       variant="danger"
                       size="sm"
-                      onClick={() => deleteKey(key.id, key.name)}
+                      onClick={() => setPendingDelete({ id: key.id, name: key.name })}
                     >
                       Delete
                     </Button>
@@ -286,6 +288,18 @@ function APIKeysPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={pendingDelete !== null}
+        title="Delete API key"
+        confirmLabel="Delete"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      >
+        <p>
+          Are you sure you want to delete <strong>{pendingDelete?.name}</strong>? This cannot be undone.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

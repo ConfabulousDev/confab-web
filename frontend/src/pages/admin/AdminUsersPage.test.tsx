@@ -1,11 +1,12 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AdminUsersPage from './AdminUsersPage';
 import { AppConfigContext, type AppConfig } from '@/contexts/AppConfigContext';
 import { defaultVersionInfo } from '@/contexts/appConfigDefaults';
 import type { AdminUserListResponse, User } from '@/schemas/api';
+import { adminAPI } from '@/services/api';
 
 // kyrr: the destructive user-action modals (deactivate/delete) require the admin to
 // re-type the target email before the confirm button enables. These tests pin that
@@ -110,5 +111,35 @@ describe('AdminUsersPage destructive-action confirmation (kyrr)', () => {
     expect(confirmBtn).toBeDisabled();
     await user.type(within(dialog).getByPlaceholderText('target@example.com'), 'target@example.com');
     expect(confirmBtn).toBeEnabled();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sends the typed email with the delete and closes the dialog', async () => {
+    const user = userEvent.setup();
+    const del = vi.spyOn(adminAPI, 'deleteUser').mockResolvedValue(undefined);
+    vi.spyOn(adminAPI, 'listUsers').mockResolvedValue(usersResponse);
+    renderPage();
+    const dialog = await openDeleteModal(user);
+
+    await user.type(within(dialog).getByPlaceholderText('target@example.com'), 'Target@example.com{Enter}');
+
+    await waitFor(() => expect(del).toHaveBeenCalledWith(4, 'Target@example.com'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('User deleted.')).toBeInTheDocument();
+  });
+
+  it('cancels on Escape without calling the API', async () => {
+    const user = userEvent.setup();
+    const del = vi.spyOn(adminAPI, 'deleteUser');
+    renderPage();
+    await openDeleteModal(user);
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(del).not.toHaveBeenCalled();
   });
 });

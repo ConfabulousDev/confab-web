@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import AdminSystemSharesPage from './AdminSystemSharesPage';
+import AdminSystemSharesPage, {
+  AdminSystemSharesPageContent,
+  type AdminSystemSharesPageContentProps,
+} from './AdminSystemSharesPage';
 import { AppConfigContext, type AppConfig } from '@/contexts/AppConfigContext';
 import { defaultVersionInfo } from '@/contexts/appConfigDefaults';
 import type { AdminSystemSharesResponse } from '@/schemas/api';
@@ -112,4 +115,28 @@ export const Loading: Story = {
       </StoryProviders>
     ),
   ],
+};
+
+// Presentational states (vs7j), driven by props instead of React Query.
+const contentProps: AdminSystemSharesPageContentProps = {
+  data: populated,
+  isLoading: false,
+  error: null,
+  onRetry: () => {},
+  feedback: null,
+  onFeedbackClose: () => {},
+  sessionId: '',
+  onSessionIdChange: () => {},
+  onCreate: () => {},
+  isCreating: false,
+  onCopy: () => {},
+  copyMessage: null,
+};
+
+export const ContentLoading: Story = {
+  render: () => <AdminSystemSharesPageContent {...contentProps} data={null} isLoading />,
+};
+
+export const ContentError: Story = {
+  render: () => <AdminSystemSharesPageContent {...contentProps} data={null} error="Failed to load system shares." />,
 };

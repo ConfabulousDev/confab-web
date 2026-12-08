@@ -143,4 +143,11 @@ describe('AdminSessionInsightsPageContent', () => {
     renderPage({ share: null, points: null, error: 'Failed to load session insights.' });
     expect(screen.getByText('Failed to load session insights.')).toBeInTheDocument();
   });
+
+  // vs7j: shared QueryStatus skeleton instead of a "Loading..." line.
+  it('shows a skeleton while loading', () => {
+    renderPage({ share: null, points: null, isLoading: true });
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+  });
 });

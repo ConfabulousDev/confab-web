@@ -46,5 +46,5 @@ export const WithRows: Story = {
 };
 
 export const ErrorState: Story = {
-  args: { ...baseProps, data: null, error: 'Failed to load unpriced models.' },
+  args: { ...baseProps, data: null, error: 'Failed to load unpriced models.', onRetry: () => {} },
 };

@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, apiErrorMessage } from '@/services/api';
+import { useQuery } from '@tanstack/react-query';
+import { adminAPI } from '@/services/api';
+import { useFeedback, useFeedbackMutation, type Feedback } from '@/hooks/useFeedback';
 import { formatRelativeTime } from '@/utils';
 import Button from '@/components/Button';
 import Alert from '@/components/Alert';
-import Modal from '@/components/Modal';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import ErrorDisplay from '@/components/ErrorDisplay';
-import styles from './AdminSettingsPage.module.css';
+import styles from './AdminSmartRecapPage.module.css';
 
 // ---------------------------------------------------------------------------
 // Collapsible section for fixed prompt parts
@@ -32,7 +33,7 @@ function CollapsibleSection({ title, content }: { title: string; content: string
 // ---------------------------------------------------------------------------
 // Presentational component (exported for Storybook)
 // ---------------------------------------------------------------------------
-export interface AdminSettingsPageContentProps {
+export interface AdminSmartRecapPageContentProps {
   // Prompt data
   instructions: string;
   isCustom: boolean;
@@ -56,7 +57,7 @@ export interface AdminSettingsPageContentProps {
   onRegenerateClick: () => void;
 
   // Feedback
-  feedback: { type: 'success' | 'error'; message: string } | null;
+  feedback: Feedback | null;
   onFeedbackClose: () => void;
 
   // Modals
@@ -73,7 +74,7 @@ export interface AdminSettingsPageContentProps {
   regenerateCountLoading: boolean;
 }
 
-export function AdminSettingsPageContent({
+export function AdminSmartRecapPageContent({
   isCustom,
   updatedAt,
   inputFormat,
@@ -99,7 +100,7 @@ export function AdminSettingsPageContent({
   isRegenerating,
   regenerateCount,
   regenerateCountLoading,
-}: AdminSettingsPageContentProps) {
+}: AdminSmartRecapPageContentProps) {
   return (
     <div>
       {feedback && (
@@ -181,56 +182,38 @@ export function AdminSettingsPageContent({
         </Button>
       </div>
 
-      {/* Reset confirmation modal */}
-      <Modal
+      <ConfirmDialog
         isOpen={showResetModal}
-        onClose={onResetModalClose}
-        ariaLabel="Confirm reset to default"
+        title="Reset to Default"
+        confirmLabel="Reset"
+        busy={isResetting}
+        busyLabel="Resetting..."
+        onConfirm={onResetModalConfirm}
+        onCancel={onResetModalClose}
       >
-        <div className={styles.confirmModal}>
-          <h3>Reset to Default</h3>
-          <p>
-            This will discard your custom instructions and revert to the built-in default.
-            Are you sure?
-          </p>
-          <div className={styles.modalActions}>
-            <Button variant="danger" onClick={onResetModalConfirm} disabled={isResetting}>
-              {isResetting ? 'Resetting...' : 'Reset'}
-            </Button>
-            <Button variant="secondary" onClick={onResetModalClose}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        <p>
+          This will discard your custom instructions and revert to the built-in default.
+          Are you sure?
+        </p>
+      </ConfirmDialog>
 
-      {/* Regenerate confirmation modal */}
-      <Modal
+      <ConfirmDialog
         isOpen={showRegenerateModal}
-        onClose={onRegenerateModalClose}
-        ariaLabel="Confirm regenerate all recaps"
+        title="Regenerate All Recaps"
+        confirmLabel="Regenerate"
+        confirmVariant="primary"
+        busy={isRegenerating}
+        busyLabel="Regenerating..."
+        confirmDisabled={regenerateCountLoading}
+        onConfirm={onRegenerateModalConfirm}
+        onCancel={onRegenerateModalClose}
       >
-        <div className={styles.confirmModal}>
-          <h3>Regenerate All Recaps</h3>
-          <p>
-            {regenerateCountLoading
-              ? 'Loading session count...'
-              : `This will re-run LLM inference for up to ${regenerateCount?.toLocaleString() ?? 0} sessions. Are you sure?`}
-          </p>
-          <div className={styles.modalActions}>
-            <Button
-              variant="primary"
-              onClick={onRegenerateModalConfirm}
-              disabled={isRegenerating || regenerateCountLoading}
-            >
-              {isRegenerating ? 'Regenerating...' : 'Regenerate'}
-            </Button>
-            <Button variant="secondary" onClick={onRegenerateModalClose}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        <p>
+          {regenerateCountLoading
+            ? 'Loading session count...'
+            : `This will re-run LLM inference for up to ${regenerateCount?.toLocaleString() ?? 0} sessions. Are you sure?`}
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }
@@ -238,10 +221,9 @@ export function AdminSettingsPageContent({
 // ---------------------------------------------------------------------------
 // Connected component (default export)
 // ---------------------------------------------------------------------------
-function AdminSettingsPage() {
-  const queryClient = useQueryClient();
+function AdminSmartRecapPage() {
   const [editedInstructions, setEditedInstructions] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const fb = useFeedback();
   const [showResetModal, setShowResetModal] = useState(false);
   const [showRegenerateModal, setShowRegenerateModal] = useState(false);
 
@@ -279,45 +261,29 @@ function AdminSettingsPage() {
     enabled: showRegenerateModal,
   });
 
-  // Save mutation
-  const saveMutation = useMutation({
+  const saveMutation = useFeedbackMutation(fb, {
     mutationFn: adminAPI.setSmartRecapPrompt,
-    onSuccess: () => {
-      setFeedback({ type: 'success', message: 'Custom instructions saved.' });
-      setEditedInstructions(null);
-      queryClient.invalidateQueries({ queryKey: promptQueryKey });
-    },
-    onError: (err) => {
-      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to save instructions.') });
-    },
+    success: 'Custom instructions saved.',
+    failure: 'Failed to save instructions.',
+    invalidate: [promptQueryKey],
+    onSuccess: () => setEditedInstructions(null),
   });
 
-  // Reset mutation
-  const resetMutation = useMutation({
+  // The reset and regenerate dialogs stay open (busy) until the request settles.
+  const resetMutation = useFeedbackMutation(fb, {
     mutationFn: adminAPI.deleteSmartRecapPrompt,
-    onSuccess: () => {
-      setFeedback({ type: 'success', message: 'Instructions reset to default.' });
-      setEditedInstructions(null);
-      setShowResetModal(false);
-      queryClient.invalidateQueries({ queryKey: promptQueryKey });
-    },
-    onError: (err) => {
-      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to reset instructions.') });
-      setShowResetModal(false);
-    },
+    success: 'Instructions reset to default.',
+    failure: 'Failed to reset instructions.',
+    invalidate: [promptQueryKey],
+    onSuccess: () => setEditedInstructions(null),
+    onSettled: () => setShowResetModal(false),
   });
 
-  // Regenerate mutation
-  const regenerateMutation = useMutation({
+  const regenerateMutation = useFeedbackMutation(fb, {
     mutationFn: adminAPI.regenerateAllSmartRecaps,
-    onSuccess: (result) => {
-      setFeedback({ type: 'success', message: `Queued ${result.sessions_queued.toLocaleString()} sessions for regeneration.` });
-      setShowRegenerateModal(false);
-    },
-    onError: (err) => {
-      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to trigger regeneration.') });
-      setShowRegenerateModal(false);
-    },
+    success: (r) => `Queued ${r.sessions_queued.toLocaleString()} sessions for regeneration.`,
+    failure: 'Failed to trigger regeneration.',
+    onSettled: () => setShowRegenerateModal(false),
   });
 
   const isLoading = promptLoading || defaultLoading;
@@ -343,7 +309,7 @@ function AdminSettingsPage() {
   const isDirty = currentInstructions !== promptData.instructions;
 
   return (
-    <AdminSettingsPageContent
+    <AdminSmartRecapPageContent
       instructions={promptData.instructions}
       isCustom={promptData.is_custom}
       updatedAt={promptData.updated_at}
@@ -358,8 +324,8 @@ function AdminSettingsPage() {
       isSaving={saveMutation.isPending}
       onResetToDefault={() => setShowResetModal(true)}
       onRegenerateClick={() => setShowRegenerateModal(true)}
-      feedback={feedback}
-      onFeedbackClose={() => setFeedback(null)}
+      feedback={fb.feedback}
+      onFeedbackClose={fb.clear}
       showResetModal={showResetModal}
       onResetModalClose={() => setShowResetModal(false)}
       onResetModalConfirm={() => resetMutation.mutate()}
@@ -374,4 +340,4 @@ function AdminSettingsPage() {
   );
 }
 
-export default AdminSettingsPage;
+export default AdminSmartRecapPage;

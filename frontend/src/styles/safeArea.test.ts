@@ -17,7 +17,6 @@ const searchBarCss = read('src/components/session/TranscriptSearchBar.module.css
 const toastCss = read('src/components/ReadOnlyToast.module.css');
 const modalCss = read('src/components/Modal.module.css');
 const shareDialogCss = read('src/components/ShareDialog.module.css');
-const sessionDetailCss = read('src/pages/SessionDetailPage.module.css');
 const errorBoundaryCss = read('src/components/ErrorBoundary.module.css');
 const serverErrorCss = read('src/components/ServerError.module.css');
 
@@ -102,7 +101,6 @@ describe('dynamic viewport units', () => {
   it.each([
     ['Modal', modalCss],
     ['ShareDialog', shareDialogCss],
-    ['SessionDetailPage', sessionDetailCss],
   ])('caps the %s modal at 90dvh after a 90vh fallback', (_name, css) => {
     expect(declValues(ruleBody(css, '.modal'), 'max-height')).toEqual(['90vh', '90dvh']);
   });

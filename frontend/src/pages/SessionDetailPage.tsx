@@ -8,6 +8,8 @@ import { getErrorIcon, getErrorDescription } from '@/utils/sessionErrors';
 import { getSessionTitle } from '@/utils/sessionTitle';
 import { SessionViewer, type ViewTab } from '@/components/session';
 import ShareDialog from '@/components/ShareDialog';
+import ConfirmDialog from '@/components/ConfirmDialog';
+import Alert from '@/components/Alert';
 import styles from './SessionDetailPage.module.css';
 
 function isValidViewTab(value: string | null): value is ViewTab {
@@ -240,50 +242,21 @@ function SessionDetailPage() {
         />
       )}
 
-      {/* Delete Dialog Modal */}
-      {showDeleteDialog && (
-        <div className={styles.modalOverlay} onClick={() => !deleting && setShowDeleteDialog(false)}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.modalHeader}>
-              <h2>Delete Session</h2>
-              <button
-                className={styles.closeBtn}
-                onClick={() => !deleting && setShowDeleteDialog(false)}
-                disabled={deleting}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className={styles.modalBody}>
-              {deleteError && <div className={`${styles.alert} ${styles.alertError}`}>{deleteError}</div>}
-
-              <p>Are you sure you want to delete this session?</p>
-
-              <div className={styles.warningMessage}>
-                <strong>Warning:</strong> This action cannot be undone. All associated files will be permanently deleted from storage.
-              </div>
-
-              <div className={styles.modalFooter}>
-                <button
-                  className={`${styles.btn} ${styles.btnDanger}`}
-                  onClick={handleDelete}
-                  disabled={deleting}
-                >
-                  {deleting ? 'Deleting...' : 'Delete Session'}
-                </button>
-                <button
-                  className={`${styles.btn} ${styles.btnSecondary}`}
-                  onClick={() => setShowDeleteDialog(false)}
-                  disabled={deleting}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={showDeleteDialog}
+        title="Delete Session"
+        confirmLabel="Delete Session"
+        busy={deleting}
+        busyLabel="Deleting..."
+        error={deleteError || undefined}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setShowDeleteDialog(false)}
+      >
+        <p>Are you sure you want to delete this session?</p>
+        <Alert variant="warning">
+          <strong>Warning:</strong> This action cannot be undone. All associated files will be permanently deleted from storage.
+        </Alert>
+      </ConfirmDialog>
     </div>
   );
 }

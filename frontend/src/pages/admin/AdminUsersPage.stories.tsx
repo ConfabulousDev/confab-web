@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import AdminUsersPage from './AdminUsersPage';
+import AdminUsersPage, { AdminUsersPageContent, type AdminUsersPageContentProps } from './AdminUsersPage';
 import { AppConfigContext, type AppConfig } from '@/contexts/AppConfigContext';
 import { defaultVersionInfo } from '@/contexts/appConfigDefaults';
 import type { AdminUserListResponse, User } from '@/schemas/api';
@@ -148,4 +148,39 @@ export const EnvSuperAdminIndicator: Story = {
       </StoryProviders>
     ),
   ],
+};
+
+// Presentational states (vs7j), driven by props instead of React Query.
+const contentProps: AdminUsersPageContentProps = {
+  data: usersResponse,
+  isLoading: false,
+  error: null,
+  onRetry: () => {},
+  feedback: null,
+  onFeedbackClose: () => {},
+  passwordAuthEnabled: true,
+  currentUserEmail: currentUser.email,
+  onCreate: () => Promise.resolve(),
+  isCreating: false,
+  onGrantAdmin: () => {},
+  onRevokeAdmin: () => {},
+  onActivate: () => {},
+  onDeactivate: () => {},
+  onDelete: () => {},
+};
+
+export const ContentLoading: Story = {
+  render: () => <AdminUsersPageContent {...contentProps} data={null} isLoading />,
+};
+
+export const ContentError: Story = {
+  render: () => <AdminUsersPageContent {...contentProps} data={null} error="Failed to load users." />,
+};
+
+export const ContentEmpty: Story = {
+  render: () => <AdminUsersPageContent {...contentProps} data={{ ...usersResponse, users: [] }} />,
+};
+
+export const ContentFeedback: Story = {
+  render: () => <AdminUsersPageContent {...contentProps} feedback={{ type: 'success', message: 'User deleted.' }} />,
 };

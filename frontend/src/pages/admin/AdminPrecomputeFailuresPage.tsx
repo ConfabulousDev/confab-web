@@ -1,16 +1,13 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { adminAPI, apiErrorMessage } from '@/services/api';
+import { useFeedback, useFeedbackMutation, type Feedback } from '@/hooks/useFeedback';
 import { formatRelativeTime } from '@/utils';
 import { providerLabel } from '@/utils/providers';
 import Alert from '@/components/Alert';
 import Button from '@/components/Button';
-import type {
-  PrecomputeFailureRow,
-  PrecomputeFailuresResponse,
-  ReleasePrecomputeFailuresResponse,
-} from '@/schemas/api';
+import QueryStatus from '@/components/QueryStatus';
+import type { PrecomputeFailureRow, PrecomputeFailuresResponse } from '@/schemas/api';
 import styles from './AdminPrecomputeFailuresPage.module.css';
 
 const QUERY_KEY = ['admin', 'precompute-failures'];
@@ -30,15 +27,11 @@ function rowKey(row: PrecomputeFailureRow): string {
   return `${row.session_id} ${row.bucket}`;
 }
 
-interface Feedback {
-  type: 'success' | 'error';
-  message: string;
-}
-
 export interface AdminPrecomputeFailuresPageContentProps {
   data: PrecomputeFailuresResponse | null;
   isLoading: boolean;
   error: string | null;
+  onRetry?: () => void;
   feedback: Feedback | null;
   onFeedbackClose: () => void;
   onRelease: (row: PrecomputeFailureRow) => void;
@@ -52,6 +45,7 @@ export function AdminPrecomputeFailuresPageContent({
   data,
   isLoading,
   error,
+  onRetry,
   feedback,
   onFeedbackClose,
   onRelease,
@@ -64,7 +58,6 @@ export function AdminPrecomputeFailuresPageContent({
 
   return (
     <div>
-      {error && <Alert variant="error">{error}</Alert>}
       {feedback && (
         <Alert variant={feedback.type} onClose={onFeedbackClose}>
           {feedback.message}
@@ -89,11 +82,13 @@ export function AdminPrecomputeFailuresPageContent({
           affected session.
         </p>
 
-        {isLoading && <div className={styles.status}>Loading...</div>}
-        {!isLoading && !error && rows.length === 0 && (
-          <div className={styles.status}>No quarantined sessions. The worker is retrying everything.</div>
-        )}
-        {!isLoading && rows.length > 0 && (
+        <QueryStatus
+          isLoading={isLoading}
+          error={error}
+          retry={onRetry}
+          isEmpty={rows.length === 0}
+          empty={<div className={styles.status}>No quarantined sessions. The worker is retrying everything.</div>}
+        >
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
               <thead>
@@ -138,7 +133,7 @@ export function AdminPrecomputeFailuresPageContent({
               </tbody>
             </table>
           </div>
-        )}
+        </QueryStatus>
       </div>
     </div>
   );
@@ -149,33 +144,28 @@ function releasedMessage(n: number): string {
 }
 
 function AdminPrecomputeFailuresPage() {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const fb = useFeedback();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: () => adminAPI.listPrecomputeFailures(),
   });
 
-  const onSuccess = (result: ReleasePrecomputeFailuresResponse) =>
-    setFeedback({ type: 'success', message: releasedMessage(result.released) });
-  const onError = (err: unknown) =>
-    setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to release.') });
-  const onSettled = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+  const releaseFeedback = {
+    success: (r: { released: number }) => releasedMessage(r.released),
+    failure: 'Failed to release.',
+    invalidate: [QUERY_KEY],
+  };
 
-  const releaseMutation = useMutation({
+  const releaseMutation = useFeedbackMutation(fb, {
     mutationFn: (row: PrecomputeFailureRow) =>
       adminAPI.releasePrecomputeFailure({ session_id: row.session_id, bucket: row.bucket }),
-    onSuccess,
-    onError,
-    onSettled,
+    ...releaseFeedback,
   });
 
-  const releaseAllMutation = useMutation({
+  const releaseAllMutation = useFeedbackMutation(fb, {
     mutationFn: () => adminAPI.releaseAllPrecomputeFailures(),
-    onSuccess,
-    onError,
-    onSettled,
+    ...releaseFeedback,
   });
 
   return (
@@ -183,8 +173,9 @@ function AdminPrecomputeFailuresPage() {
       data={data ?? null}
       isLoading={isLoading}
       error={error ? apiErrorMessage(error, 'Failed to load precompute failures.') : null}
-      feedback={feedback}
-      onFeedbackClose={() => setFeedback(null)}
+      onRetry={() => void refetch()}
+      feedback={fb.feedback}
+      onFeedbackClose={fb.clear}
       onRelease={(row) => releaseMutation.mutate(row)}
       onReleaseAll={() => releaseAllMutation.mutate()}
       releasingKey={releaseMutation.isPending && releaseMutation.variables ? rowKey(releaseMutation.variables) : null}

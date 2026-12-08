@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, apiErrorMessage } from '@/services/api';
+import { useQuery } from '@tanstack/react-query';
+import { adminAPI } from '@/services/api';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import { useAuth } from '@/hooks/useAuth';
+import { useFeedback, useFeedbackMutation, type Feedback } from '@/hooks/useFeedback';
 import { formatRelativeTime } from '@/utils';
+import type { AdminUserListResponse } from '@/schemas/api';
 import Button from '@/components/Button';
 import Alert from '@/components/Alert';
-import Modal from '@/components/Modal';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import FormField from '@/components/FormField';
-import LoadingSkeleton from '@/components/LoadingSkeleton';
-import ErrorDisplay from '@/components/ErrorDisplay';
+import QueryStatus from '@/components/QueryStatus';
 import styles from './AdminUsersPage.module.css';
 
 type ConfirmActionType = 'deactivate' | 'activate' | 'delete' | 'revoke-admin-self';
@@ -35,155 +36,90 @@ const CONFIRM_LABELS: Record<ConfirmActionType, { title: string; button: string;
   'revoke-admin-self': { title: 'Remove your admin access', button: 'Remove admin', variant: 'danger' },
 };
 
-function AdminUsersPage() {
-  const queryClient = useQueryClient();
-  const { passwordAuthEnabled } = useAppConfig();
-  const { user: currentUser } = useAuth();
+type AdminUser = AdminUserListResponse['users'][number];
+
+export interface AdminUsersPageContentProps {
+  data: AdminUserListResponse | null;
+  isLoading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  feedback: Feedback | null;
+  onFeedbackClose: () => void;
+  passwordAuthEnabled: boolean;
+  /** Email of the signed-in admin, for self-revoke detection (the /me User has no id). */
+  currentUserEmail: string | null;
+  /** Resolves when the user was created (the form then resets); rejects on failure. */
+  onCreate: (input: { email: string; password: string }) => Promise<unknown>;
+  isCreating: boolean;
+  onGrantAdmin: (id: number) => void;
+  onRevokeAdmin: (id: number) => void;
+  onActivate: (id: number) => void;
+  /** `confirm` is the typed email echo the server verifies (kyrr). */
+  onDeactivate: (id: number, confirm: string) => void;
+  onDelete: (id: number, confirm: string) => void;
+}
+
+export function AdminUsersPageContent({
+  data,
+  isLoading,
+  error,
+  onRetry,
+  feedback,
+  onFeedbackClose,
+  passwordAuthEnabled,
+  currentUserEmail,
+  onCreate,
+  isCreating,
+  onGrantAdmin,
+  onRevokeAdmin,
+  onActivate,
+  onDeactivate,
+  onDelete,
+}: AdminUsersPageContentProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
-  // The typed email echo for destructive confirmations (kyrr). Reset whenever the
-  // active confirmation changes (open, close, or switch target).
-  const [confirmInput, setConfirmInput] = useState('');
 
-  const usersQueryKey = ['admin', 'users'];
-
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: usersQueryKey,
-    queryFn: adminAPI.listUsers,
-  });
-
-  function showFeedback(type: 'success' | 'error', message: string): void {
-    setFeedback({ type, message });
+  function requestConfirm(type: ConfirmActionType, user: AdminUser): void {
+    setConfirmAction({ type, userId: user.id, userEmail: user.email });
   }
 
-  const createMutation = useMutation({
-    mutationFn: adminAPI.createUser,
-    onSuccess: (result) => {
-      showFeedback('success', `User ${result.email} created successfully.`);
-      setShowCreateForm(false);
-      setNewEmail('');
-      setNewPassword('');
-      queryClient.invalidateQueries({ queryKey: usersQueryKey });
-    },
-    onError: (err) => {
-      showFeedback('error', apiErrorMessage(err, 'Failed to create user.'));
-    },
-  });
-
-  const deactivateMutation = useMutation({
-    mutationFn: ({ id, confirm }: { id: number; confirm: string }) => adminAPI.deactivateUser(id, confirm),
-    onSuccess: () => {
-      showFeedback('success', 'User deactivated.');
-      queryClient.invalidateQueries({ queryKey: usersQueryKey });
-    },
-    onError: (err) => {
-      showFeedback('error', apiErrorMessage(err, 'Failed to deactivate user.'));
-    },
-  });
-
-  const activateMutation = useMutation({
-    mutationFn: adminAPI.activateUser,
-    onSuccess: () => {
-      showFeedback('success', 'User activated.');
-      queryClient.invalidateQueries({ queryKey: usersQueryKey });
-    },
-    onError: (err) => {
-      showFeedback('error', apiErrorMessage(err, 'Failed to activate user.'));
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: ({ id, confirm }: { id: number; confirm: string }) => adminAPI.deleteUser(id, confirm),
-    onSuccess: () => {
-      showFeedback('success', 'User deleted.');
-      queryClient.invalidateQueries({ queryKey: usersQueryKey });
-    },
-    onError: (err) => {
-      showFeedback('error', apiErrorMessage(err, 'Failed to delete user.'));
-    },
-  });
-
-  const grantAdminMutation = useMutation({
-    mutationFn: adminAPI.grantAdmin,
-    onSuccess: () => {
-      showFeedback('success', 'User granted admin.');
-      queryClient.invalidateQueries({ queryKey: usersQueryKey });
-    },
-    onError: (err) => {
-      showFeedback('error', apiErrorMessage(err, 'Failed to grant admin.'));
-    },
-  });
-
-  const revokeAdminMutation = useMutation({
-    mutationFn: adminAPI.revokeAdmin,
-    onSuccess: () => {
-      showFeedback('success', 'Admin access revoked.');
-      // Self-revoke loses access to this very page on next gate; refresh /me too.
-      queryClient.invalidateQueries({ queryKey: usersQueryKey });
-      queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
-    },
-    onError: (err) => {
-      showFeedback('error', apiErrorMessage(err, 'Failed to revoke admin.'));
-    },
-  });
-
-  function openConfirm(action: ConfirmAction): void {
-    setConfirmAction(action);
-    setConfirmInput('');
-  }
-
-  function closeConfirm(): void {
-    setConfirmAction(null);
-    setConfirmInput('');
-  }
-
-  // Whether the typed email echo matches the target (kyrr); gates the confirm button
-  // for destructive actions. Trim + case-insensitive, mirroring the server compare.
-  const echoMatches =
-    confirmAction != null &&
-    confirmInput.trim().toLowerCase() === confirmAction.userEmail.trim().toLowerCase();
-
-  function handleConfirm(): void {
+  // The dialog closes as soon as the admin confirms; the outcome shows in the
+  // feedback Alert. `typed` is the email echo for destructive actions (kyrr).
+  function handleConfirm(typed: string): void {
     if (!confirmAction) return;
-    if (requiresEmailEcho(confirmAction.type) && !echoMatches) return;
-    switch (confirmAction.type) {
+    const { type, userId } = confirmAction;
+    switch (type) {
       case 'deactivate':
-        deactivateMutation.mutate({ id: confirmAction.userId, confirm: confirmInput });
+        onDeactivate(userId, typed);
         break;
       case 'activate':
-        activateMutation.mutate(confirmAction.userId);
+        onActivate(userId);
         break;
       case 'delete':
-        deleteMutation.mutate({ id: confirmAction.userId, confirm: confirmInput });
+        onDelete(userId, typed);
         break;
       case 'revoke-admin-self':
-        revokeAdminMutation.mutate(confirmAction.userId);
+        onRevokeAdmin(userId);
         break;
     }
-    closeConfirm();
+    setConfirmAction(null);
   }
 
   // Toggle the is_admin column. Revoking your OWN access goes through a soft
   // confirm (D-S3); every other grant/revoke applies immediately.
-  function handleToggleAdmin(user: { id: number; email: string; is_admin: boolean }): void {
+  function handleToggleAdmin(user: AdminUser): void {
     if (!user.is_admin) {
-      grantAdminMutation.mutate(user.id);
+      onGrantAdmin(user.id);
       return;
     }
     // Self-detection by email (the /me User shape doesn't carry id); email is unique.
-    if (currentUser && currentUser.email === user.email) {
-      openConfirm({ type: 'revoke-admin-self', userId: user.id, userEmail: user.email });
+    if (currentUserEmail === user.email) {
+      requestConfirm('revoke-admin-self', user);
       return;
     }
-    revokeAdminMutation.mutate(user.id);
-  }
-
-  function handleCreateSubmit(): void {
-    if (!newEmail.trim() || !newPassword.trim()) return;
-    createMutation.mutate({ email: newEmail.trim(), password: newPassword });
+    onRevokeAdmin(user.id);
   }
 
   function resetCreateForm(): void {
@@ -192,22 +128,22 @@ function AdminUsersPage() {
     setNewPassword('');
   }
 
+  function handleCreateSubmit(): void {
+    if (!newEmail.trim() || !newPassword.trim()) return;
+    // A failure is reported through feedback; keep the form for a retry.
+    onCreate({ email: newEmail.trim(), password: newPassword }).then(resetCreateForm, () => {});
+  }
+
   const users = data?.users ?? [];
   const totals = data?.totals;
+  const confirmLabels = confirmAction ? CONFIRM_LABELS[confirmAction.type] : null;
 
   return (
     <div>
       {feedback && (
-        <Alert variant={feedback.type} onClose={() => setFeedback(null)}>
+        <Alert variant={feedback.type} onClose={onFeedbackClose}>
           {feedback.message}
         </Alert>
-      )}
-
-      {error && (
-        <ErrorDisplay
-          message={error instanceof Error ? error.message : 'Failed to load users'}
-          retry={refetch}
-        />
       )}
 
       {totals && (
@@ -247,7 +183,7 @@ function AdminUsersPage() {
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   className={styles.input}
-                  disabled={createMutation.isPending}
+                  disabled={isCreating}
                 />
               </FormField>
               <FormField label="Password" required>
@@ -263,14 +199,14 @@ function AdminUsersPage() {
                     }
                   }}
                   className={styles.input}
-                  disabled={createMutation.isPending}
+                  disabled={isCreating}
                 />
               </FormField>
               <div className={styles.formActions}>
-                <Button variant="primary" onClick={handleCreateSubmit} disabled={createMutation.isPending}>
-                  {createMutation.isPending ? 'Creating...' : 'Create'}
+                <Button variant="primary" onClick={handleCreateSubmit} disabled={isCreating}>
+                  {isCreating ? 'Creating...' : 'Create'}
                 </Button>
-                <Button variant="secondary" onClick={resetCreateForm} disabled={createMutation.isPending}>
+                <Button variant="secondary" onClick={resetCreateForm} disabled={isCreating}>
                   Cancel
                 </Button>
               </div>
@@ -280,11 +216,15 @@ function AdminUsersPage() {
       )}
 
       <div className={styles.card}>
-        {isLoading ? (
-          <LoadingSkeleton variant="list" count={5} />
-        ) : users.length === 0 ? (
-          <p className={styles.empty}>No users found.</p>
-        ) : (
+        <QueryStatus
+          isLoading={isLoading}
+          error={error}
+          errorFallback="Failed to load users."
+          retry={onRetry}
+          skeleton={{ variant: 'list', count: 5 }}
+          isEmpty={users.length === 0}
+          empty={<p className={styles.empty}>No users found.</p>}
+        >
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
               <thead>
@@ -340,7 +280,7 @@ function AdminUsersPage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            onClick={() => openConfirm({ type: 'deactivate', userId: user.id, userEmail: user.email })}
+                            onClick={() => requestConfirm('deactivate', user)}
                           >
                             Deactivate
                           </Button>
@@ -348,7 +288,7 @@ function AdminUsersPage() {
                           <Button
                             size="sm"
                             variant="primary"
-                            onClick={() => openConfirm({ type: 'activate', userId: user.id, userEmail: user.email })}
+                            onClick={() => requestConfirm('activate', user)}
                           >
                             Activate
                           </Button>
@@ -356,7 +296,7 @@ function AdminUsersPage() {
                         <Button
                           size="sm"
                           variant="danger"
-                          onClick={() => openConfirm({ type: 'delete', userId: user.id, userEmail: user.email })}
+                          onClick={() => requestConfirm('delete', user)}
                         >
                           Delete
                         </Button>
@@ -367,65 +307,116 @@ function AdminUsersPage() {
               </tbody>
             </table>
           </div>
-        )}
+        </QueryStatus>
       </div>
 
-      <Modal
+      <ConfirmDialog
         isOpen={confirmAction !== null}
-        onClose={closeConfirm}
-        ariaLabel="Confirm action"
+        title={confirmLabels?.title ?? ''}
+        confirmLabel={confirmLabels?.button ?? ''}
+        confirmVariant={confirmLabels?.variant}
+        onConfirm={handleConfirm}
+        onCancel={() => setConfirmAction(null)}
+        requireText={
+          confirmAction && requiresEmailEcho(confirmAction.type)
+            ? {
+                value: confirmAction.userEmail,
+                label: `Type ${confirmAction.userEmail} to confirm`,
+                // Mirrors the server compare: trim + case-insensitive.
+                caseInsensitive: true,
+              }
+            : undefined
+        }
       >
-        {confirmAction && (
-          <div className={styles.confirmModal}>
-            <h3>{CONFIRM_LABELS[confirmAction.type].title}</h3>
-            {confirmAction.type === 'revoke-admin-self' ? (
-              <p>
-                You&rsquo;re about to remove <strong>your own</strong> admin access and may lose
-                access to this page. You can be re-granted by another admin, or via
-                <code> SUPER_ADMIN_EMAILS</code>.
-              </p>
-            ) : (
-              <p>
-                Are you sure you want to {confirmAction.type}{' '}
-                <strong>{confirmAction.userEmail}</strong>?
-                {confirmAction.type === 'delete' && ' This action cannot be undone.'}
-              </p>
-            )}
-            {requiresEmailEcho(confirmAction.type) && (
-              <FormField label={`Type ${confirmAction.userEmail} to confirm`}>
-                <input
-                  type="text"
-                  className={styles.input}
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && echoMatches) {
-                      e.preventDefault();
-                      handleConfirm();
-                    }
-                  }}
-                  placeholder={confirmAction.userEmail}
-                  autoComplete="off"
-                  autoFocus
-                />
-              </FormField>
-            )}
-            <div className={styles.modalActions}>
-              <Button
-                variant={CONFIRM_LABELS[confirmAction.type].variant}
-                onClick={handleConfirm}
-                disabled={requiresEmailEcho(confirmAction.type) && !echoMatches}
-              >
-                {CONFIRM_LABELS[confirmAction.type].button}
-              </Button>
-              <Button variant="secondary" onClick={closeConfirm}>
-                Cancel
-              </Button>
-            </div>
-          </div>
+        {confirmAction?.type === 'revoke-admin-self' ? (
+          <p>
+            You&rsquo;re about to remove <strong>your own</strong> admin access and may lose
+            access to this page. You can be re-granted by another admin, or via
+            <code> SUPER_ADMIN_EMAILS</code>.
+          </p>
+        ) : (
+          confirmAction && (
+            <p>
+              Are you sure you want to {confirmAction.type}{' '}
+              <strong>{confirmAction.userEmail}</strong>?
+              {confirmAction.type === 'delete' && ' This action cannot be undone.'}
+            </p>
+          )
         )}
-      </Modal>
+      </ConfirmDialog>
     </div>
+  );
+}
+
+const USERS_QUERY_KEY = ['admin', 'users'];
+
+function AdminUsersPage() {
+  const { passwordAuthEnabled } = useAppConfig();
+  const { user: currentUser } = useAuth();
+  const fb = useFeedback();
+
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: USERS_QUERY_KEY,
+    queryFn: adminAPI.listUsers,
+  });
+
+  const invalidate = [USERS_QUERY_KEY];
+  const createMutation = useFeedbackMutation(fb, {
+    mutationFn: adminAPI.createUser,
+    success: (r) => `User ${r.email} created successfully.`,
+    failure: 'Failed to create user.',
+    invalidate,
+  });
+  const deactivateMutation = useFeedbackMutation(fb, {
+    mutationFn: ({ id, confirm }: { id: number; confirm: string }) => adminAPI.deactivateUser(id, confirm),
+    success: 'User deactivated.',
+    failure: 'Failed to deactivate user.',
+    invalidate,
+  });
+  const activateMutation = useFeedbackMutation(fb, {
+    mutationFn: adminAPI.activateUser,
+    success: 'User activated.',
+    failure: 'Failed to activate user.',
+    invalidate,
+  });
+  const deleteMutation = useFeedbackMutation(fb, {
+    mutationFn: ({ id, confirm }: { id: number; confirm: string }) => adminAPI.deleteUser(id, confirm),
+    success: 'User deleted.',
+    failure: 'Failed to delete user.',
+    invalidate,
+  });
+  const grantAdminMutation = useFeedbackMutation(fb, {
+    mutationFn: adminAPI.grantAdmin,
+    success: 'User granted admin.',
+    failure: 'Failed to grant admin.',
+    invalidate,
+  });
+  const revokeAdminMutation = useFeedbackMutation(fb, {
+    mutationFn: adminAPI.revokeAdmin,
+    success: 'Admin access revoked.',
+    failure: 'Failed to revoke admin.',
+    // Self-revoke loses access to this very page on next gate; refresh /me too.
+    invalidate: [USERS_QUERY_KEY, ['auth', 'me']],
+  });
+
+  return (
+    <AdminUsersPageContent
+      data={data ?? null}
+      isLoading={isLoading}
+      error={error}
+      onRetry={() => void refetch()}
+      feedback={fb.feedback}
+      onFeedbackClose={fb.clear}
+      passwordAuthEnabled={passwordAuthEnabled}
+      currentUserEmail={currentUser?.email ?? null}
+      onCreate={createMutation.mutateAsync}
+      isCreating={createMutation.isPending}
+      onGrantAdmin={grantAdminMutation.mutate}
+      onRevokeAdmin={revokeAdminMutation.mutate}
+      onActivate={activateMutation.mutate}
+      onDeactivate={(id, confirm) => deactivateMutation.mutate({ id, confirm })}
+      onDelete={(id, confirm) => deleteMutation.mutate({ id, confirm })}
+    />
   );
 }
 

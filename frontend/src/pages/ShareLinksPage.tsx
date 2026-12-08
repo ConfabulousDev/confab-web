@@ -11,6 +11,7 @@ import PageSidebar, { SidebarItem } from '@/components/PageSidebar';
 import SortableHeader from '@/components/SortableHeader';
 import Alert from '@/components/Alert';
 import Button from '@/components/Button';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { UploadIcon, GlobeIcon, LockIcon, ActiveIcon, AlertCircleIcon, CopyIcon } from '@/components/icons';
 import styles from './ShareLinksPage.module.css';
 
@@ -45,6 +46,7 @@ function ShareLinksPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
+  const [pendingRevokeId, setPendingRevokeId] = useState<number | null>(null);
 
   const handleSort = (column: SortColumn) => {
     if (sortColumn === column) {
@@ -97,10 +99,6 @@ function ShareLinksPage() {
   }, [configLoaded, sharesEnabled, navigate]);
 
   async function handleRevoke(shareId: number) {
-    if (!confirm('Are you sure you want to revoke this share?')) {
-      return;
-    }
-
     setRevokeError('');
     try {
       await sessionsAPI.revokeShare(shareId);
@@ -283,7 +281,7 @@ function ShareLinksPage() {
                               <Button
                                 variant="danger"
                                 size="sm"
-                                onClick={() => handleRevoke(share.id)}
+                                onClick={() => setPendingRevokeId(share.id)}
                               >
                                 Revoke
                               </Button>
@@ -299,6 +297,19 @@ function ShareLinksPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={pendingRevokeId !== null}
+        title="Revoke share"
+        confirmLabel="Revoke"
+        onConfirm={() => {
+          if (pendingRevokeId !== null) void handleRevoke(pendingRevokeId);
+          setPendingRevokeId(null);
+        }}
+        onCancel={() => setPendingRevokeId(null)}
+      >
+        <p>Are you sure you want to revoke this share? Anyone using its link loses access.</p>
+      </ConfirmDialog>
     </div>
   );
 }

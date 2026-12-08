@@ -5,7 +5,9 @@ import { formatRelativeTime } from '@/utils';
 import { PROVIDER_VALUES, providerLabel } from '@/utils/providers';
 import Button from '@/components/Button';
 import Alert from '@/components/Alert';
-import Modal from '@/components/Modal';
+import ConfirmDialog from '@/components/ConfirmDialog';
+import QueryStatus from '@/components/QueryStatus';
+import { useFeedback, type Feedback } from '@/hooks/useFeedback';
 import {
   InvalidateCardsResponseSchema,
   type InvalidateCardsResponse,
@@ -13,8 +15,6 @@ import {
 } from '@/schemas/api';
 import { buildInvalidateCardsRequest, SESSION_TITLE_TARGET } from './invalidateCardsRequest';
 import styles from './AdminCardInvalidationsPage.module.css';
-
-type Feedback = { type: 'success' | 'error' | 'info'; message: string };
 
 // partialFailureFrom extracts the structured partial-failure body from an APIError
 // (500 response shaped like InvalidateCardsResponse).
@@ -57,11 +57,9 @@ export interface AdminCardInvalidationsPageContentProps {
 
   onExecuteClick: () => void;
   showConfirmModal: boolean;
-  /** kyrr: typed echo of the affected-session count, gating the execute. */
-  confirmInput: string;
-  onConfirmInputChange: (v: string) => void;
   onConfirmClose: () => void;
-  onConfirmExecute: () => void;
+  /** kyrr: receives the typed affected-session count, which the server re-checks. */
+  onConfirmExecute: (confirm: string) => void;
   isExecuting: boolean;
 
   feedback: Feedback | null;
@@ -69,6 +67,8 @@ export interface AdminCardInvalidationsPageContentProps {
 
   history: CardInvalidationsListResponse | null;
   historyLoading: boolean;
+  historyError: unknown;
+  onHistoryRetry: () => void;
 }
 
 export function AdminCardInvalidationsPageContent({
@@ -88,8 +88,6 @@ export function AdminCardInvalidationsPageContent({
   isPreviewing,
   onExecuteClick,
   showConfirmModal,
-  confirmInput,
-  onConfirmInputChange,
   onConfirmClose,
   onConfirmExecute,
   isExecuting,
@@ -97,16 +95,16 @@ export function AdminCardInvalidationsPageContent({
   onFeedbackClose,
   history,
   historyLoading,
+  historyError,
+  onHistoryRetry,
 }: AdminCardInvalidationsPageContentProps) {
   const canPreview = startDate.trim() !== '' && selectedCards.size > 0 && reason.trim() !== '';
   const canExecute = canPreview && preview !== null;
-  // kyrr: the admin must echo the previewed affected-session count to execute.
-  const confirmMatches = preview !== null && confirmInput.trim() === String(preview.affected_sessions);
 
   return (
     <div>
       {feedback && (
-        <Alert variant={feedback.type === 'info' ? 'info' : feedback.type} onClose={onFeedbackClose}>
+        <Alert variant={feedback.type} onClose={onFeedbackClose}>
           {feedback.message}
         </Alert>
       )}
@@ -227,11 +225,14 @@ export function AdminCardInvalidationsPageContent({
 
       <div className={styles.card}>
         <h3>Recent Invalidations</h3>
-        {historyLoading && <div className={styles.historyStatus}>Loading...</div>}
-        {history && history.rows.length === 0 && !historyLoading && (
-          <div className={styles.historyStatus}>No invalidations yet.</div>
-        )}
-        {history && history.rows.length > 0 && (
+        <QueryStatus
+          isLoading={historyLoading}
+          error={historyError}
+          errorFallback="Failed to load invalidation history."
+          retry={onHistoryRetry}
+          isEmpty={(history?.rows.length ?? 0) === 0}
+          empty={<div className={styles.historyStatus}>No invalidations yet.</div>}
+        >
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
               <thead>
@@ -245,7 +246,7 @@ export function AdminCardInvalidationsPageContent({
                 </tr>
               </thead>
               <tbody>
-                {history.rows.map((row) => (
+                {history?.rows.map((row) => (
                   <tr key={row.id}>
                     <td className={styles.timestamp}>{formatRelativeTime(row.invalidated_at)}</td>
                     <td>{row.admin_email || `#${row.admin_user_id}`}</td>
@@ -262,51 +263,32 @@ export function AdminCardInvalidationsPageContent({
               </tbody>
             </table>
           </div>
-        )}
+        </QueryStatus>
       </div>
 
-      <Modal
+      {/* kyrr: the admin must echo the previewed affected-session count to execute. */}
+      <ConfirmDialog
         isOpen={showConfirmModal}
-        onClose={onConfirmClose}
-        ariaLabel="Confirm card invalidation"
+        title="Execute invalidation?"
+        confirmLabel="Confirm & Execute"
+        busy={isExecuting}
+        busyLabel="Executing..."
+        onConfirm={onConfirmExecute}
+        onCancel={onConfirmClose}
+        confirmDisabled={preview === null}
+        requireText={{
+          value: String(preview?.affected_sessions ?? ''),
+          label: `Type the affected-session count (${preview?.affected_sessions ?? '?'}) to confirm`,
+          inputMode: 'numeric',
+        }}
       >
-        <div className={styles.confirmModal}>
-          <h3>Execute invalidation?</h3>
-          <p>
-            This will invalidate{' '}
-            <strong>{preview?.affected_sessions.toLocaleString() ?? '?'}</strong> sessions
-            across <strong>{selectedCards.size}</strong> target(s): selected cards are DELETED and
-            recomputed, session titles are queued for re-derivation. This action cannot be undone.
-          </p>
-          <label className={styles.label}>
-            Type the affected-session count (<strong>{preview?.affected_sessions ?? '?'}</strong>) to confirm
-            <input
-              type="text"
-              inputMode="numeric"
-              className={styles.input}
-              value={confirmInput}
-              onChange={(e) => onConfirmInputChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && confirmMatches && !isExecuting) {
-                  e.preventDefault();
-                  onConfirmExecute();
-                }
-              }}
-              placeholder={String(preview?.affected_sessions ?? '')}
-              autoComplete="off"
-              autoFocus
-            />
-          </label>
-          <div className={styles.modalActions}>
-            <Button variant="danger" onClick={onConfirmExecute} disabled={isExecuting || !confirmMatches}>
-              {isExecuting ? 'Executing...' : 'Confirm & Execute'}
-            </Button>
-            <Button variant="secondary" onClick={onConfirmClose} disabled={isExecuting}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        <p>
+          This will invalidate{' '}
+          <strong>{preview?.affected_sessions.toLocaleString() ?? '?'}</strong> sessions
+          across <strong>{selectedCards.size}</strong> target(s): selected cards are DELETED and
+          recomputed, session titles are queued for re-derivation. This action cannot be undone.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }
@@ -322,11 +304,14 @@ function AdminCardInvalidationsPage() {
   const [reason, setReason] = useState('');
   const [preview, setPreview] = useState<InvalidateCardsResponse | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-  // kyrr: typed echo of the affected-session count, required to confirm the execute.
-  const [confirmInput, setConfirmInput] = useState('');
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const { feedback, show: showFeedback, clear: clearFeedback } = useFeedback();
 
-  const { data: history, isLoading: historyLoading } = useQuery({
+  const {
+    data: history,
+    isLoading: historyLoading,
+    error: historyError,
+    refetch: refetchHistory,
+  } = useQuery({
     queryKey: HISTORY_QUERY_KEY,
     queryFn: () => adminAPI.listCardInvalidations(),
   });
@@ -364,7 +349,7 @@ function AdminCardInvalidationsPage() {
     };
   }
 
-  function buildRequest(dryRun: boolean) {
+  function buildRequest(dryRun: boolean, confirmInput = '') {
     return buildInvalidateCardsRequest({
       startDate,
       endDate,
@@ -376,29 +361,28 @@ function AdminCardInvalidationsPage() {
     });
   }
 
+  // Preview and execute keep bespoke feedback (preview clears it; a partial
+  // failure gets its own message), so they use plain useMutation + useFeedback.
   const previewMutation = useMutation({
     mutationFn: () => adminAPI.invalidateCards(buildRequest(true)),
     onSuccess: (resp) => {
       setPreview(resp);
-      setFeedback(null);
+      clearFeedback();
     },
     onError: (err) => {
       setPreview(null);
-      setFeedback({
-        type: 'error',
-        message: apiErrorMessage(err, 'Failed to preview invalidation.'),
-      });
+      showFeedback('error', apiErrorMessage(err, 'Failed to preview invalidation.'));
     },
   });
 
   const executeMutation = useMutation({
-    mutationFn: () => adminAPI.invalidateCards(buildRequest(false)),
+    mutationFn: (confirmInput: string) => adminAPI.invalidateCards(buildRequest(false, confirmInput)),
     onSuccess: (resp) => {
       setShowConfirmModal(false);
-      setFeedback({
-        type: 'success',
-        message: `Invalidated ${resp.affected_sessions.toLocaleString()} sessions. correlation_id: ${resp.correlation_id}`,
-      });
+      showFeedback(
+        'success',
+        `Invalidated ${resp.affected_sessions.toLocaleString()} sessions. correlation_id: ${resp.correlation_id}`,
+      );
       setPreview(null);
       queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
     },
@@ -406,19 +390,15 @@ function AdminCardInvalidationsPage() {
       setShowConfirmModal(false);
       const partial = partialFailureFrom(err);
       if (partial) {
-        setFeedback({
-          type: 'error',
-          message:
-            `Invalidation partial: ${partial.affected_sessions_executed ?? 0} / ${preview?.affected_sessions ?? partial.affected_sessions} sessions ` +
+        showFeedback(
+          'error',
+          `Invalidation partial: ${partial.affected_sessions_executed ?? 0} / ${preview?.affected_sessions ?? partial.affected_sessions} sessions ` +
             `(${partial.completed_batches ?? 0} batches). Re-run to finish. correlation_id: ${partial.correlation_id}`,
-        });
+        );
         queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
         return;
       }
-      setFeedback({
-        type: 'error',
-        message: apiErrorMessage(err, 'Failed to execute invalidation.'),
-      });
+      showFeedback('error', apiErrorMessage(err, 'Failed to execute invalidation.'));
     },
   });
 
@@ -438,23 +418,17 @@ function AdminCardInvalidationsPage() {
       onReasonChange={setAndInvalidatePreview(setReason)}
       onPreview={() => previewMutation.mutate()}
       isPreviewing={previewMutation.isPending}
-      onExecuteClick={() => {
-        setConfirmInput('');
-        setShowConfirmModal(true);
-      }}
+      onExecuteClick={() => setShowConfirmModal(true)}
       showConfirmModal={showConfirmModal}
-      confirmInput={confirmInput}
-      onConfirmInputChange={setConfirmInput}
-      onConfirmClose={() => {
-        setShowConfirmModal(false);
-        setConfirmInput('');
-      }}
-      onConfirmExecute={() => executeMutation.mutate()}
+      onConfirmClose={() => setShowConfirmModal(false)}
+      onConfirmExecute={(confirm) => executeMutation.mutate(confirm)}
       isExecuting={executeMutation.isPending}
       feedback={feedback}
-      onFeedbackClose={() => setFeedback(null)}
+      onFeedbackClose={clearFeedback}
       history={history ?? null}
       historyLoading={historyLoading}
+      historyError={historyError}
+      onHistoryRetry={() => void refetchHistory()}
     />
   );
 }

@@ -37,8 +37,6 @@ const baseProps: AdminCardInvalidationsPageContentProps = {
   isPreviewing: false,
   onExecuteClick: noop,
   showConfirmModal: false,
-  confirmInput: '',
-  onConfirmInputChange: noop,
   onConfirmClose: noop,
   onConfirmExecute: noop,
   isExecuting: false,
@@ -46,6 +44,8 @@ const baseProps: AdminCardInvalidationsPageContentProps = {
   onFeedbackClose: noop,
   history: { rows: [] },
   historyLoading: false,
+  historyError: null,
+  onHistoryRetry: noop,
 };
 
 const meta: Meta<typeof AdminCardInvalidationsPageContent> = {
@@ -132,8 +132,8 @@ export const ConfirmModalOpen: Story = {
   },
 };
 
-// Same modal with a matching count typed in: the execute button is now enabled.
-export const ConfirmModalCountMatched: Story = {
+// The execute in flight: both buttons disabled, the dialog can't be dismissed.
+export const ConfirmModalExecuting: Story = {
   args: {
     ...baseProps,
     startDate: '2026-04-01T00:00',
@@ -142,7 +142,7 @@ export const ConfirmModalCountMatched: Story = {
     reason: 'Opus 4.7 pricing backfill',
     preview: previewResponse,
     showConfirmModal: true,
-    confirmInput: String(previewResponse.affected_sessions),
+    isExecuting: true,
   },
 };
 
@@ -197,4 +197,12 @@ export const WithHistory: Story = {
     ...baseProps,
     history: historyWithRows,
   },
+};
+
+export const HistoryLoading: Story = {
+  args: { ...baseProps, history: null, historyLoading: true },
+};
+
+export const HistoryError: Story = {
+  args: { ...baseProps, history: null, historyError: 'Failed to load invalidation history.' },
 };

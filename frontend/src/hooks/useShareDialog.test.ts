@@ -278,8 +278,24 @@ describe('useShareDialog', () => {
     expect(sessionsAPI.getShares).toHaveBeenCalledTimes(2);
   });
 
+  // vs7j: the caller (ShareDialog) confirms in a ConfirmDialog; the hook
+  // revokes without a native prompt.
+  it('revokes without a window.confirm prompt', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    vi.mocked(sessionsAPI.revokeShare).mockResolvedValue(undefined);
+    vi.mocked(sessionsAPI.getShares).mockResolvedValue([]);
+    const { result } = renderShareDialog();
+
+    await act(async () => {
+      await result.current.revokeShare(5);
+    });
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(sessionsAPI.revokeShare).toHaveBeenCalledWith(5);
+    confirmSpy.mockRestore();
+  });
+
   it('invalidates every cached shares list after revoking a share', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(sessionsAPI.revokeShare).mockResolvedValue(undefined);
     vi.mocked(sessionsAPI.getShares).mockResolvedValue([]);
     const client = createTestQueryClient();
@@ -299,7 +315,6 @@ describe('useShareDialog', () => {
   });
 
   it('shows the API message when revoking fails', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.mocked(sessionsAPI.revokeShare).mockRejectedValue(new Error('nope'));
     vi.mocked(sessionsAPI.getShares).mockResolvedValue([]);
     const { result } = renderShareDialog();
