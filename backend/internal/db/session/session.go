@@ -73,7 +73,7 @@ func scanSessionListItems(rows *sql.Rows) ([]db.SessionListItem, error) {
 		var githubCommits pq.StringArray
 		if err := rows.Scan(
 			&session.ID, &session.ExternalID, &session.FirstSeen,
-			&session.FileCount, &session.LastSyncTime, &session.CustomTitle,
+			&session.FileCount, &session.LastMessageAt, &session.CustomTitle,
 			&session.SuggestedSessionTitle, &session.Summary, &session.FirstUserMessage,
 			&session.Provider, &session.TotalLines, &gitRepoURL, &session.GitBranch,
 			&githubPRs, &githubCommits, &session.EstimatedCostUSD,
@@ -453,8 +453,8 @@ func (s *Store) queryPaginatedSessions(ctx context.Context, userID int64, params
 	if hasMore && len(sessions) > 0 {
 		last := sessions[len(sessions)-1]
 		cursorTime := last.FirstSeen
-		if last.LastSyncTime != nil {
-			cursorTime = *last.LastSyncTime
+		if last.LastMessageAt != nil {
+			cursorTime = *last.LastMessageAt
 		}
 		nextCursor = encodeCursor(cursorTime, last.ID)
 	}

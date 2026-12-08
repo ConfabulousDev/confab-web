@@ -20,7 +20,7 @@ type SessionListItem struct {
 	ExternalID            string     `json:"external_id"` // External system's session ID (e.g., Claude Code's ID)
 	FirstSeen             time.Time  `json:"first_seen"`
 	FileCount             int        `json:"file_count"`                        // Number of sync files
-	LastSyncTime          *time.Time `json:"last_sync_time,omitempty"`          // sessions.last_message_at (newest transcript message), not the last sync
+	LastMessageAt         *time.Time `json:"last_sync_time,omitempty"`          // sessions.last_message_at; legacy wire key, frontend reads last_sync_time
 	CustomTitle           *string    `json:"custom_title,omitempty"`            // User-set title override
 	SuggestedSessionTitle *string    `json:"suggested_session_title,omitempty"` // AI-suggested title from Smart Recap
 	Summary               *string    `json:"summary,omitempty"`                 // First summary from transcript

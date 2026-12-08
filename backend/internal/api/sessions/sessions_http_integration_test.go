@@ -1,7 +1,9 @@
 package sessions_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -100,7 +102,7 @@ func TestListSessions_HTTP_Integration(t *testing.T) {
 		testutil.RequireStatus(t, resp, http.StatusUnauthorized)
 	})
 
-	// CF-355: SessionListItem.LastSyncTime → JSON last_sync_time projection
+	// CF-355: SessionListItem.LastMessageAt → JSON last_sync_time projection
 	// must work for both providers. Pre-fix, codex sessions had
 	// last_message_at = NULL because chunk-ingest skipped timestamp
 	// extraction; this test pins that the wire shape works once the column
@@ -141,8 +143,48 @@ func TestListSessions_HTTP_Integration(t *testing.T) {
 		defer resp.Body.Close()
 		testutil.RequireStatus(t, resp, http.StatusOK)
 
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
 		var result db.SessionListResult
-		testutil.ParseJSON(t, resp, &result)
+		if err := json.Unmarshal(body, &result); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+
+		// The Go field is LastMessageAt, but the wire key must stay
+		// last_sync_time (the frontend reads that key). Decoding into the struct
+		// alone would follow a tag change silently, so also check the raw key.
+		var raw struct {
+			Sessions []map[string]any `json:"sessions"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			t.Fatalf("decode raw body: %v", err)
+		}
+		rawWant := map[string]time.Time{"cc-session": ccWant, "cx-session": cxWant}
+		for _, s := range raw.Sessions {
+			ext, _ := s["external_id"].(string)
+			want, tracked := rawWant[ext]
+			if !tracked {
+				continue
+			}
+			delete(rawWant, ext)
+			if _, leaked := s["last_message_at"]; leaked {
+				t.Errorf("%s: wire has key last_message_at, want only last_sync_time", ext)
+			}
+			v, ok := s["last_sync_time"].(string)
+			if !ok {
+				t.Errorf("%s: wire key last_sync_time = %#v, want an RFC 3339 string", ext, s["last_sync_time"])
+				continue
+			}
+			got, err := time.Parse(time.RFC3339Nano, v)
+			if err != nil || !got.Equal(want) {
+				t.Errorf("%s: wire last_sync_time = %q (parse err %v), want %v", ext, v, err, want)
+			}
+		}
+		if len(rawWant) != 0 {
+			t.Errorf("sessions missing from raw wire body: %v", rawWant)
+		}
 
 		byExtID := make(map[string]db.SessionListItem, len(result.Sessions))
 		for _, s := range result.Sessions {
@@ -153,10 +195,10 @@ func TestListSessions_HTTP_Integration(t *testing.T) {
 		if !ok {
 			t.Fatalf("claude-code session not in list: got %d sessions", len(result.Sessions))
 		}
-		if cc.LastSyncTime == nil {
+		if cc.LastMessageAt == nil {
 			t.Error("claude-code session last_sync_time is nil")
-		} else if !cc.LastSyncTime.Equal(ccWant) {
-			t.Errorf("claude-code last_sync_time = %v, want %v", cc.LastSyncTime, ccWant)
+		} else if !cc.LastMessageAt.Equal(ccWant) {
+			t.Errorf("claude-code last_sync_time = %v, want %v", cc.LastMessageAt, ccWant)
 		}
 		if cc.Provider != models.ProviderClaudeCode {
 			t.Errorf("claude-code provider = %q, want %q", cc.Provider, models.ProviderClaudeCode)
@@ -166,10 +208,10 @@ func TestListSessions_HTTP_Integration(t *testing.T) {
 		if !ok {
 			t.Fatalf("codex session not in list: got %d sessions", len(result.Sessions))
 		}
-		if cx.LastSyncTime == nil {
+		if cx.LastMessageAt == nil {
 			t.Error("codex session last_sync_time is nil")
-		} else if !cx.LastSyncTime.Equal(cxWant) {
-			t.Errorf("codex last_sync_time = %v, want %v", cx.LastSyncTime, cxWant)
+		} else if !cx.LastMessageAt.Equal(cxWant) {
+			t.Errorf("codex last_sync_time = %v, want %v", cx.LastMessageAt, cxWant)
 		}
 		if cx.Provider != models.ProviderCodex {
 			t.Errorf("codex provider = %q, want %q", cx.Provider, models.ProviderCodex)
