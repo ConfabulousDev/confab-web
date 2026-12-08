@@ -39,7 +39,7 @@ Before adding new logic, check the package README for an existing helper. Grep t
 
 ## Skills
 
-- `/add-session-card` — full playbook for new analytics cards (DB migration, collector, types, store, compute, frontend Zod schema + component + registry, Storybook).
+- `/add-session-card` — full playbook for new analytics cards (DB migration, types, per-provider analyzers, one `regularCards` registry entry, golden wire fixtures, frontend Zod schema + component + registry, Storybook).
 - `/bugfix` — TDD bug fix: write the failing test first, then the fix.
 - `/cut-release` — tag, write release notes (with rigorous migration + API verification), publish via gh.
 <!-- BEGIN KATA (managed by `kata init --with-agents`) -->

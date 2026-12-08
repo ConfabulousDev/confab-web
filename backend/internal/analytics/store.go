@@ -60,81 +60,30 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 }
 
 // ToResponse converts Cards to an AnalyticsResponse for the API. Each present
-// card's Data is served as is (a value, not a pointer: prepareStats
-// type-asserts the values), except for the per-card rules below.
+// registry card is served under its key by its serve hook: its Data as a value
+// (not a pointer: prepareStats type-asserts the values), with the card's
+// coercions applied to a copy, or hidden (see regularCards).
 func (c *Cards) ToResponse() *AnalyticsResponse {
 	response := &AnalyticsResponse{
 		Cards: make(map[string]any),
 	}
 
-	// ComputedAt and ComputedLines come from the first present card, in this
-	// order (tokens_v2 preferred).
-	for _, h := range []*CardHeader{
-		c.TokensV2.header(), c.Session.header(), c.Tools.header(), c.CodeActivity.header(),
-		c.Conversation.header(), c.AgentsAndSkills.header(), c.Redactions.header(), c.Workflows.header(),
-	} {
-		if h != nil {
+	stamped := false
+	for _, rc := range regularCards {
+		h := rc.header(c)
+		if h == nil {
+			continue
+		}
+		// ComputedAt and ComputedLines come from the first present card, in
+		// registry order (tokens_v2 preferred).
+		if !stamped {
 			response.ComputedAt = h.ComputedAt
 			response.ComputedLines = h.UpToLine
-			break
+			stamped = true
 		}
-	}
-
-	// tokens_v2 is the sole tokens card: served only when it carries provider
-	// data (i.e. a token-bearing session).
-	if c.TokensV2 != nil && len(c.TokensV2.Data.ByProvider) > 0 {
-		response.Cards["tokens_v2"] = c.TokensV2.Data
-	}
-
-	if c.Session != nil {
-		// Defensive coerce: models_used is a required, non-nullable array on the
-		// frontend (SessionCardDataSchema). A nil slice marshals to JSON null and
-		// fails the whole Summary parse, so guarantee a non-nil slice on the wire
-		// for any provider — including cards stored before a provider set it (y0kc).
-		// Coerce a copy: the cached *Cards may be shared.
-		session := c.Session.Data
-		if session.ModelsUsed == nil {
-			session.ModelsUsed = []string{}
+		if v, ok := rc.serve(c); ok {
+			response.Cards[rc.key] = v
 		}
-		response.Cards["session"] = session
-	}
-
-	// Map fields below are required records on the frontend; a nil map would
-	// marshal to null and fail the whole parse, so serve {} instead. Each card
-	// is a value copy, so coercing never touches the cached *Cards.
-	if c.Tools != nil {
-		tools := c.Tools.Data
-		tools.ToolStats = nonNilMap(tools.ToolStats)
-		response.Cards["tools"] = tools
-	}
-
-	if c.CodeActivity != nil {
-		codeActivity := c.CodeActivity.Data
-		codeActivity.LanguageBreakdown = nonNilMap(codeActivity.LanguageBreakdown)
-		response.Cards["code_activity"] = codeActivity
-	}
-
-	if c.Conversation != nil {
-		response.Cards["conversation"] = c.Conversation.Data
-	}
-
-	if c.AgentsAndSkills != nil {
-		agentsAndSkills := c.AgentsAndSkills.Data
-		agentsAndSkills.AgentStats = nonNilMap(agentsAndSkills.AgentStats)
-		agentsAndSkills.SkillStats = nonNilMap(agentsAndSkills.SkillStats)
-		response.Cards["agents_and_skills"] = agentsAndSkills
-	}
-
-	// Only include redactions card if there are redactions (hide if empty)
-	if c.Redactions != nil && c.Redactions.Data.TotalRedactions > 0 {
-		redactions := c.Redactions.Data
-		redactions.RedactionCounts = nonNilMap(redactions.RedactionCounts)
-		response.Cards["redactions"] = redactions
-	}
-
-	// Only include workflows card if the session has workflow runs (hide if empty)
-	if c.Workflows != nil && len(c.Workflows.Data.Runs) > 0 {
-		response.Cards["workflows"] = c.Workflows.Data
 	}
 
 	return response

@@ -200,36 +200,6 @@ func TestCardsAllValid(t *testing.T) {
 	})
 }
 
-func TestTokensV2CardRecordIsValid(t *testing.T) {
-	t.Run("returns false when nil", func(t *testing.T) {
-		var card *TokensV2CardRecord
-		if card.IsValid(100) {
-			t.Error("expected false for nil card")
-		}
-	})
-
-	t.Run("returns false when version mismatch", func(t *testing.T) {
-		card := &TokensV2CardRecord{Version: 999, UpToLine: 100}
-		if card.IsValid(100) {
-			t.Error("expected false for version mismatch")
-		}
-	})
-
-	t.Run("returns false when line count mismatch", func(t *testing.T) {
-		card := &TokensV2CardRecord{Version: TokensV2CardVersion, UpToLine: 100}
-		if card.IsValid(150) {
-			t.Error("expected false for line count mismatch")
-		}
-	})
-
-	t.Run("returns true when valid", func(t *testing.T) {
-		card := &TokensV2CardRecord{Version: TokensV2CardVersion, UpToLine: 100}
-		if !card.IsValid(100) {
-			t.Error("expected true when valid")
-		}
-	})
-}
-
 // TestCardsAllValid_Exhaustive uses reflect to verify that AllValid checks every
 // *CardRecord field in the Cards struct. If a new card type is added to Cards but
 // AllValid is not updated, this test fails.
@@ -273,29 +243,6 @@ func TestCardsAllValid_Exhaustive(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSessionCardRecordIsValid(t *testing.T) {
-	t.Run("returns false when nil", func(t *testing.T) {
-		var card *SessionCardRecord
-		if card.IsValid(100) {
-			t.Error("expected false for nil card")
-		}
-	})
-
-	t.Run("returns false when version mismatch", func(t *testing.T) {
-		card := &SessionCardRecord{Version: 999, UpToLine: 100}
-		if card.IsValid(100) {
-			t.Error("expected false for version mismatch")
-		}
-	})
-
-	t.Run("returns true when valid", func(t *testing.T) {
-		card := &SessionCardRecord{Version: SessionCardVersion, UpToLine: 100}
-		if !card.IsValid(100) {
-			t.Error("expected true when valid")
-		}
-	})
 }
 
 // TestCardsServableStale pins 5m68 D9: cards may be served stale only when

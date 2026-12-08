@@ -2,11 +2,13 @@ package analytics_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/recapquota"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -639,101 +641,117 @@ func insertTokensCard(t *testing.T, env *testutil.TestEnvironment, sessionID str
 	}
 }
 
-// insertAllCards inserts every regular card type with matching versions and line counts.
-// This is needed for testing that sessions with fully up-to-date cards are not marked stale.
+// insertAllCards writes every regular card current (registry versions,
+// up_to_line = upToLine, computed_at = now) through the production write path:
+// ToCards of a zero ComputeResult, then UpsertCards. A new registry card is
+// seeded automatically.
 func insertAllCards(t *testing.T, env *testutil.TestEnvironment, sessionID string, upToLine int64) {
 	t.Helper()
-	now := time.Now().UTC()
+	cards := (&analytics.ComputeResult{}).ToCards(sessionID, upToLine)
+	if err := analytics.NewStore(env.DB.Conn()).UpsertCards(env.Ctx, cards); err != nil {
+		t.Fatalf("failed to insert regular cards: %v", err)
+	}
+}
 
-	// Session card
-	_, err := env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_session (
-			session_id, version, computed_at, up_to_line,
-			total_messages, user_messages, assistant_messages,
-			human_prompts, tool_results, text_responses, tool_calls, thinking_blocks,
-			duration_ms, models_used,
-			compaction_auto, compaction_manual, compaction_avg_time_ms
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, 0, 0, 0, 0, '[]', 0, 0, 0)
-	`, sessionID, analytics.SessionCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert session card: %v", err)
+// regularCardTables is every regular card table the staleness queries cover:
+// db.AllCardTableNames minus smart_recap, which has its own staleness model.
+// It is deliberately not read from the analytics registry, so a query
+// generator that drops a card fails TestStalenessQueries_EveryRegularCard.
+func regularCardTables() []string {
+	var tables []string
+	for _, name := range db.AllCardTableNames {
+		if name != "session_card_smart_recap" {
+			tables = append(tables, name)
+		}
+	}
+	return tables
+}
+
+// staleCardCases degrade one regular card of a session with transcriptLines
+// transcript lines whose cards were all seeded current at seedLines, and say
+// whether each staleness query must surface the session afterwards (default
+// thresholds: line floor 5 / 20%, time floor 3m, new-session floor 10 lines).
+var staleCardCases = []struct {
+	name            string
+	transcriptLines int64
+	seedLines       int64
+	degrade         string // run against the card under test: %s = its table, $1 = session id; "" = none
+	wantStale       bool   // FindStaleSessions surfaces the session (regular cards need a recompute)
+	wantGated       bool   // the smart-recap and search-index gates let the session through
+}{
+	{"all cards current", 100, 100, "", false, true},
+	{"row deleted", 100, 100, `DELETE FROM %s WHERE session_id = $1`, true, false},
+	// A missing card makes the session "new" (all_cards_exist = FALSE), so
+	// the new-session floor applies, not the line threshold its zero
+	// up_to_line would otherwise meet: 7 lines < 10 waits.
+	{"row deleted below the new-session floor", 7, 7, `DELETE FROM %s WHERE session_id = $1`, false, false},
+	{"wrong version", 100, 100, `UPDATE %s SET version = version + 1000 WHERE session_id = $1`, true, false},
+	{"behind transcript past the line threshold", 100, 100, `UPDATE %s SET up_to_line = 50 WHERE session_id = $1`, true, false},
+	{"behind transcript by one line", 100, 100, `UPDATE %s SET up_to_line = 99 WHERE session_id = $1`, false, false},
+	{"all cards lagging below the thresholds", 100, 90, "", false, false},
+	{"oldest computed_at past the time threshold", 100, 90, `UPDATE %s SET computed_at = NOW() - INTERVAL '2 hours' WHERE session_id = $1`, true, false},
+}
+
+// TestStalenessQueries_EveryRegularCard is the gate on the generated staleness
+// SQL that drives the precompute worker. For every regular card table (taken
+// from db.AllCardTableNames, not the registry), degrading that one card must
+// make FindStaleSessions surface the session (its LEFT JOIN, all-exist chain,
+// version-mismatch chain and both LEAST terms cover the card) and keep it out
+// of the smart-recap and search-index gates (their INNER JOINs cover the card).
+func TestStalenessQueries_EveryRegularCard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
 	}
 
-	// Tools card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tools (
-			session_id, version, computed_at, up_to_line,
-			total_calls, tool_breakdown, error_count
-		) VALUES ($1, $2, $3, $4, 0, '{}', 0)
-	`, sessionID, analytics.ToolsCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert tools card: %v", err)
-	}
+	env := testutil.SetupTestEnvironment(t)
+	ctx := context.Background()
 
-	// Code activity card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_code_activity (
-			session_id, version, computed_at, up_to_line,
-			files_read, files_modified, lines_added, lines_removed, search_count,
-			language_breakdown
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, '{}')
-	`, sessionID, analytics.CodeActivityCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert code activity card: %v", err)
+	tables := regularCardTables()
+	if len(tables) == 0 {
+		t.Fatal("no regular card tables in db.AllCardTableNames")
 	}
+	for _, table := range tables {
+		for _, tc := range staleCardCases {
+			t.Run(table+"/"+tc.name, func(t *testing.T) {
+				env.CleanDB(t)
+				user := testutil.CreateTestUser(t, env, "stalecard@test.com", "StaleCard User")
+				sessionID := testutil.CreateTestSession(t, env, user.ID, "stalecard-external-id")
+				testutil.CreateTestSyncFile(t, env, sessionID, "transcript.jsonl", "transcript", int(tc.transcriptLines))
+				insertAllCards(t, env, sessionID, tc.seedLines)
+				if tc.degrade != "" {
+					if _, err := env.DB.Exec(env.Ctx, fmt.Sprintf(tc.degrade, table), sessionID); err != nil {
+						t.Fatalf("failed to degrade %s: %v", table, err)
+					}
+				}
 
-	// Conversation card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_conversation (
-			session_id, version, computed_at, up_to_line,
-			user_turns, assistant_turns, avg_assistant_turn_ms, avg_user_thinking_ms,
-			total_assistant_duration_ms, total_user_duration_ms, assistant_utilization_pct
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, 0, 0)
-	`, sessionID, analytics.ConversationCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert conversation card: %v", err)
-	}
+				precomputer := analytics.NewPrecomputer(env.DB, env.Storage, analytics.NewStore(env.DB.Conn()), recapConfig(100))
+				found := func(query string, sessions []analytics.StaleSession, err error) bool {
+					t.Helper()
+					if err != nil {
+						t.Fatalf("%s failed: %v", query, err)
+					}
+					for _, s := range sessions {
+						if s.SessionID == sessionID {
+							return true
+						}
+					}
+					return false
+				}
 
-	// Agents and skills card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_agents_and_skills (
-			session_id, version, computed_at, up_to_line,
-			agent_invocations, skill_invocations, agent_stats, skill_stats
-		) VALUES ($1, $2, $3, $4, 0, 0, '{}', '{}')
-	`, sessionID, analytics.AgentsAndSkillsCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert agents and skills card: %v", err)
-	}
-
-	// Redactions card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_redactions (
-			session_id, version, computed_at, up_to_line,
-			total_redactions, redaction_counts
-		) VALUES ($1, $2, $3, $4, 0, '{}')
-	`, sessionID, analytics.RedactionsCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert redactions card: %v", err)
-	}
-
-	// Workflows card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_workflows (
-			session_id, version, computed_at, up_to_line, runs
-		) VALUES ($1, $2, $3, $4, '[]')
-	`, sessionID, analytics.WorkflowsCardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert workflows card: %v", err)
-	}
-
-	// Tokens v2 card (always-written peer card; empty data for non-OpenCode)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens_v2 (
-			session_id, version, computed_at, up_to_line, data
-		) VALUES ($1, $2, $3, $4, '{}')
-	`, sessionID, analytics.TokensV2CardVersion, now, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert tokens_v2 card: %v", err)
+				stale, err := precomputer.FindStaleSessions(ctx, 100)
+				if got := found("FindStaleSessions", stale, err); got != tc.wantStale {
+					t.Errorf("FindStaleSessions with %s %s: found=%v, want %v", table, tc.name, got, tc.wantStale)
+				}
+				recap, err := precomputer.FindStaleSmartRecapSessions(ctx, 100)
+				if got := found("FindStaleSmartRecapSessions", recap, err); got != tc.wantGated {
+					t.Errorf("smart-recap gate with %s %s: found=%v, want %v", table, tc.name, got, tc.wantGated)
+				}
+				search, err := precomputer.FindStaleSearchIndexSessions(ctx, 100)
+				if got := found("FindStaleSearchIndexSessions", search, err); got != tc.wantGated {
+					t.Errorf("search-index gate with %s %s: found=%v, want %v", table, tc.name, got, tc.wantGated)
+				}
+			})
+		}
 	}
 }
 
@@ -1219,202 +1237,31 @@ func setSessionFirstSeen(t *testing.T, env *testutil.TestEnvironment, sessionID 
 	}
 }
 
-// insertAllCardsWithComputedAt inserts every regular card type with the specified computed_at time.
-// Note: Converts to UTC for consistent behavior with PostgreSQL NOW().
+// insertAllCardsWithComputedAt seeds every regular card current
+// (insertAllCards), then stamps each card table's computed_at with computedAt
+// (converted to UTC, matching PostgreSQL NOW()).
 func insertAllCardsWithComputedAt(t *testing.T, env *testutil.TestEnvironment, sessionID string, upToLine int64, computedAt time.Time) {
 	t.Helper()
-	// Convert to UTC to match PostgreSQL's timestamp handling
-	computedAt = computedAt.UTC()
-
-	// Session card
-	_, err := env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_session (
-			session_id, version, computed_at, up_to_line,
-			total_messages, user_messages, assistant_messages,
-			human_prompts, tool_results, text_responses, tool_calls, thinking_blocks,
-			duration_ms, models_used,
-			compaction_auto, compaction_manual, compaction_avg_time_ms
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, 0, 0, 0, 0, '[]', 0, 0, 0)
-	`, sessionID, analytics.SessionCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert session card: %v", err)
-	}
-
-	// Tools card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tools (
-			session_id, version, computed_at, up_to_line,
-			total_calls, tool_breakdown, error_count
-		) VALUES ($1, $2, $3, $4, 0, '{}', 0)
-	`, sessionID, analytics.ToolsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert tools card: %v", err)
-	}
-
-	// Code activity card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_code_activity (
-			session_id, version, computed_at, up_to_line,
-			files_read, files_modified, lines_added, lines_removed, search_count,
-			language_breakdown
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, '{}')
-	`, sessionID, analytics.CodeActivityCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert code activity card: %v", err)
-	}
-
-	// Conversation card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_conversation (
-			session_id, version, computed_at, up_to_line,
-			user_turns, assistant_turns, avg_assistant_turn_ms, avg_user_thinking_ms,
-			total_assistant_duration_ms, total_user_duration_ms, assistant_utilization_pct
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, 0, 0)
-	`, sessionID, analytics.ConversationCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert conversation card: %v", err)
-	}
-
-	// Agents and skills card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_agents_and_skills (
-			session_id, version, computed_at, up_to_line,
-			agent_invocations, skill_invocations, agent_stats, skill_stats
-		) VALUES ($1, $2, $3, $4, 0, 0, '{}', '{}')
-	`, sessionID, analytics.AgentsAndSkillsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert agents and skills card: %v", err)
-	}
-
-	// Redactions card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_redactions (
-			session_id, version, computed_at, up_to_line,
-			total_redactions, redaction_counts
-		) VALUES ($1, $2, $3, $4, 0, '{}')
-	`, sessionID, analytics.RedactionsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert redactions card: %v", err)
-	}
-
-	// Workflows card
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_workflows (
-			session_id, version, computed_at, up_to_line, runs
-		) VALUES ($1, $2, $3, $4, '[]')
-	`, sessionID, analytics.WorkflowsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert workflows card: %v", err)
-	}
-
-	// Tokens v2 card (always-written peer card; empty data for non-OpenCode)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens_v2 (
-			session_id, version, computed_at, up_to_line, data
-		) VALUES ($1, $2, $3, $4, '{}')
-	`, sessionID, analytics.TokensV2CardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert tokens_v2 card: %v", err)
+	insertAllCards(t, env, sessionID, upToLine)
+	for _, table := range regularCardTables() {
+		if _, err := env.DB.Exec(env.Ctx,
+			fmt.Sprintf(`UPDATE %s SET computed_at = $2 WHERE session_id = $1`, table),
+			sessionID, computedAt.UTC()); err != nil {
+			t.Fatalf("failed to set %s computed_at: %v", table, err)
+		}
 	}
 }
 
-// insertAllCardsWithWrongTokensVersion inserts all regular cards but with the
-// specified version for the tokens_v2 card (to test version mismatch scenarios).
-// pjnz pointed the staleness gate at session_card_tokens_v2, so the wrong
-// version goes on the v2 card.
+// insertAllCardsWithWrongTokensVersion seeds every regular card current
+// (insertAllCards), then sets the tokens_v2 card to tokensVersion to test
+// version-mismatch scenarios. pjnz pointed the staleness gate at
+// session_card_tokens_v2, so the wrong version goes on the v2 card.
 func insertAllCardsWithWrongTokensVersion(t *testing.T, env *testutil.TestEnvironment, sessionID string, upToLine int64, tokensVersion int) {
 	t.Helper()
-	computedAt := time.Now().UTC()
-
-	// Tokens v2 card with wrong version (only the tokens card is mismatched)
-	_, err := env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens_v2 (
-			session_id, version, computed_at, up_to_line, data
-		) VALUES ($1, $2, $3, $4, '{}')
-	`, sessionID, tokensVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert tokens_v2 card: %v", err)
-	}
-
-	// Session card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_session (
-			session_id, version, computed_at, up_to_line,
-			total_messages, user_messages, assistant_messages,
-			human_prompts, tool_results, text_responses, tool_calls, thinking_blocks,
-			duration_ms, models_used,
-			compaction_auto, compaction_manual, compaction_avg_time_ms
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, 0, 0, 0, 0, '[]', 0, 0, 0)
-	`, sessionID, analytics.SessionCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert session card: %v", err)
-	}
-
-	// Tools card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tools (
-			session_id, version, computed_at, up_to_line,
-			total_calls, tool_breakdown, error_count
-		) VALUES ($1, $2, $3, $4, 0, '{}', 0)
-	`, sessionID, analytics.ToolsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert tools card: %v", err)
-	}
-
-	// Code activity card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_code_activity (
-			session_id, version, computed_at, up_to_line,
-			files_read, files_modified, lines_added, lines_removed, search_count,
-			language_breakdown
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, '{}')
-	`, sessionID, analytics.CodeActivityCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert code activity card: %v", err)
-	}
-
-	// Conversation card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_conversation (
-			session_id, version, computed_at, up_to_line,
-			user_turns, assistant_turns, avg_assistant_turn_ms, avg_user_thinking_ms,
-			total_assistant_duration_ms, total_user_duration_ms, assistant_utilization_pct
-		) VALUES ($1, $2, $3, $4, 0, 0, 0, 0, 0, 0, 0)
-	`, sessionID, analytics.ConversationCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert conversation card: %v", err)
-	}
-
-	// Agents and skills card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_agents_and_skills (
-			session_id, version, computed_at, up_to_line,
-			agent_invocations, skill_invocations, agent_stats, skill_stats
-		) VALUES ($1, $2, $3, $4, 0, 0, '{}', '{}')
-	`, sessionID, analytics.AgentsAndSkillsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert agents and skills card: %v", err)
-	}
-
-	// Redactions card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_redactions (
-			session_id, version, computed_at, up_to_line,
-			total_redactions, redaction_counts
-		) VALUES ($1, $2, $3, $4, 0, '{}')
-	`, sessionID, analytics.RedactionsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert redactions card: %v", err)
-	}
-
-	// Workflows card (correct version)
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_workflows (
-			session_id, version, computed_at, up_to_line, runs
-		) VALUES ($1, $2, $3, $4, '[]')
-	`, sessionID, analytics.WorkflowsCardVersion, computedAt, upToLine)
-	if err != nil {
-		t.Fatalf("failed to insert workflows card: %v", err)
+	insertAllCards(t, env, sessionID, upToLine)
+	if _, err := env.DB.Exec(env.Ctx,
+		`UPDATE session_card_tokens_v2 SET version = $2 WHERE session_id = $1`, sessionID, tokensVersion); err != nil {
+		t.Fatalf("failed to set tokens_v2 version: %v", err)
 	}
 }
 

@@ -118,34 +118,40 @@ func NewPrecomputer(database *db.DB, store *storage.S3Storage, analyticsStore *S
 	return p
 }
 
-// FindStaleSessions returns sessions where any card is stale based on configurable
-// staleness thresholds. The algorithm prioritizes:
-// 1. New sessions (no cards) with enough content or old enough
-// 2. Version mismatches (always recompute)
-// 3. Line gap or time gap exceeds threshold
-//
-// Sessions are ordered by: new sessions → version mismatch → largest line gap → last_sync_at
-func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]StaleSession, error) {
-	th := p.config.RegularCardsThresholds
-
-	// Query implements the staleness algorithm:
-	// 1. New sessions (any card NULL) with enough content OR old enough session
-	// 2. Version mismatches (always trigger recompute)
-	// 3. Percentage-based threshold: line_gap >= MAX(base_min_lines, up_to_line * pct)
-	//    OR time_gap >= MAX(base_min_time, prior_duration * pct)
-	//
-	// min_up_to_line = minimum up_to_line across all existing cards (most stale point)
-	// line_gap = total_lines - min_up_to_line
-	// prior_duration = min_computed_at - first_seen (time covered by existing cards)
-	// time_gap = NOW() - min_computed_at
-	query := `
-		WITH session_lines AS (
+// sessionLinesCTE is the session_lines CTE every precompute Find* query starts
+// from: each session's synced transcript + agent line count (sessions with no
+// synced lines are skipped). Use it as "WITH " + sessionLinesCTE + ", ...".
+const sessionLinesCTE = `session_lines AS (
 			SELECT session_id, SUM(last_synced_line) as total_lines
 			FROM sync_files
 			WHERE file_type IN ('transcript', 'agent')
 			GROUP BY session_id
 			HAVING SUM(last_synced_line) > 0
-		),
+		)`
+
+// Fixed (hand-numbered) parameter counts of the Find* queries. Each query's
+// card versions are bound after them, as $(fixed+1).. in registry order
+// (cardVersionArgs).
+const (
+	staleSessionsFixedParams    = 7
+	staleSmartRecapFixedParams  = 9
+	staleSearchIndexFixedParams = 3
+)
+
+// findStaleSessionsSQL implements FindStaleSessions' staleness algorithm:
+//  1. New sessions (any card NULL) with enough content OR old enough session
+//  2. Version mismatches (always trigger recompute)
+//  3. Percentage-based threshold: line_gap >= MAX(base_min_lines, up_to_line * pct)
+//     OR time_gap >= MAX(base_min_time, prior_duration * pct)
+//
+// min_up_to_line = minimum up_to_line across all existing cards (most stale point)
+// line_gap = total_lines - min_up_to_line
+// prior_duration = min_computed_at - first_seen (time covered by existing cards)
+// time_gap = NOW() - min_computed_at
+//
+// The per-card joins and checks are generated from regularCards.
+var findStaleSessionsSQL = `
+		WITH ` + sessionLinesCTE + `,
 		card_status AS (
 			SELECT
 				sl.session_id,
@@ -155,51 +161,25 @@ func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]Stale
 				sl.total_lines,
 				s.first_seen,
 				-- Check if ALL cards exist (not missing)
-				CASE WHEN tv.session_id IS NOT NULL AND sc.session_id IS NOT NULL AND tl.session_id IS NOT NULL
-				     AND ca.session_id IS NOT NULL AND cv.session_id IS NOT NULL AND as_card.session_id IS NOT NULL
-				     AND rd.session_id IS NOT NULL AND wf.session_id IS NOT NULL
+				CASE WHEN ` + cardsAllExistSQL(regularCards) + `
 				THEN TRUE ELSE FALSE END AS all_cards_exist,
 				-- Check if any existing card has wrong version (only meaningful when all cards exist)
-				CASE WHEN (tv.session_id IS NOT NULL AND tv.version != $1)
-				     OR (sc.session_id IS NOT NULL AND sc.version != $2)
-				     OR (tl.session_id IS NOT NULL AND tl.version != $3)
-				     OR (ca.session_id IS NOT NULL AND ca.version != $4)
-				     OR (cv.session_id IS NOT NULL AND cv.version != $5)
-				     OR (as_card.session_id IS NOT NULL AND as_card.version != $6)
-				     OR (rd.session_id IS NOT NULL AND rd.version != $7)
-				     OR (wf.session_id IS NOT NULL AND wf.version != $15)
+				CASE WHEN ` + cardsVersionMismatchSQL(regularCards, staleSessionsFixedParams+1) + `
 				THEN TRUE ELSE FALSE END AS has_version_mismatch,
 				-- Minimum up_to_line across all cards (most stale point)
-				LEAST(
-					COALESCE(tv.up_to_line, 0), COALESCE(sc.up_to_line, 0),
-					COALESCE(tl.up_to_line, 0), COALESCE(ca.up_to_line, 0),
-					COALESCE(cv.up_to_line, 0), COALESCE(as_card.up_to_line, 0),
-					COALESCE(rd.up_to_line, 0), COALESCE(wf.up_to_line, 0)
-				) AS min_up_to_line,
+				` + cardsLeastSQL(regularCards, "up_to_line", "0") + ` AS min_up_to_line,
 				-- Oldest computed_at across all cards (earliest computation)
-				LEAST(
-					COALESCE(tv.computed_at, NOW()), COALESCE(sc.computed_at, NOW()),
-					COALESCE(tl.computed_at, NOW()), COALESCE(ca.computed_at, NOW()),
-					COALESCE(cv.computed_at, NOW()), COALESCE(as_card.computed_at, NOW()),
-					COALESCE(rd.computed_at, NOW()), COALESCE(wf.computed_at, NOW())
-				) AS min_computed_at,
+				` + cardsLeastSQL(regularCards, "computed_at", "NOW()") + ` AS min_computed_at,
 				s.last_sync_at
 			FROM session_lines sl
 			JOIN sessions s ON sl.session_id = s.id
-			LEFT JOIN session_card_session sc ON sl.session_id = sc.session_id
-			LEFT JOIN session_card_tools tl ON sl.session_id = tl.session_id
-			LEFT JOIN session_card_code_activity ca ON sl.session_id = ca.session_id
-			LEFT JOIN session_card_conversation cv ON sl.session_id = cv.session_id
-			LEFT JOIN session_card_agents_and_skills as_card ON sl.session_id = as_card.session_id
-			LEFT JOIN session_card_redactions rd ON sl.session_id = rd.session_id
-			LEFT JOIN session_card_workflows wf ON sl.session_id = wf.session_id
-			LEFT JOIN session_card_tokens_v2 tv ON sl.session_id = tv.session_id
+			` + cardsLeftJoinSQL(regularCards) + `
 			-- Provider filter: pq.Array(models.AllowedProviders) is the
 			-- permanent allowlist (canonical forms + legacy aliases). See
 			-- internal/models/provider.go for the OSS self-hosted aliasing
 			-- rationale; TestRegistryCoversAllowedProviders is the guard
 			-- against drift between this list and the analytics registry.
-			WHERE s.session_type = ANY($14)
+			WHERE s.session_type = ANY($7)
 				AND ` + notQuarantinedClause("sl.session_id", BucketRegularCards) + `
 		),
 		stale_sessions AS (
@@ -214,7 +194,7 @@ func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]Stale
 				-- Calculate session age in seconds
 				EXTRACT(EPOCH FROM (NOW() - cs.first_seen)) AS session_age_secs,
 				-- Line threshold = MAX(base_min_lines, up_to_line * pct)
-				GREATEST($8::bigint, (cs.min_up_to_line::float8 * $9::float8)::bigint) AS line_threshold,
+				GREATEST($1::bigint, (cs.min_up_to_line::float8 * $2::float8)::bigint) AS line_threshold,
 				-- Staleness category for ordering (1=new, 2=version mismatch, 3=threshold met)
 				CASE
 					WHEN cs.all_cards_exist = FALSE THEN 1
@@ -228,8 +208,8 @@ func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]Stale
 		WHERE
 			-- Case 1: New session (missing cards) with enough content OR old enough
 			(all_cards_exist = FALSE AND (
-				total_lines >= $11  -- min_initial_lines
-				OR session_age_secs >= $12  -- min_session_age in seconds
+				total_lines >= $4  -- min_initial_lines
+				OR session_age_secs >= $5  -- min_session_age in seconds
 			))
 			-- Case 2: Version mismatch - always recompute
 			OR (all_cards_exist = TRUE AND has_version_mismatch = TRUE)
@@ -238,32 +218,34 @@ func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]Stale
 				-- Line gap meets threshold
 				line_gap >= line_threshold
 				-- OR time gap meets threshold: MAX(base_min_time, prior_duration * pct)
-				OR time_gap_secs >= GREATEST($10::float8, prior_duration_secs * $9::float8)
+				OR time_gap_secs >= GREATEST($3::float8, prior_duration_secs * $2::float8)
 			))
 		ORDER BY
 			staleness_category,           -- New sessions first, then version mismatches, then threshold
 			line_gap DESC NULLS LAST,     -- Largest line gap within category
 			last_sync_at DESC NULLS LAST  -- Most recently synced as tie-breaker
-		LIMIT $13
+		LIMIT $6
 	`
 
-	rows, err := p.db.QueryContext(ctx, query,
-		TokensV2CardVersion,               // $1
-		SessionCardVersion,                // $2
-		ToolsCardVersion,                  // $3
-		CodeActivityCardVersion,           // $4
-		ConversationCardVersion,           // $5
-		AgentsAndSkillsCardVersion,        // $6
-		RedactionsCardVersion,             // $7
-		th.BaseMinLines,                   // $8
-		th.ThresholdPct,                   // $9
-		th.BaseMinTime.Seconds(),          // $10
-		th.MinInitialLines,                // $11
-		th.MinSessionAge.Seconds(),        // $12
-		limit,                             // $13
-		pq.Array(models.AllowedProviders), // $14
-		WorkflowsCardVersion,              // $15
-	)
+// FindStaleSessions returns sessions where any card is stale based on configurable
+// staleness thresholds. The algorithm prioritizes:
+// 1. New sessions (no cards) with enough content or old enough
+// 2. Version mismatches (always recompute)
+// 3. Line gap or time gap exceeds threshold
+//
+// Sessions are ordered by: new sessions → version mismatch → largest line gap → last_sync_at
+func (p *Precomputer) FindStaleSessions(ctx context.Context, limit int) ([]StaleSession, error) {
+	th := p.config.RegularCardsThresholds
+
+	rows, err := p.db.QueryContext(ctx, findStaleSessionsSQL, append([]any{
+		th.BaseMinLines,                   // $1
+		th.ThresholdPct,                   // $2
+		th.BaseMinTime.Seconds(),          // $3
+		th.MinInitialLines,                // $4
+		th.MinSessionAge.Seconds(),        // $5
+		limit,                             // $6
+		pq.Array(models.AllowedProviders), // $7
+	}, cardVersionArgs(regularCards)...)...) // $8.. (staleSessionsFixedParams+1..)
 	if err != nil {
 		return nil, err
 	}
@@ -383,41 +365,22 @@ func (p *Precomputer) precomputeSmartRecap(ctx context.Context, session StaleSes
 	return result.Error
 }
 
-// FindStaleSmartRecapSessions returns sessions where smart recap is stale but regular cards are up-to-date.
-// Smart recap is stale based on configurable staleness thresholds:
-// 1. Missing smart recap with enough content or old enough session
-// 2. Version mismatch (always recompute)
-// 3. Line gap or time gap exceeds threshold
+// findStaleSmartRecapSQL implements FindStaleSmartRecapSessions' staleness
+// algorithm:
+//  1. All regular cards must be valid (up-to-date): the generated gate joins
+//  2. Smart recap is stale if:
+//     - Missing with enough content OR old enough session
+//     - Version mismatch
+//     - Line gap or time gap meets threshold
+//     - Admin-triggered regeneration (computed_at < regen_requested_at) [category 4]
 //
-// This complements FindStaleSessions which finds sessions with stale regular cards.
-func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int) ([]StaleSession, error) {
-	if !p.config.SmartRecap.Enabled {
-		logger.Ctx(ctx).Debug("smart recap disabled: skipping stale smart recap scan")
-		return nil, nil
-	}
-
-	th := p.config.SmartRecapThresholds
-
-	// Query implements the staleness algorithm for smart recap:
-	// 1. All regular cards must be valid (up-to-date)
-	// 2. Smart recap is stale if:
-	//    - Missing with enough content OR old enough session
-	//    - Version mismatch
-	//    - Line gap or time gap meets threshold
-	//    - Admin-triggered regeneration (computed_at < regen_requested_at) [category 4]
-	// Category 4 (admin regen) bypasses quota checks — the admin explicitly requested it.
-	//
-	// Per-session admin invalidation (CF-343) also bypasses quota: if there's an unconsumed
-	// admin_card_invalidations row covering session_card_smart_recap (invalidated_at > current
-	// recap's computed_at, or recap is missing), the session qualifies regardless of quota.
-	query := `
-		WITH session_lines AS (
-			SELECT session_id, SUM(last_synced_line) as total_lines
-			FROM sync_files
-			WHERE file_type IN ('transcript', 'agent')
-			GROUP BY session_id
-			HAVING SUM(last_synced_line) > 0
-		),
+// Category 4 (admin regen) bypasses quota checks — the admin explicitly requested it.
+//
+// Per-session admin invalidation (CF-343) also bypasses quota: if there's an unconsumed
+// admin_card_invalidations row covering session_card_smart_recap (invalidated_at > current
+// recap's computed_at, or recap is missing), the session qualifies regardless of quota.
+var findStaleSmartRecapSQL = `
+		WITH ` + sessionLinesCTE + `,
 		regen_ts AS (
 			-- Read admin-triggered regeneration timestamp from admin_settings.
 			-- When an admin clicks "Regenerate All", this row is upserted with NOW().
@@ -446,7 +409,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 				s.last_sync_at,
 				-- Smart recap card status
 				sr.session_id IS NULL AS is_missing,
-				CASE WHEN sr.session_id IS NOT NULL AND sr.version != $8 THEN TRUE ELSE FALSE END AS has_version_mismatch,
+				CASE WHEN sr.session_id IS NOT NULL AND sr.version != $1 THEN TRUE ELSE FALSE END AS has_version_mismatch,
 				COALESCE(sr.up_to_line, 0) AS up_to_line,
 				sr.computed_at,
 				-- Admin regen: card exists and was computed before the regen request
@@ -468,11 +431,11 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 				-- Calculate session age in seconds
 				EXTRACT(EPOCH FROM (NOW() - s.first_seen)) AS session_age_secs,
 				-- Line threshold = MAX(base_min_lines, up_to_line * pct)
-				GREATEST($9::bigint, (COALESCE(sr.up_to_line, 0)::float8 * $10::float8)::bigint) AS line_threshold,
+				GREATEST($2::bigint, (COALESCE(sr.up_to_line, 0)::float8 * $3::float8)::bigint) AS line_threshold,
 				-- Staleness category for ordering (1=new, 2=version mismatch, 3=threshold met, 4=admin regen)
 				CASE
 					WHEN sr.session_id IS NULL THEN 1
-					WHEN sr.version != $8 THEN 2
+					WHEN sr.version != $1 THEN 2
 					WHEN sr.session_id IS NOT NULL AND rt.requested_at IS NOT NULL
 						AND sr.computed_at < rt.requested_at THEN 4
 					ELSE 3
@@ -480,22 +443,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 			FROM session_lines sl
 			JOIN sessions s ON sl.session_id = s.id
 			-- All regular cards must be current
-			JOIN session_card_tokens_v2 tv ON sl.session_id = tv.session_id
-				AND tv.version = $1 AND tv.up_to_line = sl.total_lines
-			JOIN session_card_session sc ON sl.session_id = sc.session_id
-				AND sc.version = $2 AND sc.up_to_line = sl.total_lines
-			JOIN session_card_tools tl ON sl.session_id = tl.session_id
-				AND tl.version = $3 AND tl.up_to_line = sl.total_lines
-			JOIN session_card_code_activity ca ON sl.session_id = ca.session_id
-				AND ca.version = $4 AND ca.up_to_line = sl.total_lines
-			JOIN session_card_conversation cv ON sl.session_id = cv.session_id
-				AND cv.version = $5 AND cv.up_to_line = sl.total_lines
-			JOIN session_card_agents_and_skills as_card ON sl.session_id = as_card.session_id
-				AND as_card.version = $6 AND as_card.up_to_line = sl.total_lines
-			JOIN session_card_redactions rd ON sl.session_id = rd.session_id
-				AND rd.version = $7 AND rd.up_to_line = sl.total_lines
-			JOIN session_card_workflows wf ON sl.session_id = wf.session_id
-				AND wf.version = $17 AND wf.up_to_line = sl.total_lines
+			` + cardsCurrentJoinSQL(regularCards, staleSmartRecapFixedParams+1) + `
 			LEFT JOIN session_card_smart_recap sr ON sl.session_id = sr.session_id
 			LEFT JOIN smart_recap_quota sq ON s.user_id = sq.user_id
 				AND sq.quota_month = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM')
@@ -505,13 +453,13 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 			-- permanent allowlist (canonical forms + legacy aliases). See
 			-- internal/models/provider.go for the OSS self-hosted aliasing
 			-- rationale.
-			WHERE s.session_type = ANY($16)
+			WHERE s.session_type = ANY($9)
 				AND ` + notQuarantinedClause("sl.session_id", BucketSmartRecap) + `
 				-- Quota check: skip for category 4 (global admin regen) and for
 				-- per-session admin invalidations (CF-343). Bypass clauses OR together.
 				AND (
-					$15::int = 0
-					OR COALESCE(sq.compute_count, 0) < $15::int
+					$8::int = 0
+					OR COALESCE(sq.compute_count, 0) < $8::int
 					-- Global admin regen (category 4):
 					OR (sr.session_id IS NOT NULL AND rt.requested_at IS NOT NULL
 						AND sr.computed_at < rt.requested_at)
@@ -526,8 +474,8 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 		WHERE
 			-- Case 1: Missing smart recap with enough content OR old enough
 			(is_missing = TRUE AND (
-				total_lines >= $12::bigint  -- min_initial_lines
-				OR session_age_secs >= $13::float8  -- min_session_age in seconds
+				total_lines >= $5::bigint  -- min_initial_lines
+				OR session_age_secs >= $6::float8  -- min_session_age in seconds
 			))
 			-- Case 2: Version mismatch - always recompute
 			OR (is_missing = FALSE AND has_version_mismatch = TRUE)
@@ -536,7 +484,7 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 				-- Line gap meets threshold
 				line_gap >= line_threshold
 				-- OR time gap meets threshold: MAX(base_min_time, prior_duration * pct)
-				OR time_gap_secs >= GREATEST($11::float8, prior_duration_secs * $10::float8)
+				OR time_gap_secs >= GREATEST($4::float8, prior_duration_secs * $3::float8)
 			))
 			-- Case 4: Admin-triggered regeneration (computed_at < regen_requested_at)
 			OR needs_admin_regen = TRUE
@@ -544,28 +492,35 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 			staleness_category,           -- Missing first, then version mismatches, then threshold, then admin regen
 			line_gap DESC NULLS LAST,     -- Largest line gap within category
 			last_sync_at DESC NULLS LAST  -- Most recently synced as tie-breaker
-		LIMIT $14
+		LIMIT $7
 	`
 
-	rows, err := p.db.QueryContext(ctx, query,
-		TokensV2CardVersion,               // $1
-		SessionCardVersion,                // $2
-		ToolsCardVersion,                  // $3
-		CodeActivityCardVersion,           // $4
-		ConversationCardVersion,           // $5
-		AgentsAndSkillsCardVersion,        // $6
-		RedactionsCardVersion,             // $7
-		SmartRecapCardVersion,             // $8
-		th.BaseMinLines,                   // $9
-		th.ThresholdPct,                   // $10
-		th.BaseMinTime.Seconds(),          // $11
-		th.MinInitialLines,                // $12
-		th.MinSessionAge.Seconds(),        // $13
-		limit,                             // $14
-		p.config.SmartRecap.QuotaLimit,    // $15
-		pq.Array(models.AllowedProviders), // $16
-		WorkflowsCardVersion,              // $17
-	)
+// FindStaleSmartRecapSessions returns sessions where smart recap is stale but regular cards are up-to-date.
+// Smart recap is stale based on configurable staleness thresholds:
+// 1. Missing smart recap with enough content or old enough session
+// 2. Version mismatch (always recompute)
+// 3. Line gap or time gap exceeds threshold
+//
+// This complements FindStaleSessions which finds sessions with stale regular cards.
+func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int) ([]StaleSession, error) {
+	if !p.config.SmartRecap.Enabled {
+		logger.Ctx(ctx).Debug("smart recap disabled: skipping stale smart recap scan")
+		return nil, nil
+	}
+
+	th := p.config.SmartRecapThresholds
+
+	rows, err := p.db.QueryContext(ctx, findStaleSmartRecapSQL, append([]any{
+		SmartRecapCardVersion,             // $1
+		th.BaseMinLines,                   // $2
+		th.ThresholdPct,                   // $3
+		th.BaseMinTime.Seconds(),          // $4
+		th.MinInitialLines,                // $5
+		th.MinSessionAge.Seconds(),        // $6
+		limit,                             // $7
+		p.config.SmartRecap.QuotaLimit,    // $8
+		pq.Array(models.AllowedProviders), // $9
+	}, cardVersionArgs(regularCards)...)...) // $10.. (staleSmartRecapFixedParams+1..)
 	if err != nil {
 		return nil, err
 	}
@@ -576,55 +531,29 @@ func (p *Precomputer) FindStaleSmartRecapSessions(ctx context.Context, limit int
 	})
 }
 
-// FindStaleSearchIndexSessions returns sessions where the search index is stale
-// but all regular cards are up-to-date. A session's search index is stale when:
-// 1. No index exists (never indexed)
-// 2. Version mismatch (search logic changed)
-// 3. Transcript grew (indexed_up_to_line < total_lines)
-// 4. Recap changed (recap computed_at > recap_indexed_at, or recap exists but not indexed)
-// 5. Metadata changed (MD5 hash mismatch on titles/summary/first_user_message)
-func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit int) ([]StaleSession, error) {
-	query := `
-		WITH session_lines AS (
-			SELECT session_id, SUM(last_synced_line) as total_lines
-			FROM sync_files
-			WHERE file_type IN ('transcript', 'agent')
-			GROUP BY session_id
-			HAVING SUM(last_synced_line) > 0
-		)
+// findStaleSearchIndexSQL implements FindStaleSearchIndexSessions: every
+// regular card current (the generated gate joins) and the index stale by one
+// of the five conditions in its WHERE clause.
+var findStaleSearchIndexSQL = `
+		WITH ` + sessionLinesCTE + `
 		SELECT sl.session_id, s.user_id, s.external_id, s.session_type, sl.total_lines
 		FROM session_lines sl
 		JOIN sessions s ON sl.session_id = s.id
 		-- All regular cards must be current
-		JOIN session_card_tokens_v2 tv ON sl.session_id = tv.session_id
-			AND tv.version = $1 AND tv.up_to_line = sl.total_lines
-		JOIN session_card_session sc ON sl.session_id = sc.session_id
-			AND sc.version = $2 AND sc.up_to_line = sl.total_lines
-		JOIN session_card_tools tl ON sl.session_id = tl.session_id
-			AND tl.version = $3 AND tl.up_to_line = sl.total_lines
-		JOIN session_card_code_activity ca ON sl.session_id = ca.session_id
-			AND ca.version = $4 AND ca.up_to_line = sl.total_lines
-		JOIN session_card_conversation cv ON sl.session_id = cv.session_id
-			AND cv.version = $5 AND cv.up_to_line = sl.total_lines
-		JOIN session_card_agents_and_skills as_card ON sl.session_id = as_card.session_id
-			AND as_card.version = $6 AND as_card.up_to_line = sl.total_lines
-		JOIN session_card_redactions rd ON sl.session_id = rd.session_id
-			AND rd.version = $7 AND rd.up_to_line = sl.total_lines
-		JOIN session_card_workflows wf ON sl.session_id = wf.session_id
-			AND wf.version = $11 AND wf.up_to_line = sl.total_lines
+		` + cardsCurrentJoinSQL(regularCards, staleSearchIndexFixedParams+1) + `
 		LEFT JOIN session_search_index si ON sl.session_id = si.session_id
 		LEFT JOIN session_card_smart_recap sr ON sl.session_id = sr.session_id
 		-- Provider filter: pq.Array(models.AllowedProviders) is the
 		-- permanent allowlist (canonical forms + legacy aliases). See
 		-- internal/models/provider.go for the OSS self-hosted aliasing
 		-- rationale.
-		WHERE s.session_type = ANY($10)
+		WHERE s.session_type = ANY($3)
 		  AND ` + notQuarantinedClause("sl.session_id", BucketSearchIndex) + `
 		  AND (
 			-- 1. Never indexed
 			si.session_id IS NULL
 			-- 2. Version mismatch
-			OR si.version != $8
+			OR si.version != $1
 			-- 3. Transcript grew
 			OR si.indexed_up_to_line < sl.total_lines
 			-- 4. Recap changed (recap exists but not yet indexed, or recap recomputed after indexing)
@@ -633,22 +562,22 @@ func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit in
 			OR si.metadata_hash != MD5(COALESCE(s.custom_title, '') || '|' || COALESCE(s.suggested_session_title, '') || '|' || COALESCE(s.summary, '') || '|' || COALESCE(s.first_user_message, ''))
 		  )
 		ORDER BY s.last_sync_at DESC NULLS LAST
-		LIMIT $9
+		LIMIT $2
 	`
 
-	rows, err := p.db.QueryContext(ctx, query,
-		TokensV2CardVersion,               // $1
-		SessionCardVersion,                // $2
-		ToolsCardVersion,                  // $3
-		CodeActivityCardVersion,           // $4
-		ConversationCardVersion,           // $5
-		AgentsAndSkillsCardVersion,        // $6
-		RedactionsCardVersion,             // $7
-		SearchIndexVersion,                // $8
-		limit,                             // $9
-		pq.Array(models.AllowedProviders), // $10
-		WorkflowsCardVersion,              // $11
-	)
+// FindStaleSearchIndexSessions returns sessions where the search index is stale
+// but all regular cards are up-to-date. A session's search index is stale when:
+// 1. No index exists (never indexed)
+// 2. Version mismatch (search logic changed)
+// 3. Transcript grew (indexed_up_to_line < total_lines)
+// 4. Recap changed (recap computed_at > recap_indexed_at, or recap exists but not indexed)
+// 5. Metadata changed (MD5 hash mismatch on titles/summary/first_user_message)
+func (p *Precomputer) FindStaleSearchIndexSessions(ctx context.Context, limit int) ([]StaleSession, error) {
+	rows, err := p.db.QueryContext(ctx, findStaleSearchIndexSQL, append([]any{
+		SearchIndexVersion,                // $1
+		limit,                             // $2
+		pq.Array(models.AllowedProviders), // $3
+	}, cardVersionArgs(regularCards)...)...) // $4.. (staleSearchIndexFixedParams+1..)
 	if err != nil {
 		return nil, err
 	}
