@@ -6,6 +6,15 @@ Main web repo. CLI lives in https://github.com/ConfabulousDev/confab (separate r
 
 Cross-cutting rules Claude would get wrong by default. Add to this file only when the rule is (a) cross-package, (b) non-obvious from reading the code, and (c) Claude would get it wrong without the instruction. If it's tied to one package, put it in that package's README. If it's tied to one subtree, put it in `backend/CLAUDE.md` or `frontend/CLAUDE.md`.
 
+## What belongs in a README
+
+A package README is a map, not a changelog. Each file row gives the file, a one-line purpose, and the invariants a contributor must not break: ordering, concurrency, wire/DB contracts, and "must change together" pairs.
+
+- No ticket ids (kata refs or `CF-nnn`), no "was X, now Y" history and no line numbers. History lives in git and kata; detail belongs in code comments next to the code.
+- Don't restate godoc/TSDoc or values that live in code (prices, constants, field lists). Name the symbol instead.
+- An invariant that only a README states belongs in a code comment at the symbol; the README may point to it.
+- When you touch a README (or a `CLAUDE.md`), trim the rows you edit to this shape.
+
 ## API documentation
 
 Backend API is documented in `backend/API.md`. Keep it up to date when modifying API endpoints, request/response schemas, or authentication.
