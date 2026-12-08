@@ -58,7 +58,7 @@ export function buildCodexAnalyticsFixture(): SessionAnalytics {
         lines_added: 3,
         lines_removed: 0,
         search_count: 0,
-        language_breakdown: { md: 1 },
+        language_breakdown: { markdown: 1 },
       },
       tools: {
         total_calls: 3,

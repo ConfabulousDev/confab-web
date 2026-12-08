@@ -109,13 +109,22 @@ type Turn struct {
 	// calls carrying a `*** Begin Patch` envelope instead.
 	FileEdits []FileEdit
 
-	// ParsedCommandKinds is Codex's own classification of each shell command in
-	// a >=0.149.1 `CommandExecution` item — `item.parsed_cmd[].type`, in
-	// rollout order. Observed values are "read", "search", "list_files" and
-	// "unknown", but the list is open, so consumers must bucket explicitly and
-	// never treat an unrecognized kind as a default. Empty for <=0.130.0
-	// rollouts, whose `exec_command` calls carry no equivalent signal.
-	ParsedCommandKinds []string
+	// ParsedCommands is Codex's own classification of each shell command in a
+	// >=0.149.1 `CommandExecution` item — `item.parsed_cmd[]`, in rollout
+	// order. Empty for <=0.130.0 rollouts, whose `exec_command` calls carry no
+	// equivalent signal.
+	ParsedCommands []ParsedCommand
+}
+
+// ParsedCommand is one `item.parsed_cmd[]` entry. Kind is its `type`: observed
+// values are "read", "search", "list_files" and "unknown", but the list is
+// open, so consumers must bucket explicitly and never treat an unrecognized
+// kind as a default. Path is the file or directory the command named (a "read"
+// names its file), as Codex wrote it — often relative to the session cwd; empty
+// when the entry has none (e.g. "unknown").
+type ParsedCommand struct {
+	Kind string
+	Path string
 }
 
 // FileEdit is one file touched by a >=0.149.1 `event_msg` FileChange item.

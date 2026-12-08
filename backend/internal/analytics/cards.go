@@ -49,7 +49,7 @@ const (
 	TokensV2CardVersion        = 4 // v4: top-level total_cache_creation/total_cache_read scalars (pjnz)
 	SessionCardVersion         = 5 // v5: dedup assistant counts by message.id, non-exclusive breakdown
 	ToolsCardVersion           = 3 // v3: Codex spawn_agent/wait_agent excluded — surfaced via AgentsAndSkills (CF-443)
-	CodeActivityCardVersion    = 2 // v2: Edit counts full old/new lines (matches GitHub diff)
+	CodeActivityCardVersion    = 3 // v3: distinct files per session + language labels for Claude/Codex/Cursor (h207)
 	ConversationCardVersion    = 3 // v3: AssistantTurns = user-prompt-triggered sequences (deduped)
 	AgentsAndSkillsCardVersion = 2 // v2: Codex subagent + skill support (CF-443)
 	RedactionsCardVersion      = 2 // v2: filter out "TYPE" placeholder

@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -124,35 +125,28 @@ func TestParseTranscriptFile_LineSplittingParity(t *testing.T) {
 func TestParseApplyPatch_LineBeyondOldScannerCap_CountsWholePatch(t *testing.T) {
 	envelope := "*** Begin Patch\n*** Update File: a.go\n+" + strings.Repeat("x", 4*1024*1024+1) +
 		"\n+b\n+c\n-d\n*** End Patch"
-	langs := map[string]int{}
-	files, added, removed := parseApplyPatch(envelope, langs)
-	if files != 1 || added != 3 || removed != 1 {
-		t.Errorf("parseApplyPatch = files %d, added %d, removed %d; want 1, 3, 1 (an over-4 MiB patch line must not stop counting)", files, added, removed)
-	}
-	if langs["go"] != 1 {
-		t.Errorf("langs = %v, want go:1", langs)
+	paths, added, removed := parseApplyPatch(envelope)
+	if !slices.Equal(paths, []string{"a.go"}) || added != 3 || removed != 1 {
+		t.Errorf("parseApplyPatch = paths %v, added %d, removed %d; want [a.go], 3, 1 (an over-4 MiB patch line must not stop counting)", paths, added, removed)
 	}
 }
 
 func TestParseApplyPatch_CRLFEnvelope_SameAsLF(t *testing.T) {
 	lf := "*** Begin Patch\n*** Add File: a.go\n+x\n+y\n*** Delete File: b.py\n*** End Patch\n"
 	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
-	lfLangs, crlfLangs := map[string]int{}, map[string]int{}
-	f1, a1, r1 := parseApplyPatch(lf, lfLangs)
-	f2, a2, r2 := parseApplyPatch(crlf, crlfLangs)
-	if f1 != 2 || a1 != 2 || r1 != 0 {
-		t.Fatalf("LF parseApplyPatch = %d,%d,%d; want 2,2,0", f1, a1, r1)
+	p1, a1, r1 := parseApplyPatch(lf)
+	p2, a2, r2 := parseApplyPatch(crlf)
+	if want := []string{"a.go", "b.py"}; !slices.Equal(p1, want) || a1 != 2 || r1 != 0 {
+		t.Fatalf("LF parseApplyPatch = %v,%d,%d; want %v,2,0", p1, a1, r1, want)
 	}
-	if f2 != f1 || a2 != a1 || r2 != r1 {
-		t.Errorf("CRLF parseApplyPatch = %d,%d,%d; want %d,%d,%d", f2, a2, r2, f1, a1, r1)
-	}
-	if crlfLangs["go"] != 1 || crlfLangs["python"] != 1 {
-		t.Errorf("CRLF langs = %v, want go:1 python:1 (no trailing \\r in paths)", crlfLangs)
+	// No trailing \r may leak into a path, or it would miss its language.
+	if !slices.Equal(p2, p1) || a2 != a1 || r2 != r1 {
+		t.Errorf("CRLF parseApplyPatch = %q,%d,%d; want %q,%d,%d", p2, a2, r2, p1, a1, r1)
 	}
 }
 
 func TestParseApplyPatch_EmptyEnvelope_ZeroCounts(t *testing.T) {
-	if f, a, r := parseApplyPatch("", nil); f != 0 || a != 0 || r != 0 {
-		t.Errorf("parseApplyPatch(\"\") = %d,%d,%d; want 0,0,0", f, a, r)
+	if p, a, r := parseApplyPatch(""); len(p) != 0 || a != 0 || r != 0 {
+		t.Errorf("parseApplyPatch(\"\") = %v,%d,%d; want [],0,0", p, a, r)
 	}
 }

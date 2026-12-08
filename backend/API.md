@@ -797,8 +797,8 @@ Returns aggregated analytics across sessions **visible to the authenticated user
 | `cards.tokens.total_cost_usd` | string | Total estimated cost across all providers (decimal as string) |
 | `cards.tokens.daily_costs` | array | Cost per day for charting. Each entry includes `date` (YYYY-MM-DD), `cost_usd` (cross-provider total), and `per_provider` (canonical provider id → decimal cost string) for the stacked-bar chart. `per_provider` is always present; empty `{}` for days with no sessions. |
 | `cards.tokens.per_provider` | object | Per-canonical-provider tokens & cost breakdown (CF-435). Map keyed by canonical provider id (`claude-code`, `codex`); each entry has `total_input_tokens`, `total_output_tokens`, `total_cache_creation_tokens`, `total_cache_read_tokens`, `total_cost_usd`. Always present; `{}` when no sessions match. Legacy `Claude Code` session_type rows fold into the `claude-code` key server-side via `models.NormalizeProvider`. The Tokens UI switches to a per-provider table when this map has 2+ keys. |
-| `cards.activity.total_files_read` | int | Sum of files read across all sessions |
-| `cards.activity.total_files_modified` | int | Sum of files modified |
+| `cards.activity.total_files_read` | int | Sum of each session's files-read count (a file read in 3 sessions counts 3 times) |
+| `cards.activity.total_files_modified` | int | Sum of each session's files-modified count |
 | `cards.activity.total_lines_added` | int | Sum of lines added |
 | `cards.activity.total_lines_removed` | int | Sum of lines removed |
 | `cards.activity.daily_session_counts` | array | Sessions per day for charting. Each entry includes `date` (YYYY-MM-DD), `session_count` (cross-provider total), and `per_provider` (canonical provider id → session count) for the stacked-bar chart (CF-444). `per_provider` is always present; empty `{}` for days with no sessions. Legacy `Claude Code` session_type rows fold into the `claude-code` key server-side via `models.NormalizeProvider`. |
@@ -1070,7 +1070,7 @@ Returns computed analytics for a session. Uses the same canonical access model a
       "lines_added": 156,
       "lines_removed": 23,
       "search_count": 18,
-      "language_breakdown": {"go": 28, "ts": 18, "css": 5}
+      "language_breakdown": {"go": 24, "typescript": 18, "css": 5}
     },
     "conversation": {
       "user_turns": 15,
@@ -1140,12 +1140,12 @@ Returns computed analytics for a session. Uses the same canonical access model a
 | `cards.tools.total_calls` | int | Total number of tool invocations |
 | `cards.tools.tool_breakdown` | object | Map of tool name to call count |
 | `cards.tools.error_count` | int | Number of tool calls that returned errors |
-| `cards.code_activity.files_read` | int | Number of unique files read |
-| `cards.code_activity.files_modified` | int | Number of unique files modified |
+| `cards.code_activity.files_read` | int | Number of unique files read (across main thread and subagents; OpenCode counts read calls) |
+| `cards.code_activity.files_modified` | int | Number of unique files modified (across main thread and subagents; OpenCode counts edit calls) |
 | `cards.code_activity.lines_added` | int | Total lines added across all edits |
 | `cards.code_activity.lines_removed` | int | Total lines removed across all edits |
 | `cards.code_activity.search_count` | int | Number of search operations (Grep/Glob) |
-| `cards.code_activity.language_breakdown` | object | Map of file extension to count |
+| `cards.code_activity.language_breakdown` | object | Map of language label (`go`, `typescript`, …; `other` for unrecognized extensions) to the number of distinct files read or modified in that language. OpenCode sessions count file tool calls and omit `other`. |
 | `cards.conversation.user_turns` | int | Number of user prompts (human messages) |
 | `cards.conversation.assistant_turns` | int | Number of assistant text responses |
 | `cards.conversation.avg_assistant_turn_ms` | int\|null | Average time per assistant turn including tool calls (null if no data) |

@@ -917,6 +917,7 @@ type completedItem struct {
 	// CommandExecution: Codex's own classification of the shell line it ran.
 	ParsedCmd []struct {
 		Type string `json:"type"`
+		Path string `json:"path"`
 	} `json:"parsed_cmd"`
 
 	// FileChange: one entry per touched path.
@@ -944,17 +945,17 @@ func (p *parser) handleItemCompleted(ts time.Time, raw json.RawMessage) {
 
 	switch item.Type {
 	case "CommandExecution":
-		kinds := make([]string, 0, len(item.ParsedCmd))
+		cmds := make([]ParsedCommand, 0, len(item.ParsedCmd))
 		for _, cmd := range item.ParsedCmd {
 			if cmd.Type != "" {
-				kinds = append(kinds, cmd.Type)
+				cmds = append(cmds, ParsedCommand{Kind: cmd.Type, Path: cmd.Path})
 			}
 		}
-		if len(kinds) == 0 {
+		if len(cmds) == 0 {
 			return
 		}
 		p.ensureTurn(ts)
-		p.active.ParsedCommandKinds = append(p.active.ParsedCommandKinds, kinds...)
+		p.active.ParsedCommands = append(p.active.ParsedCommands, cmds...)
 
 	case "FileChange":
 		if len(item.Changes) == 0 {

@@ -7,18 +7,20 @@ import { getAdapter } from '@/providers/registry';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import styles from './CodeActivityCard.module.css';
 
+// language_breakdown keys are language labels ("typescript", "other") for
+// every provider, counted as distinct files (h207).
 interface LanguageChartData {
-  extension: string;
+  language: string;
   count: number;
 }
 
 function prepareChartData(languageBreakdown: Record<string, number>): LanguageChartData[] {
   return Object.entries(languageBreakdown)
-    .map(([extension, count]) => ({ extension, count }))
+    .map(([language, count]) => ({ language, count }))
     .sort((a, b) => b.count - a.count); // Most used first
 }
 
-interface CustomTooltipProps {
+interface LanguageTooltipProps {
   active?: boolean;
   payload?: Array<{
     name: string;
@@ -28,16 +30,16 @@ interface CustomTooltipProps {
   }>;
 }
 
-function CustomTooltip({ active, payload }: CustomTooltipProps) {
+export function LanguageTooltip({ active, payload }: LanguageTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
 
   const firstPayload = payload[0];
   if (!firstPayload) return null;
-  const { extension, count } = firstPayload.payload;
+  const { language, count } = firstPayload.payload;
 
   return (
     <div className={styles.tooltip}>
-      <div className={styles.tooltipTitle}>.{extension}</div>
+      <div className={styles.tooltipTitle}>{language}</div>
       <div className={styles.tooltipRow}>{count} file{count !== 1 ? 's' : ''}</div>
     </div>
   );
@@ -94,8 +96,8 @@ export function CodeActivityCard({ data, loading, error, provider }: CardProps<C
   // Calculate dynamic height based on number of languages (min 80px, 24px per lang)
   const chartHeight = Math.max(80, chartData.length * 24);
 
-  // Calculate dynamic YAxis width based on longest extension (~8px per char at 11px font)
-  const maxLabelLength = hasLanguages ? Math.max(...chartData.map((d) => d.extension.length)) : 0;
+  // Calculate dynamic YAxis width based on longest label (~8px per char at 11px font)
+  const maxLabelLength = hasLanguages ? Math.max(...chartData.map((d) => d.language.length)) : 0;
   const yAxisWidth = Math.max(30, maxLabelLength * 8 + 8);
 
   const tooltips = getAdapter(provider).codeActivityTooltips;
@@ -135,7 +137,7 @@ export function CodeActivityCard({ data, loading, error, provider }: CardProps<C
 
       {hasLanguages && (
         <>
-          <SectionHeader label="File extensions" icon={FileIcon} />
+          <SectionHeader label="Languages" icon={FileIcon} />
           <div className={styles.chartContainer} style={{ height: chartHeight }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
@@ -153,7 +155,7 @@ export function CodeActivityCard({ data, loading, error, provider }: CardProps<C
                 />
                 <YAxis
                   type="category"
-                  dataKey="extension"
+                  dataKey="language"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }}
@@ -161,7 +163,7 @@ export function CodeActivityCard({ data, loading, error, provider }: CardProps<C
                   interval={0}
                 />
                 <Tooltip
-                  content={<CustomTooltip />}
+                  content={<LanguageTooltip />}
                   cursor={{ fill: 'var(--color-bg-hover)', opacity: 0.5 }}
                 />
                 <Bar dataKey="count" fill="var(--color-accent)" radius={[2, 2, 2, 2]} isAnimationActive={false} />

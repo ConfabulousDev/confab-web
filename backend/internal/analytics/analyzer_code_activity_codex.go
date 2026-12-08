@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"path/filepath"
 	"strings"
 
 	"github.com/ConfabulousDev/confab-web/internal/codex"
@@ -25,38 +24,44 @@ import (
 // The asymmetry is deliberate and user-visible: the modern format states
 // something the old one never recorded, and backfilling the old era would mean
 // inventing a classifier for commands Codex itself never classified.
-func computeCodexCodeActivity(out *ComputeResult, r *codex.ParsedRollout) {
+//
+// acc is the session's shared accumulator (h207): the orchestrator feeds it
+// every rollout, so files count once per session across both eras' shapes and
+// across main + subagent rollouts.
+func computeCodexCodeActivity(acc *codeActivityAcc, r *codex.ParsedRollout) {
 	for _, turn := range r.Turns {
 		for _, tc := range turn.ToolCalls {
 			if tc.Name != "apply_patch" {
 				continue
 			}
-			files, added, removed := parseApplyPatch(tc.Arguments, out.LanguageBreakdown)
-			out.FilesModified += files
-			out.LinesAdded += added
-			out.LinesRemoved += removed
+			paths, added, removed := parseApplyPatch(tc.Arguments)
+			for _, path := range paths {
+				acc.Modify(path)
+			}
+			acc.Lines(added, removed)
 		}
 
 		for _, edit := range turn.FileEdits {
-			out.FilesModified++
-			if lang := languageFromPath(edit.Path); lang != "" {
-				out.LanguageBreakdown[lang]++
-			}
-			added, removed := countFileEditLines(edit)
-			out.LinesAdded += added
-			out.LinesRemoved += removed
+			acc.Modify(edit.Path)
+			acc.Lines(countFileEditLines(edit))
 		}
 
-		for _, kind := range turn.ParsedCommandKinds {
+		for _, cmd := range turn.ParsedCommands {
 			// Bucket explicitly. "unknown" is the majority of real entries
 			// (159 of 214 across the sampled rollouts), so a default bucket
 			// would inflate the card wildly; "list_files" is neither a read
 			// nor a search.
-			switch kind {
+			switch cmd.Kind {
 			case "read":
-				out.FilesRead++
+				// Every observed read names its file; one that doesn't still
+				// counts once rather than vanishing (D4).
+				if cmd.Path == "" {
+					acc.ReadUnnamed()
+				} else {
+					acc.Read(cmd.Path)
+				}
 			case "search":
-				out.SearchCount++
+				acc.Search()
 			}
 		}
 	}
@@ -86,12 +91,12 @@ func countFileEditLines(edit codex.FileEdit) (added, removed int) {
 	return added, removed
 }
 
-// parseApplyPatch parses a Codex apply_patch envelope, returning the number
-// of files touched (any of Add/Update/Delete) and the cumulative +/- line
-// counts. If langs is non-nil it's updated with file-extension language counts.
-// The envelope has no per-line cap: it arrived inside a rollout line that
-// already passed codex's line-size check.
-func parseApplyPatch(envelope string, langs map[string]int) (files, added, removed int) {
+// parseApplyPatch parses a Codex apply_patch envelope, returning the path of
+// every file header (any of Add/Update/Delete; a `*** Move to:` rename counts
+// its source only) and the cumulative +/- line counts. The envelope has no
+// per-line cap: it arrived inside a rollout line that already passed codex's
+// line-size check.
+func parseApplyPatch(envelope string) (paths []string, added, removed int) {
 	inFile := false
 	for line := range strings.SplitSeq(envelope, "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -99,14 +104,8 @@ func parseApplyPatch(envelope string, langs map[string]int) (files, added, remov
 		case strings.HasPrefix(line, "*** Add File: "),
 			strings.HasPrefix(line, "*** Update File: "),
 			strings.HasPrefix(line, "*** Delete File: "):
-			files++
+			paths = append(paths, line[strings.Index(line, ": ")+2:])
 			inFile = true
-			if langs != nil {
-				path := line[strings.Index(line, ": ")+2:]
-				if lang := languageFromPath(path); lang != "" {
-					langs[lang]++
-				}
-			}
 		case strings.HasPrefix(line, "*** End Patch"),
 			strings.HasPrefix(line, "*** Begin Patch"):
 			inFile = false
@@ -116,51 +115,5 @@ func parseApplyPatch(envelope string, langs map[string]int) (files, added, remov
 			removed++
 		}
 	}
-	return files, added, removed
-}
-
-// languageFromPath returns a language label from a file extension, shared by
-// the Codex, OpenCode, and Cursor code-activity cards. Returns "" for
-// unrecognized extensions, which are then not counted. (The Claude analyzer
-// differs: it keys language_breakdown by the raw extension and counts every
-// extension.)
-func languageFromPath(path string) string {
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
-	switch ext {
-	case "go":
-		return "go"
-	case "py":
-		return "python"
-	case "ts", "tsx":
-		return "typescript"
-	case "js", "jsx":
-		return "javascript"
-	case "rs":
-		return "rust"
-	case "java":
-		return "java"
-	case "rb":
-		return "ruby"
-	case "cs":
-		return "csharp"
-	case "cpp", "cc", "cxx", "hpp", "h":
-		return "cpp"
-	case "c":
-		return "c"
-	case "sh", "bash", "zsh":
-		return "shell"
-	case "md", "markdown":
-		return "markdown"
-	case "yml", "yaml":
-		return "yaml"
-	case "json":
-		return "json"
-	case "sql":
-		return "sql"
-	case "html":
-		return "html"
-	case "css", "scss":
-		return "css"
-	}
-	return ""
+	return paths, added, removed
 }

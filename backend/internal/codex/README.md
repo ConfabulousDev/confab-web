@@ -28,7 +28,7 @@ backend pipelines.
 | `types.go` | `ParsedRollout`, `Turn`, `Message`, `ToolCall`, `TokenUsage`, `CompactionEvent`, `ValidationError`, plus `SkillInvocation`, `SubagentSpawn`, `SkillAvailable` (CF-443) and `FileEdit` (m2ky). Pure data types — no imports beyond `time`. |
 | `firstuser.go` | `UserMessageFromLine(string) string` (exported) and its payload-level helper `eventMsgUserText(json.RawMessage) string` — extract the human-typed prompt from an `event_msg` line across both wire eras (`user_message` on <=0.130.0, `item_completed` → `UserMessage` on >=0.149.1). Reads the event_msg stream only; the user-role `response_item` stream is injected context (`<environment_context>`, AGENTS.md), never the prompt. Returns `""` for anything underivable. |
 | `firstuser_test.go` | Unit tests for the two extractors against wire shapes captured from real rollouts: both eras, mixed `text`/`skill` content parts, and the response_item / non-UserMessage lines that must yield `""`. |
-| `itemcompleted_test.go` | Unit tests for the >=0.149.1 `item_completed` dispatch (m2ky): FileChange → sorted `FileEdits`, CommandExecution → `ParsedCommandKinds`, Extension `web.search` → synthesized tool call, unobserved Extension kinds and unhandled item types skipped, UserMessage/AgentMessage deliberately not double-recorded, a mixed-era rollout, and malformed items. Fixture lines reproduce real captured wire shapes. |
+| `itemcompleted_test.go` | Unit tests for the >=0.149.1 `item_completed` dispatch (m2ky): FileChange → sorted `FileEdits`, CommandExecution → `ParsedCommands` (kind + path), Extension `web.search` → synthesized tool call, unobserved Extension kinds and unhandled item types skipped, UserMessage/AgentMessage deliberately not double-recorded, a mixed-era rollout, and malformed items. Fixture lines reproduce real captured wire shapes. |
 | `parser_test.go` | Unit tests against the fixtures below. Covers the legacy parser scenarios plus CF-443 (session_meta field extraction for every real `source` shape, which the parser ignores, `<skills_instructions>` catalog, `<skill>` invocation extraction + dropping, `spawn_agent` / `wait_agent` routing, `<subagent_notification>` stripping, completion-text truncation). |
 | `parser_lines_test.go` | Unit tests for line splitting and the 32 MiB line cap (e9qd): a 5 MiB tool output parses in full, a line one byte over the cap is skipped as one `ValidationError` while later lines still parse, a line exactly at the cap is kept, and CRLF / no-trailing-newline / blank-line / empty inputs keep the old scanner's counts and line numbers. |
 | `parser_edges_test.go` | Branch-level edge cases: an output arriving after its call's turn closed attaches to the original call (no orphan), an inline terminal status survives a later `*_output`, `parseExecOutput` with/without preamble or sentinel, `payload.type` decode failures recorded with line + type, a failed `web_search_call`, `task_complete` with no `task_started`, unix-seconds conversion (fractional, zero → nil), and a spawn output without `agent_id` that a `wait_agent` cannot resolve. |
@@ -144,8 +144,8 @@ following rules:
     Orphan spawns (no `wait_agent` in the rollout) remain `Completed=false`.
 
 12. **`event_msg.item_completed`** (>=0.149.1): dispatched by `item.type`.
-    `CommandExecution` appends each `parsed_cmd[].type` to
-    `Turn.ParsedCommandKinds`; `FileChange` flattens `item.changes` into
+    `CommandExecution` appends each `parsed_cmd[]` entry's `type` and `path`
+    to `Turn.ParsedCommands`; `FileChange` flattens `item.changes` into
     `Turn.FileEdits`, **sorted by path** so downstream accumulation never
     depends on JSON map order; `Extension` with `kind: "web.search"`
     synthesizes a `ToolCall` named `web.search` (mirroring the <=0.130.0
@@ -245,11 +245,12 @@ is unverified.
 - `ToolCall.Status` is one of `"pending"`, `"completed"`, `"failed"`.
 - `Message.Phase` is `"final"` for assistant messages with no explicit phase
   and is empty for user messages.
-- `Turn.FileEdits` is sorted by `Path`. It and `Turn.ParsedCommandKinds` are
+- `Turn.FileEdits` is sorted by `Path`. It and `Turn.ParsedCommands` are
   always empty for <=0.130.0 rollouts.
-- `ParsedCommandKinds` values are Codex's own open-ended vocabulary. Consumers
+- `ParsedCommand.Kind` values are Codex's own open-ended vocabulary. Consumers
   must bucket recognized kinds explicitly and treat an unrecognized kind as
-  uncounted — `"unknown"` is the majority of real entries.
+  uncounted — `"unknown"` is the majority of real entries. `ParsedCommand.Path`
+  is as Codex wrote it (often cwd-relative) and empty when the entry names none.
 
 ## Dependencies
 

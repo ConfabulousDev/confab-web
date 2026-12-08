@@ -35,8 +35,8 @@ export const Default: Story = {
       lines_removed: 23,
       search_count: 18,
       language_breakdown: {
-        go: 28,
-        ts: 18,
+        go: 24,
+        typescript: 18,
         css: 5,
         sql: 3,
       },
@@ -54,14 +54,14 @@ export const ManyLanguages: Story = {
       lines_removed: 180,
       search_count: 45,
       language_breakdown: {
-        go: 45,
-        ts: 25,
-        tsx: 18,
+        go: 30,
+        typescript: 28,
         css: 12,
         sql: 8,
-        md: 6,
+        markdown: 6,
         json: 4,
         yaml: 2,
+        other: 3,
       },
     },
     loading: false,
@@ -77,7 +77,7 @@ export const SingleLanguage: Story = {
       lines_removed: 50,
       search_count: 8,
       language_breakdown: {
-        go: 20,
+        go: 18,
       },
     },
     loading: false,
@@ -93,8 +93,7 @@ export const NoModifications: Story = {
       lines_removed: 0,
       search_count: 12,
       language_breakdown: {
-        ts: 15,
-        tsx: 10,
+        typescript: 25,
       },
     },
     loading: false,
@@ -117,7 +116,7 @@ export const HeavyModification: Story = {
       lines_removed: 890,
       search_count: 5,
       language_breakdown: {
-        go: 35,
+        go: 40,
         sql: 10,
       },
     },
@@ -177,7 +176,7 @@ export const CodexPreV149: Story = {
       search_count: 0,
       language_breakdown: {
         go: 8,
-        py: 4,
+        python: 4,
       },
     },
     loading: false,
@@ -199,8 +198,8 @@ export const CodexModernEra: Story = {
       lines_removed: 106,
       search_count: 2,
       language_breakdown: {
-        go: 8,
-        md: 4,
+        go: 14,
+        markdown: 4,
       },
     },
     loading: false,
@@ -221,14 +220,14 @@ export const CodexManyLanguages: Story = {
       lines_removed: 180,
       search_count: 0,
       language_breakdown: {
-        go: 45,
-        ts: 25,
-        tsx: 18,
-        css: 12,
-        sql: 8,
-        md: 6,
-        json: 4,
-        yaml: 2,
+        go: 12,
+        typescript: 9,
+        css: 4,
+        sql: 3,
+        markdown: 2,
+        json: 2,
+        yaml: 1,
+        other: 1,
       },
     },
     loading: false,
@@ -250,8 +249,31 @@ export const NoLanguages: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'Files without extensions (e.g., Dockerfile, Makefile) - no language chart shown.',
+        story: 'No language data (e.g. Codex reads that name no file) - no language chart shown.',
       },
     },
+  },
+};
+
+/**
+ * h207: files whose extension maps to no known language (Dockerfile, Makefile,
+ * .txt) are counted under "other" rather than dropped, so the chart accounts
+ * for every distinct file the session touched.
+ */
+export const WithOtherBucket: Story = {
+  args: {
+    data: {
+      files_read: 6,
+      files_modified: 3,
+      lines_added: 40,
+      lines_removed: 12,
+      search_count: 2,
+      language_breakdown: {
+        other: 4,
+        go: 3,
+        yaml: 1,
+      },
+    },
+    loading: false,
   },
 };
