@@ -23,19 +23,8 @@ import CursorFilterDropdown from '@/components/session/CursorFilterDropdown';
 import CursorTranscriptPane from '@/components/session/CursorTranscriptPane';
 import { DOCS_URL } from '@/utils/externalLinks';
 import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
-import type { CursorAdapter, SessionMetaFallback, SessionMetaResult } from './types';
-
-// Cursor lines carry no timestamp, so session timing always comes from the
-// session-level firstSeen/lastSyncAt fallback.
-function cursorSessionMeta(fallback: SessionMetaFallback): SessionMetaResult {
-  const start = fallback.firstSeen ? Date.parse(fallback.firstSeen) : NaN;
-  const end = fallback.lastSyncAt ? Date.parse(fallback.lastSyncAt) : NaN;
-  return {
-    durationMs:
-      !Number.isNaN(start) && !Number.isNaN(end) && end > start ? end - start : undefined,
-    sessionDate: !Number.isNaN(start) ? new Date(start) : undefined,
-  };
-}
+import { sessionMetaFromEpochs } from '@/utils/sessionMeta';
+import type { CursorAdapter } from './types';
 
 export const cursorAdapter: CursorAdapter = {
   id: 'cursor',
@@ -50,8 +39,10 @@ export const cursorAdapter: CursorAdapter = {
     return extractCursorModel();
   },
 
+  // Cursor lines carry no timestamp, so timing always comes from the
+  // session-level firstSeen/lastSyncAt fallback.
   computeMeta(_items, _raw, fallback) {
-    return cursorSessionMeta(fallback);
+    return sessionMetaFromEpochs([], fallback);
   },
 
   useFilters() {

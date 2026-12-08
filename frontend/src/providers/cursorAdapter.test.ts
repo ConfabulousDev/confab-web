@@ -71,6 +71,17 @@ describe('cursorAdapter', () => {
     expect(meta.sessionDate?.toISOString()).toBe('2026-05-13T01:00:00.000Z');
   });
 
+  it('computeMeta leaves duration and date undefined for unparseable or missing bounds', () => {
+    expect(cursorAdapter.computeMeta([], [], { firstSeen: 'garbage', lastSyncAt: null })).toEqual({
+      durationMs: undefined,
+      sessionDate: undefined,
+    });
+    expect(cursorAdapter.computeMeta([], [], {})).toEqual({
+      durationMs: undefined,
+      sessionDate: undefined,
+    });
+  });
+
   it('countCategories delegates to countCursorCategories', () => {
     const items = normalizeCursorLines(rawLines(userLine, assistantLine));
     expect(cursorAdapter.countCategories(items)).toEqual(countCursorCategories(items));

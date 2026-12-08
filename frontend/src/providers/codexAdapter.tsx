@@ -20,45 +20,16 @@ import CodexFilterDropdown from '@/components/session/CodexFilterDropdown';
 import CodexTranscriptPane from '@/components/session/CodexTranscriptPane';
 import { resolveCodexDeepLinkTarget } from '@/components/transcript/codex/resolveCodexDeepLinkTarget';
 import type { RawCodexLine } from '@/schemas/codexTranscript';
+import { sessionMetaFromEpochs } from '@/utils/sessionMeta';
 import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
-import type {
-  CodexAdapter,
-  SessionMetaFallback,
-  SessionMetaResult,
-} from './types';
+import type { CodexAdapter } from './types';
 
-// Walk rawLines for min/max timestamp. Falls back to firstSeen/lastSyncAt when
-// rawLines is empty (e.g., Storybook seed). RawCodexLine is a discriminated
-// union; most kinds carry a `timestamp` string — skip lines missing one.
-function codexSessionMeta(
-  raw: RawCodexLine[],
-  fallback: SessionMetaFallback,
-): SessionMetaResult {
-  let minTs: number | undefined;
-  let maxTs: number | undefined;
-
+// Every timestamped raw line counts (session_meta, turn_context, events).
+// RawCodexLine is a discriminated union; skip lines without a timestamp.
+function* codexLineEpochs(raw: RawCodexLine[]): Generator<number> {
   for (const line of raw) {
-    if (!('timestamp' in line) || typeof line.timestamp !== 'string') continue;
-    const ts = Date.parse(line.timestamp);
-    if (Number.isNaN(ts)) continue;
-    if (minTs === undefined || ts < minTs) minTs = ts;
-    if (maxTs === undefined || ts > maxTs) maxTs = ts;
+    if ('timestamp' in line && typeof line.timestamp === 'string') yield Date.parse(line.timestamp);
   }
-
-  if (minTs !== undefined && maxTs !== undefined) {
-    return {
-      durationMs: maxTs > minTs ? maxTs - minTs : undefined,
-      sessionDate: new Date(minTs),
-    };
-  }
-
-  const start = fallback.firstSeen ? Date.parse(fallback.firstSeen) : NaN;
-  const end = fallback.lastSyncAt ? Date.parse(fallback.lastSyncAt) : NaN;
-  return {
-    durationMs:
-      !Number.isNaN(start) && !Number.isNaN(end) && end > start ? end - start : undefined,
-    sessionDate: !Number.isNaN(start) ? new Date(start) : undefined,
-  };
 }
 
 export const codexAdapter: CodexAdapter = {
@@ -73,7 +44,7 @@ export const codexAdapter: CodexAdapter = {
   },
 
   computeMeta(_items, raw, fallback) {
-    return codexSessionMeta(raw, fallback);
+    return sessionMetaFromEpochs(codexLineEpochs(raw), fallback);
   },
 
   useFilters() {

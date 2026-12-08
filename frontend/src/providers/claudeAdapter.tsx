@@ -75,10 +75,7 @@ export const claudeAdapter: ClaudeAdapter = {
   },
 
   computeMeta(items, _raw, fallback) {
-    return computeSessionMeta(items, {
-      firstSeen: fallback.firstSeen ?? undefined,
-      lastSyncAt: fallback.lastSyncAt ?? undefined,
-    });
+    return computeSessionMeta(items, fallback);
   },
 
   useFilters() {
