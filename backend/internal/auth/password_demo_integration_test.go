@@ -301,6 +301,54 @@ func TestAutoImpersonateIfDemo_Integration(t *testing.T) {
 		}
 	})
 
+	t.Run("bootstrapped identity whose shared row was deleted is re-provisioned read-only", func(t *testing.T) {
+		env.CleanDB(t)
+		if err := auth.BootstrapDemoIdentity(ctx, env.DB, demoEmail, demoCSRFSecret); err != nil {
+			t.Fatalf("BootstrapDemoIdentity: %v", err)
+		}
+		authStore := &dbauth.Store{DB: env.DB}
+		bootstrapped, err := authStore.GetWebSession(ctx, sharedID, 0)
+		if err != nil {
+			t.Fatalf("bootstrapped shared session: %v", err)
+		}
+		// Operator story: the user row survives, only the shared row is gone.
+		if _, err := env.DB.Conn().ExecContext(ctx, `DELETE FROM web_sessions WHERE id = $1`, sharedID); err != nil {
+			t.Fatalf("delete shared row: %v", err)
+		}
+
+		rec := httptest.NewRecorder()
+		res := auth.AutoImpersonateIfDemo(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me", nil), env.DB, demoCfg)
+		userID, email, readOnly, ok := auth.AuthResultForTest(res)
+		if !ok {
+			t.Fatal("expected demo auth result")
+		}
+		if email != demoEmail || !readOnly {
+			t.Errorf("result email=%q readOnly=%v, want read-only demo user", email, readOnly)
+		}
+		if userID != bootstrapped.UserID {
+			t.Errorf("result user = %d, want the bootstrapped demo user %d (no second user)", userID, bootstrapped.UserID)
+		}
+		if c := findCookie(rec, auth.SessionCookieName); c == nil || c.Value != sharedID {
+			t.Fatalf("shared demo cookie not set correctly: %+v", c)
+		}
+
+		session, err := authStore.GetWebSession(ctx, sharedID, 0)
+		if err != nil {
+			t.Fatalf("shared session row not re-provisioned: %v", err)
+		}
+		if session.UserID != bootstrapped.UserID || !session.ReadOnly {
+			t.Errorf("shared session = %+v, want read-only row for user %d", session, bootstrapped.UserID)
+		}
+		var rows int
+		if err := env.DB.Conn().QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM web_sessions WHERE user_id = $1`, bootstrapped.UserID).Scan(&rows); err != nil {
+			t.Fatalf("count web_sessions: %v", err)
+		}
+		if rows != 1 {
+			t.Errorf("web_sessions rows for demo user = %d, want exactly 1", rows)
+		}
+	})
+
 	t.Run("existing shared row with matching cookie does not re-set the cookie", func(t *testing.T) {
 		env.CleanDB(t)
 		if err := auth.BootstrapDemoIdentity(ctx, env.DB, demoEmail, demoCSRFSecret); err != nil {
