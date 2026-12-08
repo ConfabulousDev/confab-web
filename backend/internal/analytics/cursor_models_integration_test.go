@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
-	dbcursor "github.com/ConfabulousDev/confab-web/internal/db/cursor"
+	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
@@ -84,8 +84,8 @@ func TestCursorPrecompute_ModelInSidecar_SurfacesInModelsUsed(t *testing.T) {
 	sessionID := testutil.CreateTestSessionWithProvider(t, env, user.ID, externalID, "cursor")
 
 	// Seed the model the sync handler would have persisted.
-	cursorStore := &dbcursor.Store{DB: env.DB}
-	if err := cursorStore.UpsertModel(context.Background(), sessionID, "composer-2.5"); err != nil {
+	sessionStore := &dbsession.Store{DB: env.DB}
+	if err := sessionStore.UpsertCursorModel(context.Background(), sessionID, "composer-2.5"); err != nil {
 		t.Fatalf("seed cursor model: %v", err)
 	}
 

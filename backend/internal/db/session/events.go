@@ -1,14 +1,22 @@
-package events
+package session
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-
-	"github.com/ConfabulousDev/confab-web/internal/db"
+	"time"
 )
 
+// SessionEventParams contains parameters for inserting a session event
+type SessionEventParams struct {
+	SessionID      string
+	EventType      string
+	EventTimestamp time.Time
+	Payload        json.RawMessage
+}
+
 // InsertSessionEvent inserts a new event into the session_events table
-func (s *Store) InsertSessionEvent(ctx context.Context, params db.SessionEventParams) error {
+func (s *Store) InsertSessionEvent(ctx context.Context, params SessionEventParams) error {
 	query := `
 		INSERT INTO session_events (session_id, event_type, event_timestamp, payload)
 		VALUES ($1, $2, $3, $4)

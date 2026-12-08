@@ -415,6 +415,85 @@ func TestUpdateSyncFileState_CombinedParameters(t *testing.T) {
 	}
 }
 
+// TestUpdateSyncFileState_AllOptionalsIncludingCreatedAt sets every optional
+// at once, so lastMessageAt and createdAt (each referenced twice in its CASE)
+// share the statement with summary, first_user_message and git_info. Each
+// stored value must land in its own column, which pins the placeholder
+// numbering of the dynamically built UPDATE.
+func TestUpdateSyncFileState_AllOptionalsIncludingCreatedAt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+
+	user := testutil.CreateTestUser(t, env, "allopts@test.com", "AllOpts User")
+	sessionID := testutil.CreateTestSession(t, env, user.ID, "allopts-session")
+	ctx := context.Background()
+
+	var firstSeen time.Time
+	if err := env.DB.QueryRow(ctx, "SELECT first_seen FROM sessions WHERE id = $1", sessionID).Scan(&firstSeen); err != nil {
+		t.Fatalf("read first_seen: %v", err)
+	}
+
+	msgTime := firstSeen.Add(time.Hour).UTC().Truncate(time.Microsecond)
+	createdAt := firstSeen.Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	summary := "all-opts summary"
+	firstMsg := "all-opts first message"
+	gitInfo := json.RawMessage(`{"repo_url": "https://github.com/allopts/repo", "branch": "main"}`)
+
+	if err := store.UpdateSyncFileState(ctx, sessionID, "transcript.jsonl", "transcript", 10, &msgTime, &createdAt, &summary, &firstMsg, gitInfo); err != nil {
+		t.Fatalf("UpdateSyncFileState (all optionals): %v", err)
+	}
+
+	var (
+		gotMsgTime, gotFirstSeen time.Time
+		gotSummary, gotFirstMsg  string
+		gotBranch                string
+	)
+	if err := env.DB.QueryRow(ctx,
+		"SELECT last_message_at, first_seen, summary, first_user_message, git_info->>'branch' FROM sessions WHERE id = $1",
+		sessionID).Scan(&gotMsgTime, &gotFirstSeen, &gotSummary, &gotFirstMsg, &gotBranch); err != nil {
+		t.Fatalf("query session: %v", err)
+	}
+	if !gotMsgTime.Equal(msgTime) {
+		t.Errorf("last_message_at = %v, want %v", gotMsgTime, msgTime)
+	}
+	if !gotFirstSeen.Equal(createdAt) {
+		t.Errorf("first_seen = %v, want %v (earlier created_at lowers it)", gotFirstSeen, createdAt)
+	}
+	if gotSummary != summary {
+		t.Errorf("summary = %q, want %q", gotSummary, summary)
+	}
+	if gotFirstMsg != firstMsg {
+		t.Errorf("first_user_message = %q, want %q", gotFirstMsg, firstMsg)
+	}
+	if gotBranch != "main" {
+		t.Errorf("git_info.branch = %q, want main", gotBranch)
+	}
+
+	// Boundary: in one call, an older last_message_at must not lower the stored
+	// value and a later created_at must not raise first_seen.
+	olderMsg := msgTime.Add(-30 * time.Minute)
+	laterCreated := createdAt.Add(30 * time.Minute)
+	if err := store.UpdateSyncFileState(ctx, sessionID, "transcript.jsonl", "transcript", 20, &olderMsg, &laterCreated, nil, nil, nil); err != nil {
+		t.Fatalf("UpdateSyncFileState (boundary): %v", err)
+	}
+	if err := env.DB.QueryRow(ctx,
+		"SELECT last_message_at, first_seen FROM sessions WHERE id = $1",
+		sessionID).Scan(&gotMsgTime, &gotFirstSeen); err != nil {
+		t.Fatalf("query session after boundary call: %v", err)
+	}
+	if !gotMsgTime.Equal(msgTime) {
+		t.Errorf("last_message_at = %v, want %v (an older value must not lower it)", gotMsgTime, msgTime)
+	}
+	if !gotFirstSeen.Equal(createdAt) {
+		t.Errorf("first_seen = %v, want %v (a later created_at must not raise it)", gotFirstSeen, createdAt)
+	}
+}
+
 // TestUpdateSyncFileState_NoOptionalParameters tests with no optional parameters
 func TestUpdateSyncFileState_NoOptionalParameters(t *testing.T) {
 	if testing.Short() {

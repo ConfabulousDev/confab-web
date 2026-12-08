@@ -2,9 +2,12 @@ package access
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
@@ -20,34 +23,12 @@ func (s *Store) CreateShare(ctx context.Context, sessionID string, userID int64,
 	}
 	defer tx.Rollback()
 
-	// Verify session exists for this user and load identity columns
-	var externalID, rawProvider string
-	err = tx.QueryRowContext(ctx,
-		`SELECT external_id, session_type FROM sessions WHERE id = $1 AND user_id = $2`,
-		sessionID, userID).Scan(&externalID, &rawProvider)
+	// Owner-scoped: only the caller's own session is found.
+	share, err := insertShare(ctx, tx, sessionID, &userID, expiresAt)
 	if err != nil {
-		if db.IsSessionNotFound(err) {
-			return nil, db.ErrSessionNotFound
-		}
-		return nil, fmt.Errorf("failed to verify session: %w", err)
+		return nil, err
 	}
-
-	// Insert share
-	query := `INSERT INTO session_shares (session_id, expires_at)
-	          VALUES ($1, $2)
-	          RETURNING id, created_at`
-
-	var share db.SessionShare
-	share.SessionID = sessionID
-	share.ExternalID = externalID
-	share.Provider = models.NormalizeProvider(rawProvider)
 	share.IsPublic = isPublic
-	share.ExpiresAt = expiresAt
-
-	err = tx.QueryRowContext(ctx, query, sessionID, expiresAt).Scan(&share.ID, &share.CreatedAt)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create share: %w", err)
-	}
 
 	// For public shares, insert into session_share_public
 	if isPublic {
@@ -119,7 +100,7 @@ func (s *Store) CreateShare(ctx context.Context, sessionID string, userID int64,
 		return nil, fmt.Errorf("failed to commit: %w", err)
 	}
 
-	return &share, nil
+	return share, nil
 }
 
 // CreateSystemShare creates a system-wide share for a session (admin only, no ownership check)
@@ -134,33 +115,11 @@ func (s *Store) CreateSystemShare(ctx context.Context, sessionID string, expires
 	}
 	defer tx.Rollback()
 
-	// Get session identity columns (no ownership check - admin operation)
-	var externalID, rawProvider string
-	err = tx.QueryRowContext(ctx,
-		`SELECT external_id, session_type FROM sessions WHERE id = $1`,
-		sessionID).Scan(&externalID, &rawProvider)
+	// No ownership check (nil owner): admin operation. System shares are not
+	// public (they require auth), so IsPublic stays false.
+	share, err := insertShare(ctx, tx, sessionID, nil, expiresAt)
 	if err != nil {
-		if db.IsSessionNotFound(err) {
-			return nil, db.ErrSessionNotFound
-		}
-		return nil, fmt.Errorf("failed to get session: %w", err)
-	}
-
-	// Insert share
-	var share db.SessionShare
-	share.SessionID = sessionID
-	share.ExternalID = externalID
-	share.Provider = models.NormalizeProvider(rawProvider)
-	share.IsPublic = false // System shares are not public (require auth)
-	share.ExpiresAt = expiresAt
-
-	err = tx.QueryRowContext(ctx,
-		`INSERT INTO session_shares (session_id, expires_at)
-		 VALUES ($1, $2)
-		 RETURNING id, created_at`,
-		sessionID, expiresAt).Scan(&share.ID, &share.CreatedAt)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create share: %w", err)
+		return nil, err
 	}
 
 	// Insert into session_share_system
@@ -175,7 +134,47 @@ func (s *Store) CreateSystemShare(ctx context.Context, sessionID string, expires
 		return nil, fmt.Errorf("failed to commit: %w", err)
 	}
 
-	return &share, nil
+	return share, nil
+}
+
+// insertShare is the part of CreateShare and CreateSystemShare they share: it
+// looks up the session's identity columns and inserts the session_shares row,
+// inside the caller's transaction. ownerID scopes the lookup to that user's
+// session; nil skips the ownership check (the admin-only system-share path).
+// The caller adds the type-specific side rows and sets IsPublic/Recipients.
+func insertShare(ctx context.Context, tx *sql.Tx, sessionID string, ownerID *int64, expiresAt *time.Time) (*db.SessionShare, error) {
+	lookup := `SELECT external_id, session_type FROM sessions WHERE id = $1`
+	args := []any{sessionID}
+	lookupErr := "failed to get session"
+	if ownerID != nil {
+		lookup += ` AND user_id = $2`
+		args = append(args, *ownerID)
+		lookupErr = "failed to verify session"
+	}
+
+	var externalID, rawProvider string
+	if err := tx.QueryRowContext(ctx, lookup, args...).Scan(&externalID, &rawProvider); err != nil {
+		if db.IsSessionNotFound(err) {
+			return nil, db.ErrSessionNotFound
+		}
+		return nil, fmt.Errorf("%s: %w", lookupErr, err)
+	}
+
+	share := &db.SessionShare{
+		SessionID:  sessionID,
+		ExternalID: externalID,
+		Provider:   models.NormalizeProvider(rawProvider),
+		ExpiresAt:  expiresAt,
+	}
+	err := tx.QueryRowContext(ctx,
+		`INSERT INTO session_shares (session_id, expires_at)
+		 VALUES ($1, $2)
+		 RETURNING id, created_at`,
+		sessionID, expiresAt).Scan(&share.ID, &share.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create share: %w", err)
+	}
+	return share, nil
 }
 
 // ListSystemShares returns all system-wide shares (admin operation).
@@ -233,9 +232,10 @@ func (s *Store) ListShares(ctx context.Context, sessionID string, userID int64) 
 	}
 	provider := models.NormalizeProvider(rawProvider)
 
-	// Get shares with public status
+	// Get shares with public status and, for non-public shares, recipients
 	query := `SELECT ss.id, ss.session_id, ss.expires_at, ss.created_at, ss.last_accessed_at,
-	                 (ssp.share_id IS NOT NULL) as is_public
+	                 (ssp.share_id IS NOT NULL) as is_public,
+	                 ` + shareRecipientsExpr + `
 	          FROM session_shares ss
 	          LEFT JOIN session_share_public ssp ON ss.id = ssp.share_id
 	          WHERE ss.session_id = $1
@@ -252,21 +252,13 @@ func (s *Store) ListShares(ctx context.Context, sessionID string, userID int64) 
 	for rows.Next() {
 		var share db.SessionShare
 		err := rows.Scan(&share.ID, &share.SessionID,
-			&share.ExpiresAt, &share.CreatedAt, &share.LastAccessedAt, &share.IsPublic)
+			&share.ExpiresAt, &share.CreatedAt, &share.LastAccessedAt, &share.IsPublic,
+			pq.Array(&share.Recipients))
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan share: %w", err)
 		}
 		share.ExternalID = externalID // Set from parent query
 		share.Provider = provider     // Same session → same canonical provider for every row
-
-		// Get recipients for non-public shares
-		if !share.IsPublic {
-			emails, err := s.loadShareRecipients(ctx, share.ID)
-			if err != nil {
-				return nil, err
-			}
-			share.Recipients = emails
-		}
 
 		shares = append(shares, share)
 	}
@@ -280,13 +272,15 @@ func (s *Store) ListShares(ctx context.Context, sessionID string, userID int64) 
 
 // ListAllUserShares returns all shares for a user across all sessions
 func (s *Store) ListAllUserShares(ctx context.Context, userID int64) ([]db.ShareWithSessionInfo, error) {
-	// Get all shares for the user with session info and public status
+	// Get all shares for the user with session info, public status and, for
+	// non-public shares, recipients
 	query := `
 		SELECT
 			ss.id, ss.session_id, s.external_id, s.session_type,
 			(ssp.share_id IS NOT NULL) as is_public,
 			ss.expires_at, ss.created_at, ss.last_accessed_at,
-			` + db.SessionTitleExpr("s") + `
+			` + db.SessionTitleExpr("s") + `,
+			` + shareRecipientsExpr + `
 		FROM session_shares ss
 		JOIN sessions s ON ss.session_id = s.id
 		LEFT JOIN session_share_public ssp ON ss.id = ssp.share_id
@@ -308,21 +302,12 @@ func (s *Store) ListAllUserShares(ctx context.Context, userID int64) ([]db.Share
 		err := rows.Scan(
 			&share.ID, &share.SessionID, &share.ExternalID, &rawProvider,
 			&share.IsPublic, &share.ExpiresAt, &share.CreatedAt, &share.LastAccessedAt,
-			&share.SessionTitle,
+			&share.SessionTitle, pq.Array(&share.Recipients),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan share: %w", err)
 		}
 		share.Provider = models.NormalizeProvider(rawProvider)
-
-		// Get recipients for non-public shares
-		if !share.IsPublic {
-			emails, err := s.loadShareRecipients(ctx, share.ID)
-			if err != nil {
-				return nil, err
-			}
-			share.Recipients = emails
-		}
 
 		shares = append(shares, share)
 	}
@@ -404,28 +389,14 @@ func (s *Store) CountUserSharesSince(ctx context.Context, userID int64, since ti
 	return count, nil
 }
 
-// loadShareRecipients loads the recipient emails for a share
-func (s *Store) loadShareRecipients(ctx context.Context, shareID int64) ([]string, error) {
-	rows, err := s.conn().QueryContext(ctx,
-		`SELECT email FROM session_share_recipients WHERE share_id = $1 ORDER BY email`,
-		shareID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get recipients: %w", err)
-	}
-	defer rows.Close()
-
-	var emails []string
-	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
-			return nil, fmt.Errorf("failed to scan email: %w", err)
-		}
-		emails = append(emails, email)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating emails: %w", err)
-	}
-
-	return emails, nil
-}
+// shareRecipientsExpr projects a share's recipient emails, sorted, as a text
+// array. It expects session_shares aliased ss and a LEFT JOIN of
+// session_share_public aliased ssp. Public shares get NULL, and so does a
+// share with no recipient rows (array_agg over zero rows), so Recipients scans
+// to nil in both cases. One correlated subquery per row replaces the old
+// per-share follow-up query (N+1).
+const shareRecipientsExpr = `CASE WHEN ssp.share_id IS NULL THEN (
+		SELECT array_agg(r.email ORDER BY r.email)
+		FROM session_share_recipients r
+		WHERE r.share_id = ss.id
+	) END`

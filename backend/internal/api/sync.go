@@ -11,9 +11,6 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/db"
-	dbcodex "github.com/ConfabulousDev/confab-web/internal/db/codex"
-	dbcursor "github.com/ConfabulousDev/confab-web/internal/db/cursor"
-	dbevents "github.com/ConfabulousDev/confab-web/internal/db/events"
 	dbgithub "github.com/ConfabulousDev/confab-web/internal/db/github"
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
@@ -460,8 +457,7 @@ func (s *Server) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Insert event
-	eventsStore := &dbevents.Store{DB: s.db}
-	err := eventsStore.InsertSessionEvent(dbCtx, db.SessionEventParams{
+	err := sessionStore.InsertSessionEvent(dbCtx, dbsession.SessionEventParams{
 		SessionID:      req.SessionID,
 		EventType:      req.EventType,
 		EventTimestamp: req.Timestamp,
@@ -824,13 +820,14 @@ func (s *Server) persistChunkSidecars(ctx context.Context, w http.ResponseWriter
 		}
 	}
 
+	sessionStore := &dbsession.Store{DB: s.db}
+
 	// Codex rollout sidecar (CF-385). Upsert is idempotent (first-write-wins
 	// on parent, COALESCE/NULLIF on the rest), so retries are safe. The
 	// handler already rejected codex_rollout on sessions that don't accept it.
 	if req.Metadata != nil && req.Metadata.CodexRollout != nil {
 		cr := req.Metadata.CodexRollout
-		codexStore := &dbcodex.Store{DB: s.db}
-		if err := codexStore.UpsertRollout(ctx, userID, dbcodex.UpsertRolloutParams{
+		if err := sessionStore.UpsertCodexRollout(ctx, userID, dbsession.CodexRolloutParams{
 			ThreadUUID:       cr.ThreadUUID,
 			ParentThreadUUID: cr.ParentThreadUUID,
 			HostedSessionID:  req.SessionID,
@@ -859,8 +856,7 @@ func (s *Server) persistChunkSidecars(ctx context.Context, w http.ResponseWriter
 	// session card's models_used. The upsert is first-non-empty-wins, so
 	// retries and later chunks never clobber the first recovered name.
 	if intake.persistsModelSidecar && req.Metadata != nil && req.Metadata.Model != nil && *req.Metadata.Model != "" {
-		cursorStore := &dbcursor.Store{DB: s.db}
-		if err := cursorStore.UpsertModel(ctx, req.SessionID, *req.Metadata.Model); err != nil {
+		if err := sessionStore.UpsertCursorModel(ctx, req.SessionID, *req.Metadata.Model); err != nil {
 			log.Error("Failed to upsert cursor session model",
 				"error", err,
 				"session_id", req.SessionID)

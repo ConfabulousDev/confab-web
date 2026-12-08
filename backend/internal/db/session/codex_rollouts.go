@@ -1,14 +1,14 @@
-package codex
+package session
 
 import (
 	"context"
 	"fmt"
 )
 
-// UpsertRolloutParams carries the wire fields from a sync/chunk codex_rollout
+// CodexRolloutParams carries the wire fields from a sync/chunk codex_rollout
 // metadata block. user_id is passed separately by the caller (the
 // authenticated user from the request context).
-type UpsertRolloutParams struct {
+type CodexRolloutParams struct {
 	ThreadUUID       string
 	ParentThreadUUID *string
 	HostedSessionID  string
@@ -23,7 +23,7 @@ type UpsertRolloutParams struct {
 	AgentNickname    string
 }
 
-// UpsertRollout inserts or updates a codex_rollouts row.
+// UpsertCodexRollout inserts or updates a codex_rollouts row.
 //
 // Semantics (locked by CF-385 spec):
 //   - Composite PK (user_id, thread_uuid).
@@ -33,7 +33,7 @@ type UpsertRolloutParams struct {
 //     agent_*) are preserved across re-upserts when the incoming value is
 //     empty (COALESCE/NULLIF). Non-empty incoming values overwrite.
 //   - updated_at advances on every successful call (NOW()).
-func (s *Store) UpsertRollout(ctx context.Context, userID int64, p UpsertRolloutParams) error {
+func (s *Store) UpsertCodexRollout(ctx context.Context, userID int64, p CodexRolloutParams) error {
 	const query = `
 		INSERT INTO codex_rollouts (
 			thread_uuid, user_id, parent_thread_uuid, hosted_session_id, hosted_file_name,

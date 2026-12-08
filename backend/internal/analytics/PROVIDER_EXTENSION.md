@@ -82,7 +82,7 @@ To add intake metadata for a new provider:
 3. Call the validator in `validateSyncChunk`.
 4. Gate the sidecar on an `IntakeSpec` flag, then upsert via a dedicated `internal/db/<provider>/` store in `persistChunkSidecars`, which runs after session ownership is verified and the S3 + sync_files writes succeed.
 
-The Codex implementation (`SyncCodexRolloutMetadata` + `ValidateCodexRolloutMetadata` + `dbcodex.UpsertRollout`) is the reference pattern. Per-thread relationships in a sidecar table (e.g. `codex_rollouts`) keep the main `sessions` schema clean and leave room for a future thread-tree view without coupling analytics to the sidecar.
+The Codex implementation (`SyncCodexRolloutMetadata` + `ValidateCodexRolloutMetadata` + `dbsession.UpsertCodexRollout`) is the reference pattern. Per-thread relationships in a sidecar table (e.g. `codex_rollouts`) keep the main `sessions` schema clean and leave room for a future thread-tree view without coupling analytics to the sidecar.
 
 ## DB-side considerations
 

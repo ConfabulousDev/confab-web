@@ -983,6 +983,124 @@ func TestListShares_LoadsRecipients(t *testing.T) {
 	}
 }
 
+// TestListShares_RecipientsSortedOrNilWithoutRows asserts the recipient
+// aggregation on both owner list paths: recipients inserted out of order come
+// back sorted by email, and a non-public share with no recipient rows (a
+// recipient share created with no emails, or a system share) keeps Recipients
+// nil, exactly as the per-share load did.
+func TestListShares_RecipientsSortedOrNilWithoutRows(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+	sessionID := testutil.CreateTestSession(t, env, owner.ID, "list-recipients-agg")
+	threeID := testutil.CreateTestShare(t, env, sessionID, false, nil,
+		[]string{"carol@example.com", "alice@example.com", "bob@example.com"})
+	emptyID := testutil.CreateTestShare(t, env, sessionID, false, nil, nil)
+	systemID := testutil.CreateTestSystemShare(t, env, sessionID, nil)
+
+	wantRecipients := map[int64][]string{
+		threeID:  {"alice@example.com", "bob@example.com", "carol@example.com"},
+		emptyID:  nil,
+		systemID: nil,
+	}
+	check := func(path string, id int64, got []string) {
+		t.Helper()
+		want, ok := wantRecipients[id]
+		if !ok {
+			t.Fatalf("%s: unexpected share %d", path, id)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s share %d: Recipients = %v, want %v", path, id, got, want)
+		}
+		if want == nil && got != nil {
+			t.Errorf("%s share %d: Recipients = %#v, want nil (not an empty slice)", path, id, got)
+		}
+	}
+
+	ctx := context.Background()
+	shares, err := store.ListShares(ctx, sessionID, owner.ID)
+	if err != nil {
+		t.Fatalf("ListShares failed: %v", err)
+	}
+	if len(shares) != len(wantRecipients) {
+		t.Fatalf("ListShares: expected %d shares, got %d", len(wantRecipients), len(shares))
+	}
+	for _, sh := range shares {
+		check("ListShares", sh.ID, sh.Recipients)
+	}
+
+	all, err := store.ListAllUserShares(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("ListAllUserShares failed: %v", err)
+	}
+	if len(all) != len(wantRecipients) {
+		t.Fatalf("ListAllUserShares: expected %d shares, got %d", len(wantRecipients), len(all))
+	}
+	for _, sh := range all {
+		check("ListAllUserShares", sh.ID, sh.Recipients)
+	}
+}
+
+// TestCreateShare_OwnerScopedButSystemShareIsNot pins the one difference
+// between the two create paths: CreateShare only finds the caller's own
+// session (another user's is ErrSessionNotFound), while the admin-only
+// CreateSystemShare skips the ownership check. Both fill the session identity.
+func TestCreateShare_OwnerScopedButSystemShareIsNot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &access.Store{DB: env.DB}
+	ctx := context.Background()
+
+	owner := testutil.CreateTestUser(t, env, "owner@example.com", "Owner")
+	other := testutil.CreateTestUser(t, env, "other@example.com", "Other")
+	sessionID := testutil.CreateTestSession(t, env, owner.ID, "owner-scoped-create")
+
+	if _, err := store.CreateShare(ctx, sessionID, other.ID, true, nil, nil); !errors.Is(err, db.ErrSessionNotFound) {
+		t.Fatalf("CreateShare on another user's session: err = %v, want ErrSessionNotFound", err)
+	}
+
+	recipients := []string{"zed@example.com", "amy@example.com"}
+	share, err := store.CreateShare(ctx, sessionID, owner.ID, false, nil, recipients)
+	if err != nil {
+		t.Fatalf("CreateShare (owner): %v", err)
+	}
+	if share.ID == 0 || share.CreatedAt.IsZero() {
+		t.Errorf("CreateShare: ID = %d, CreatedAt = %v, want both set", share.ID, share.CreatedAt)
+	}
+	if share.SessionID != sessionID || share.ExternalID != "owner-scoped-create" {
+		t.Errorf("CreateShare: SessionID/ExternalID = %q/%q, want %q/%q", share.SessionID, share.ExternalID, sessionID, "owner-scoped-create")
+	}
+	if share.IsPublic {
+		t.Error("CreateShare: IsPublic = true, want false")
+	}
+	// The create path returns recipients in input order; only the list paths sort.
+	if !slices.Equal(share.Recipients, recipients) {
+		t.Errorf("CreateShare: Recipients = %v, want input order %v", share.Recipients, recipients)
+	}
+
+	sys, err := store.CreateSystemShare(ctx, sessionID, nil)
+	if err != nil {
+		t.Fatalf("CreateSystemShare (no ownership check): %v", err)
+	}
+	if sys.ID == 0 || sys.ID == share.ID {
+		t.Errorf("CreateSystemShare: ID = %d, want a new share id", sys.ID)
+	}
+	if sys.ExternalID != "owner-scoped-create" || sys.IsPublic || sys.Recipients != nil {
+		t.Errorf("CreateSystemShare: ExternalID=%q IsPublic=%v Recipients=%v, want owner-scoped-create/false/nil",
+			sys.ExternalID, sys.IsPublic, sys.Recipients)
+	}
+}
+
 // TestCreateSystemShare_SessionNotFound covers both not-found shapes: a
 // well-formed UUID with no row, and a malformed ID Postgres rejects as an
 // invalid UUID. Both map to db.ErrSessionNotFound.

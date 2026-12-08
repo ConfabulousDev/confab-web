@@ -1,4 +1,4 @@
-package events_test
+package session_test
 
 import (
 	"context"
@@ -8,8 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ConfabulousDev/confab-web/internal/db"
-	dbevents "github.com/ConfabulousDev/confab-web/internal/db/events"
+	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -25,12 +24,12 @@ func TestInsertSessionEvent_HappyPath(t *testing.T) {
 	user := testutil.CreateTestUser(t, env, "events@example.com", "Events User")
 	sessionID := testutil.CreateTestSession(t, env, user.ID, "ext-events-happy")
 
-	store := &dbevents.Store{DB: env.DB}
+	store := &dbsession.Store{DB: env.DB}
 	ctx := context.Background()
 	ts := time.Date(2026, 5, 16, 10, 0, 0, 0, time.UTC)
 	payload := json.RawMessage(`{"reason":"timeout","seq":42}`)
 
-	if err := store.InsertSessionEvent(ctx, db.SessionEventParams{
+	if err := store.InsertSessionEvent(ctx, dbsession.SessionEventParams{
 		SessionID:      sessionID,
 		EventType:      "session_end",
 		EventTimestamp: ts,
@@ -84,10 +83,10 @@ func TestInsertSessionEvent_NilPayload(t *testing.T) {
 	user := testutil.CreateTestUser(t, env, "events-nil@example.com", "Events Nil User")
 	sessionID := testutil.CreateTestSession(t, env, user.ID, "ext-events-nil")
 
-	store := &dbevents.Store{DB: env.DB}
+	store := &dbsession.Store{DB: env.DB}
 	ctx := context.Background()
 
-	if err := store.InsertSessionEvent(ctx, db.SessionEventParams{
+	if err := store.InsertSessionEvent(ctx, dbsession.SessionEventParams{
 		SessionID:      sessionID,
 		EventType:      "session_end",
 		EventTimestamp: time.Now().UTC(),
@@ -122,16 +121,16 @@ func TestInsertSessionEvent_RejectsBadInput(t *testing.T) {
 
 	user := testutil.CreateTestUser(t, env, "events-bad@example.com", "Events Bad User")
 	validSessionID := testutil.CreateTestSession(t, env, user.ID, "ext-events-bad")
-	store := &dbevents.Store{DB: env.DB}
+	store := &dbsession.Store{DB: env.DB}
 
 	cases := []struct {
 		name      string
-		params    db.SessionEventParams
+		params    dbsession.SessionEventParams
 		wantError string
 	}{
 		{
 			name: "nonexistent_session_fk",
-			params: db.SessionEventParams{
+			params: dbsession.SessionEventParams{
 				SessionID:      uuid.New().String(), // valid UUID, no matching session
 				EventType:      "session_end",
 				EventTimestamp: time.Now().UTC(),
@@ -140,7 +139,7 @@ func TestInsertSessionEvent_RejectsBadInput(t *testing.T) {
 		},
 		{
 			name: "invalid_event_type_check_constraint",
-			params: db.SessionEventParams{
+			params: dbsession.SessionEventParams{
 				SessionID:      validSessionID,
 				EventType:      "not_a_real_event_type",
 				EventTimestamp: time.Now().UTC(),

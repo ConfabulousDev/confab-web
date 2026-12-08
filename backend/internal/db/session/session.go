@@ -23,11 +23,12 @@ type paramBuilder struct {
 	nextIdx int
 }
 
-// newParamBuilder creates a paramBuilder with $1 = userID.
-func newParamBuilder(userID int64) *paramBuilder {
+// newParamBuilder creates a paramBuilder whose seed args take $1..$len(first),
+// so the first add() returns $len(first)+1. With no args it starts at $1.
+func newParamBuilder(first ...any) *paramBuilder {
 	return &paramBuilder{
-		args:    []any{userID},
-		nextIdx: 2,
+		args:    append([]any(nil), first...),
+		nextIdx: len(first) + 1,
 	}
 }
 
@@ -72,7 +73,7 @@ func scanSessionListItems(rows *sql.Rows) ([]db.SessionListItem, error) {
 		var githubCommits pq.StringArray
 		if err := rows.Scan(
 			&session.ID, &session.ExternalID, &session.FirstSeen,
-			&session.FileCount, &session.LastSyncTime, &session.CustomTitle,
+			&session.FileCount, &session.LastMessageAt, &session.CustomTitle,
 			&session.SuggestedSessionTitle, &session.Summary, &session.FirstUserMessage,
 			&session.Provider, &session.TotalLines, &gitRepoURL, &session.GitBranch,
 			&githubPRs, &githubCommits, &session.EstimatedCostUSD,
@@ -452,8 +453,8 @@ func (s *Store) queryPaginatedSessions(ctx context.Context, userID int64, params
 	if hasMore && len(sessions) > 0 {
 		last := sessions[len(sessions)-1]
 		cursorTime := last.FirstSeen
-		if last.LastSyncTime != nil {
-			cursorTime = *last.LastSyncTime
+		if last.LastMessageAt != nil {
+			cursorTime = *last.LastMessageAt
 		}
 		nextCursor = encodeCursor(cursorTime, last.ID)
 	}

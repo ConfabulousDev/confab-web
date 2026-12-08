@@ -36,40 +36,36 @@ func (s *Store) FindOrCreateSyncSession(ctx context.Context, userID int64, param
 	selectQuery, selectArgs := buildSessionLookupQuery(userID, params.ExternalID, params.Provider)
 
 	err = s.conn().QueryRowContext(ctx, selectQuery, selectArgs...).Scan(&sessionID)
-	if err == nil {
-		if err := s.updateSessionMetadata(ctx, sessionID, params); err != nil {
-			return "", nil, fmt.Errorf("failed to update session metadata: %w", err)
+	if err == sql.ErrNoRows {
+		sessionID = uuid.New().String()
+		insertQuery := `
+			INSERT INTO sessions (id, user_id, external_id, first_seen, session_type, cwd, transcript_path, git_info, hostname, username, last_sync_at)
+			VALUES ($1, $2, $3, NOW(), $4, NULLIF($5, ''), $6, $7, NULLIF($8, ''), NULLIF($9, ''), NOW())
+		`
+		_, err = s.conn().ExecContext(ctx, insertQuery, sessionID, userID, params.ExternalID, params.Provider, params.CWD, params.TranscriptPath, params.GitInfo, params.Hostname, params.Username)
+		if err == nil {
+			return sessionID, make(map[string]db.SyncFileState), nil
 		}
-		sid, files, err := s.getSyncFilesForSession(ctx, sessionID)
-		return sid, files, err
-	}
-	if err != sql.ErrNoRows {
+		if !db.IsUniqueViolation(err) {
+			return "", nil, fmt.Errorf("failed to create session: %w", err)
+		}
+		// Lost a concurrent create race: the winner's row exists now.
+		if err = s.conn().QueryRowContext(ctx, selectQuery, selectArgs...).Scan(&sessionID); err != nil {
+			return "", nil, fmt.Errorf("failed to find session after conflict: %w", err)
+		}
+	} else if err != nil {
 		return "", nil, fmt.Errorf("failed to find session: %w", err)
 	}
 
-	sessionID = uuid.New().String()
-	insertQuery := `
-		INSERT INTO sessions (id, user_id, external_id, first_seen, session_type, cwd, transcript_path, git_info, hostname, username, last_sync_at)
-		VALUES ($1, $2, $3, NOW(), $4, NULLIF($5, ''), $6, $7, NULLIF($8, ''), NULLIF($9, ''), NOW())
-	`
-	_, err = s.conn().ExecContext(ctx, insertQuery, sessionID, userID, params.ExternalID, params.Provider, params.CWD, params.TranscriptPath, params.GitInfo, params.Hostname, params.Username)
-	if err == nil {
-		return sessionID, make(map[string]db.SyncFileState), nil
+	// Existing session (found directly or after the conflict).
+	if err := s.updateSessionMetadata(ctx, sessionID, params); err != nil {
+		return "", nil, fmt.Errorf("failed to update session metadata: %w", err)
 	}
-
-	if db.IsUniqueViolation(err) {
-		err = s.conn().QueryRowContext(ctx, selectQuery, selectArgs...).Scan(&sessionID)
-		if err != nil {
-			return "", nil, fmt.Errorf("failed to find session after conflict: %w", err)
-		}
-		if err := s.updateSessionMetadata(ctx, sessionID, params); err != nil {
-			return "", nil, fmt.Errorf("failed to update session metadata: %w", err)
-		}
-		sid, files, err := s.getSyncFilesForSession(ctx, sessionID)
-		return sid, files, err
+	files, err = s.getSyncFilesForSession(ctx, sessionID)
+	if err != nil {
+		return "", nil, err
 	}
-
-	return "", nil, fmt.Errorf("failed to create session: %w", err)
+	return sessionID, files, nil
 }
 
 // buildSessionLookupQuery returns the SELECT-by-provider query and its
@@ -97,28 +93,28 @@ func (s *Store) updateSessionMetadata(ctx context.Context, sessionID string, par
 	return err
 }
 
-func (s *Store) getSyncFilesForSession(ctx context.Context, sessionID string) (string, map[string]db.SyncFileState, error) {
+func (s *Store) getSyncFilesForSession(ctx context.Context, sessionID string) (map[string]db.SyncFileState, error) {
 	files := make(map[string]db.SyncFileState)
 	filesQuery := `SELECT file_name, file_type, last_synced_line FROM sync_files WHERE session_id = $1`
 	rows, err := s.conn().QueryContext(ctx, filesQuery, sessionID)
 	if err != nil {
-		return "", nil, fmt.Errorf("failed to query sync files: %w", err)
+		return nil, fmt.Errorf("failed to query sync files: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var state db.SyncFileState
 		if err := rows.Scan(&state.FileName, &state.FileType, &state.LastSyncedLine); err != nil {
-			return "", nil, fmt.Errorf("failed to scan sync file: %w", err)
+			return nil, fmt.Errorf("failed to scan sync file: %w", err)
 		}
 		files[state.FileName] = state
 	}
 
 	if err := rows.Err(); err != nil {
-		return "", nil, fmt.Errorf("error iterating sync files: %w", err)
+		return nil, fmt.Errorf("error iterating sync files: %w", err)
 	}
 
-	return sessionID, files, nil
+	return files, nil
 }
 
 // UpdateSyncFileState upserts the sync-file row (advancing its high-water mark)
@@ -147,39 +143,31 @@ func (s *Store) UpdateSyncFileState(ctx context.Context, sessionID, fileName, fi
 		return fmt.Errorf("failed to update sync file state: %w", err)
 	}
 
+	pb := newParamBuilder(sessionID) // $1 = sessionID, used by the WHERE clause
 	sessionQuery := `UPDATE sessions SET last_sync_at = NOW()`
-	args := []any{sessionID}
-	argIdx := 2
 
 	if lastMessageAt != nil {
-		sessionQuery += fmt.Sprintf(", last_message_at = CASE WHEN last_message_at IS NULL OR last_message_at < $%d THEN $%d ELSE last_message_at END", argIdx, argIdx)
-		args = append(args, lastMessageAt)
-		argIdx++
+		p := pb.add(lastMessageAt)
+		sessionQuery += fmt.Sprintf(", last_message_at = CASE WHEN last_message_at IS NULL OR last_message_at < %s THEN %s ELSE last_message_at END", p, p)
 	}
 	if createdAt != nil {
 		// first_seen is the start anchor; only lower it (a later created_at must
 		// not push the start forward). first_seen is NOT NULL, so the CASE only
 		// compares.
-		sessionQuery += fmt.Sprintf(", first_seen = CASE WHEN $%d < first_seen THEN $%d ELSE first_seen END", argIdx, argIdx)
-		args = append(args, createdAt)
-		argIdx++
+		p := pb.add(createdAt)
+		sessionQuery += fmt.Sprintf(", first_seen = CASE WHEN %s < first_seen THEN %s ELSE first_seen END", p, p)
 	}
 	if summary != nil {
-		sessionQuery += fmt.Sprintf(", summary = $%d", argIdx)
-		args = append(args, *summary)
-		argIdx++
+		sessionQuery += ", summary = " + pb.add(*summary)
 	}
 	if firstUserMessage != nil {
-		sessionQuery += fmt.Sprintf(", first_user_message = COALESCE(first_user_message, $%d)", argIdx)
-		args = append(args, *firstUserMessage)
-		argIdx++
+		sessionQuery += fmt.Sprintf(", first_user_message = COALESCE(first_user_message, %s)", pb.add(*firstUserMessage))
 	}
 	if len(gitInfo) > 0 {
-		sessionQuery += fmt.Sprintf(", git_info = $%d", argIdx)
-		args = append(args, gitInfo)
+		sessionQuery += ", git_info = " + pb.add(gitInfo)
 	}
 	sessionQuery += " WHERE id = $1"
-	_, err = tx.ExecContext(ctx, sessionQuery, args...)
+	_, err = tx.ExecContext(ctx, sessionQuery, pb.args...)
 	if err != nil {
 		return fmt.Errorf("failed to update session metadata: %w", err)
 	}
