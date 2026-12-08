@@ -45,7 +45,7 @@ export function useProviderTranscriptFilters<TState>(
 ): ProviderTranscriptFiltersResult<TState> {
   const { defaultState, pathsFromState, stateFromPaths, hierarchicalKeys } = config;
 
-  const urlConfig = useMemo<URLFiltersConfig>(
+  const urlConfig = useMemo<URLFiltersConfig<HideFilters>>(
     () => ({ hide: { type: 'string[]', default: pathsFromState(defaultState), paramName: 'hide' } }),
     [pathsFromState, defaultState],
   );

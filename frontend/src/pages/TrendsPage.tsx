@@ -25,8 +25,13 @@ function TrendsPage() {
   useDocumentTitle('Trends');
   const { user } = useAuth();
 
+  // Page state = filter-bar fields + topN (whose control lives on a card, not
+  // the filter bar). TrendsFilters still receives only the TrendsFiltersValue
+  // subset, keeping the filter-bar contract clean.
+  type TrendsPageState = TrendsFiltersValue & { topN: string };
+
   // Config inside component so getDefaultDateRange() is fresh each render
-  const config: URLFiltersConfig = {
+  const config: URLFiltersConfig<TrendsPageState> = {
     dateRange: { type: 'dateRange', default: getDefaultDateRange(), paramName: { start: 'start', end: 'end' } },
     repos: { type: 'string[]', default: [], paramName: 'repo' },
     includeNoRepo: { type: 'boolean', default: true, paramName: 'includeNoRepo' },
@@ -46,11 +51,6 @@ function TrendsPage() {
     // for the API.
     topN: { type: 'string', default: '10', paramName: 'topN' },
   };
-
-  // Page state = filter-bar fields + topN (whose control lives on a card, not
-  // the filter bar). TrendsFilters still receives only the TrendsFiltersValue
-  // subset, keeping the filter-bar contract clean.
-  type TrendsPageState = TrendsFiltersValue & { topN: string };
 
   const { filters, setAll } = useURLFilters<TrendsPageState>(config);
 

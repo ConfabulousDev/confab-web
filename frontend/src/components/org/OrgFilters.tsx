@@ -1,8 +1,5 @@
-import { useMemo } from 'react';
-import { useDropdown } from '@/hooks';
 import type { DateRange } from '@/utils/dateRange';
-import { getDatePresets } from '@/utils/dateRange';
-import { CalendarIcon, CheckIcon } from '@/components/icons';
+import DateRangeFilter from '@/components/filters/DateRangeFilter';
 import ProviderFilter from '@/components/filters/ProviderFilter';
 import RepoFilter from '@/components/filters/RepoFilter';
 import styles from '@/styles/filterDropdown.module.css';
@@ -33,65 +30,16 @@ interface OrgFiltersProps {
 }
 
 function OrgFilters({ availableProviders, availableRepos, value, onChange }: OrgFiltersProps) {
-  const {
-    isOpen: dateIsOpen,
-    setIsOpen: setDateIsOpen,
-    toggle: toggleDate,
-    containerRef: dateContainerRef,
-  } = useDropdown<HTMLDivElement>();
-
-  const datePresets = useMemo(() => getDatePresets(), []);
-
-  const handleDateRangeChange = (preset: DateRange) => {
-    onChange({ ...value, dateRange: preset });
-    setDateIsOpen(false);
-  };
-
   return (
     <div className={styles.container}>
-      {/* Provider Filter */}
       <ProviderFilter
         availableProviders={availableProviders}
         selectedProviders={value.providers}
         onChange={(providers) => onChange({ ...value, providers })}
       />
 
-      {/* Date Range Filter */}
-      <div className={styles.filterWrapper} ref={dateContainerRef}>
-        <button
-          className={styles.filterBtn}
-          onClick={toggleDate}
-          title="Date Range"
-          aria-label="Date Range"
-          aria-expanded={dateIsOpen}
-        >
-          {CalendarIcon}
-          <span className={styles.filterLabel}>{value.dateRange.label}</span>
-        </button>
+      <DateRangeFilter value={value.dateRange} onChange={(dateRange) => onChange({ ...value, dateRange })} />
 
-        {dateIsOpen && (
-          <div className={styles.dropdown}>
-            <div className={styles.dropdownContent}>
-              <div className={styles.section}>
-                {datePresets.map((preset) => (
-                  <button
-                    key={preset.label}
-                    className={`${styles.filterItem} ${value.dateRange.label === preset.label ? styles.selected : ''}`}
-                    onClick={() => handleDateRangeChange(preset)}
-                  >
-                    <span className={styles.itemLabel}>{preset.label}</span>
-                    {value.dateRange.label === preset.label && (
-                      <span className={styles.checkIcon}>{CheckIcon}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Repo Filter */}
       <RepoFilter
         availableRepos={availableRepos}
         selectedRepos={value.repos}

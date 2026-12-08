@@ -128,6 +128,84 @@ describe('FilterChipsBar Provider filter (CF-393)', () => {
   });
 });
 
+describe('FilterChipsBar dimension table (d7n9)', () => {
+  const activeFilters = {
+    repos: ['confab-web'],
+    branches: ['main'],
+    owners: ['alice@co.com'],
+    providers: ['codex'],
+    query: '',
+  };
+
+  it('gives every chip an accessible "<dimension>: <label>" name', () => {
+    render(<FilterChipsBar {...baseProps({ filters: activeFilters })} />);
+    expect(screen.getByRole('button', { name: 'provider: Codex' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'repo: confab-web' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'branch: main' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'owner: alice@co.com' })).toBeInTheDocument();
+  });
+
+  it('each chip toggles its own dimension', () => {
+    const onToggleRepo = vi.fn();
+    const onToggleBranch = vi.fn();
+    const onToggleOwner = vi.fn();
+    render(
+      <FilterChipsBar {...baseProps({ filters: activeFilters, onToggleRepo, onToggleBranch, onToggleOwner })} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'repo: confab-web' }));
+    fireEvent.click(screen.getByRole('button', { name: 'branch: main' }));
+    fireEvent.click(screen.getByRole('button', { name: 'owner: alice@co.com' }));
+    expect(onToggleRepo).toHaveBeenCalledWith('confab-web');
+    expect(onToggleBranch).toHaveBeenCalledWith('main');
+    expect(onToggleOwner).toHaveBeenCalledWith('alice@co.com');
+  });
+
+  it('renders repo/branch/owner chips from URL state even when filterOptions is null', () => {
+    render(<FilterChipsBar {...baseProps({ filterOptions: null, filters: activeFilters })} />);
+    expect(screen.getByRole('button', { name: 'repo: confab-web' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'branch: main' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'owner: alice@co.com' })).toBeInTheDocument();
+    // ...but the data-driven dropdowns are hidden without options.
+    expect(screen.queryByRole('button', { name: 'Repo', expanded: false })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Branch', expanded: false })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Owner', expanded: false })).toBeNull();
+  });
+
+  it('hides a data-driven dropdown whose option list is empty', () => {
+    render(
+      <FilterChipsBar {...baseProps({ filterOptions: { repos: [], branches: ['main'], owners: [] } })} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Repo', expanded: false })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Branch', expanded: false })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Owner', expanded: false })).toBeNull();
+  });
+
+  it('shows no chips row when only hidden provider filters are active', () => {
+    render(
+      <FilterChipsBar {...baseProps({
+        showProviderFilter: false,
+        filters: { repos: [], branches: [], owners: [], providers: ['codex'], query: '' },
+      })} />,
+    );
+    expect(screen.queryByRole('button', { name: /clear all/i })).toBeNull();
+  });
+
+  it('shows the Clear all row for a search query alone', () => {
+    render(
+      <FilterChipsBar {...baseProps({
+        filters: { repos: [], branches: [], owners: [], providers: [], query: 'bug' },
+      })} />,
+    );
+    expect(screen.getByRole('button', { name: /clear all/i })).toBeInTheDocument();
+  });
+
+  it('marks the current user in the Owner dropdown only', () => {
+    render(<FilterChipsBar {...baseProps()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Owner', expanded: false }));
+    expect(screen.getByText('alice@co.com (you)')).toBeInTheDocument();
+  });
+});
+
 // Six repos so the search input appears (options.length > 5).
 const sixRepos = ['alpha', 'beta', 'confab-cli', 'confab-web', 'delta', 'epsilon'];
 

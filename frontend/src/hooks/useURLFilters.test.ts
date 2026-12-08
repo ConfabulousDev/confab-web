@@ -36,7 +36,7 @@ describe('useURLFilters', () => {
   // --- String field ---
 
   describe('string fields', () => {
-    const config: URLFiltersConfig = {
+    const config: URLFiltersConfig<{ query: string }> = {
       query: { type: 'string', default: '', paramName: 'q' },
     };
 
@@ -78,7 +78,7 @@ describe('useURLFilters', () => {
   // --- String array field ---
 
   describe('string[] fields', () => {
-    const config: URLFiltersConfig = {
+    const config: URLFiltersConfig<{ repos: string[] }> = {
       repos: { type: 'string[]', default: [], paramName: 'repo' },
     };
 
@@ -128,7 +128,7 @@ describe('useURLFilters', () => {
   // --- toggleArrayValue ---
 
   describe('toggleArrayValue', () => {
-    const config: URLFiltersConfig = {
+    const config: URLFiltersConfig<{ repos: string[] }> = {
       repos: { type: 'string[]', default: [], paramName: 'repo' },
     };
 
@@ -162,21 +162,61 @@ describe('useURLFilters', () => {
     });
 
     it('is a no-op for non-array fields', () => {
-      const mixedConfig: URLFiltersConfig = {
+      const mixedConfig: URLFiltersConfig<{ query: string }> = {
         query: { type: 'string', default: '', paramName: 'q' },
       };
       const { result } = renderHook(() =>
         useURLFilters<{ query: string }>(mixedConfig),
       );
+      // Only string[] fields are toggleable; the runtime guard still holds.
+      // @ts-expect-error -- 'query' is not an array-valued key
       act(() => result.current.toggleArrayValue('query', 'val'));
       expect(mockSetSearchParams).not.toHaveBeenCalled();
+    });
+
+    it('toggles against the field default when the param is absent', () => {
+      const withDefault: URLFiltersConfig<{ hide: string[] }> = {
+        hide: { type: 'string[]', default: ['system', 'summary'], paramName: 'hide' },
+      };
+      const { result } = renderHook(() =>
+        useURLFilters<{ hide: string[] }>(withDefault),
+      );
+      act(() => result.current.toggleArrayValue('hide', 'thinking'));
+      applyUpdater();
+      expect(currentParams.get('hide'), 'adding to the default keeps the default values').toBe(
+        'system,summary,thinking',
+      );
+    });
+
+    it('removing a default value from an absent param writes the remaining defaults', () => {
+      const withDefault: URLFiltersConfig<{ hide: string[] }> = {
+        hide: { type: 'string[]', default: ['system', 'summary'], paramName: 'hide' },
+      };
+      const { result } = renderHook(() =>
+        useURLFilters<{ hide: string[] }>(withDefault),
+      );
+      act(() => result.current.toggleArrayValue('hide', 'system'));
+      applyUpdater();
+      expect(currentParams.get('hide')).toBe('summary');
+    });
+
+    it('removing the only default value writes an empty param, not the default', () => {
+      const withDefault: URLFiltersConfig<{ hide: string[] }> = {
+        hide: { type: 'string[]', default: ['system'], paramName: 'hide' },
+      };
+      const { result } = renderHook(() =>
+        useURLFilters<{ hide: string[] }>(withDefault),
+      );
+      act(() => result.current.toggleArrayValue('hide', 'system'));
+      applyUpdater();
+      expect(currentParams.get('hide')).toBe('');
     });
   });
 
   // --- Boolean field ---
 
   describe('boolean fields', () => {
-    const config: URLFiltersConfig = {
+    const config: URLFiltersConfig<{ includeNoRepo: boolean }> = {
       includeNoRepo: { type: 'boolean', default: true, paramName: 'includeNoRepo' },
     };
 
@@ -227,15 +267,14 @@ describe('useURLFilters', () => {
 
   describe('dateRange fields', () => {
     const defaultRange = { startDate: '2026-03-16', endDate: '2026-03-22', label: 'Last 7 Days' };
-    const config: URLFiltersConfig = {
+    type Filters = { dateRange: DateRange };
+    const config: URLFiltersConfig<Filters> = {
       dateRange: {
         type: 'dateRange',
         default: defaultRange,
         paramName: { start: 'start', end: 'end' },
       },
     };
-
-    type Filters = { dateRange: DateRange };
 
     it('returns default when params absent', () => {
       const { result } = renderHook(() => useURLFilters<Filters>(config));
@@ -283,7 +322,7 @@ describe('useURLFilters', () => {
   // --- History behavior ---
 
   describe('history behavior', () => {
-    const config: URLFiltersConfig = {
+    const config: URLFiltersConfig<{ repos: string[]; query: string }> = {
       repos: { type: 'string[]', default: [], paramName: 'repo' },
       query: { type: 'string', default: '', paramName: 'q' },
     };
@@ -348,7 +387,7 @@ describe('useURLFilters', () => {
   // --- Non-empty default arrays ---
 
   describe('non-empty default arrays', () => {
-    const config: URLFiltersConfig = {
+    const config: URLFiltersConfig<{ hide: string[] }> = {
       hide: {
         type: 'string[]',
         default: ['system', 'summary'],
@@ -406,13 +445,12 @@ describe('useURLFilters', () => {
   // --- Multiple fields ---
 
   describe('multiple fields', () => {
-    const config: URLFiltersConfig = {
+    type Filters = { repos: string[]; query: string; includeNoRepo: boolean };
+    const config: URLFiltersConfig<Filters> = {
       repos: { type: 'string[]', default: [], paramName: 'repo' },
       query: { type: 'string', default: '', paramName: 'q' },
       includeNoRepo: { type: 'boolean', default: true, paramName: 'includeNoRepo' },
     };
-
-    type Filters = { repos: string[]; query: string; includeNoRepo: boolean };
 
     it('reads all fields from URL', () => {
       setParams({ repo: 'web,cli', q: 'search', includeNoRepo: 'false' });
@@ -431,6 +469,55 @@ describe('useURLFilters', () => {
       applyUpdater();
       expect(currentParams.get('repo')).toBe('web');
       expect(currentParams.get('q')).toBe('new search');
+    });
+  });
+
+  // --- Typed config (d7n9): the config is checked against T at compile time ---
+
+  describe('typed config', () => {
+    type Filters = { repos: string[]; query: string; scope?: '' | 'all'; includeNoRepo: boolean };
+
+    it('accepts a config that matches T exactly, including optional and literal-union fields', () => {
+      const config: URLFiltersConfig<Filters> = {
+        repos: { type: 'string[]', default: [], paramName: 'repo' },
+        query: { type: 'string', default: '', paramName: 'q' },
+        scope: { type: 'string', default: '', paramName: 'scope' },
+        includeNoRepo: { type: 'boolean', default: true, paramName: 'includeNoRepo' },
+      };
+      setParams({ scope: 'all' });
+      const { result } = renderHook(() => useURLFilters<Filters>(config));
+      expect(result.current.filters.scope).toBe('all');
+    });
+
+    it('rejects a typo, a missing key, a wrong field type and a default outside a literal union', () => {
+      const typo: URLFiltersConfig<{ repos: string[] }> = {
+        // @ts-expect-error -- 'repo' is not a key of T
+        repo: { type: 'string[]', default: [], paramName: 'repo' },
+      };
+      // @ts-expect-error -- 'query' is missing
+      const missing: URLFiltersConfig<{ repos: string[]; query: string }> = {
+        repos: { type: 'string[]', default: [], paramName: 'repo' },
+      };
+      const wrongType: URLFiltersConfig<{ includeNoRepo: boolean }> = {
+        // @ts-expect-error -- a boolean field needs a boolean config
+        includeNoRepo: { type: 'string', default: 'true', paramName: 'includeNoRepo' },
+      };
+      const badDefault: URLFiltersConfig<{ scope: '' | 'all' }> = {
+        // @ts-expect-error -- the default must be a member of the union
+        scope: { type: 'string', default: 'mine', paramName: 'scope' },
+      };
+      // Runtime is unchanged; these configs exist only for the compiler.
+      expect([typo, missing, wrongType, badDefault]).toHaveLength(4);
+    });
+
+    it('rejects toggling a key that is not on T', () => {
+      const config: URLFiltersConfig<{ repos: string[] }> = {
+        repos: { type: 'string[]', default: [], paramName: 'repo' },
+      };
+      const { result } = renderHook(() => useURLFilters<{ repos: string[] }>(config));
+      // @ts-expect-error -- 'branches' is not a key of T
+      act(() => result.current.toggleArrayValue('branches', 'main'));
+      expect(mockSetSearchParams).not.toHaveBeenCalled();
     });
   });
 });

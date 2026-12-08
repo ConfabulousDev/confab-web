@@ -15,6 +15,7 @@ import {
 import { adminAPI, apiErrorMessage } from '@/services/api';
 import Alert from '@/components/Alert';
 import { PROVIDER_VALUES, providerChartColor, providerLabel } from '@/utils/providers';
+import { toggleValue } from '@/utils';
 import type { ProviderShareResponse, SessionPointsResponse } from '@/schemas/api';
 import {
   RANGE_PRESETS,
@@ -398,10 +399,7 @@ export function AdminSessionInsightsPageContent({
   onPointClick,
 }: AdminSessionInsightsPageContentProps) {
   const toggleProvider = (p: string) => {
-    const next = filters.providers.includes(p)
-      ? filters.providers.filter((x) => x !== p)
-      : [...filters.providers, p];
-    onFiltersChange({ ...filters, providers: next });
+    onFiltersChange({ ...filters, providers: toggleValue(filters.providers, p) });
   };
 
   return (

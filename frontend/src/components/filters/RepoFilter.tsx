@@ -1,5 +1,6 @@
 import { useDropdown } from '@/hooks';
 import { RepoIcon } from '@/components/icons';
+import { toggleValue } from '@/utils';
 import styles from '@/styles/filterDropdown.module.css';
 
 export interface RepoFilterProps {
@@ -39,10 +40,7 @@ function RepoFilter({ availableRepos, selectedRepos, includeNoRepo, onChange }: 
   }
 
   const handleRepoToggle = (repo: string) => {
-    const next = selectedRepos.includes(repo)
-      ? selectedRepos.filter((r) => r !== repo)
-      : [...selectedRepos, repo];
-    onChange({ repos: next, includeNoRepo });
+    onChange({ repos: toggleValue(selectedRepos, repo), includeNoRepo });
   };
 
   const handleIncludeNoRepoToggle = () => {

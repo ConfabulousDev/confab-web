@@ -49,3 +49,11 @@ export function formatBytes(bytes: number): string {
 export function clampToViewportX(left: number, width: number, viewportWidth: number, margin: number): number {
   return Math.max(margin, Math.min(left, viewportWidth - width - margin));
 }
+
+/**
+ * Multi-select toggle: a new array with `value` removed if present, else
+ * appended. Never mutates `arr`; the order of the other values is kept.
+ */
+export function toggleValue<T>(arr: readonly T[], value: T): T[] {
+  return arr.includes(value) ? arr.filter((v) => v !== value) : [...arr, value];
+}
