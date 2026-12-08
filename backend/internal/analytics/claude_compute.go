@@ -151,13 +151,9 @@ func computeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 		LanguageBreakdown: codeActivity.LanguageBreakdown,
 
 		// Conversation
-		UserTurns:                conversation.UserTurns,
-		AssistantTurns:           conversation.AssistantTurns,
-		AvgAssistantTurnMs:       conversation.AvgAssistantTurnMs,
-		AvgUserThinkingMs:        conversation.AvgUserThinkingMs,
-		TotalAssistantDurationMs: conversation.TotalAssistantDurationMs,
-		TotalUserDurationMs:      conversation.TotalUserDurationMs,
-		AssistantUtilizationPct:  conversation.AssistantUtilizationPct,
+		UserTurns:          conversation.UserTurns,
+		AssistantTurns:     conversation.AssistantTurns,
+		conversationTiming: conversation.conversationTiming,
 
 		// Agents and skills
 		TotalAgentInvocations: agents.TotalInvocations,

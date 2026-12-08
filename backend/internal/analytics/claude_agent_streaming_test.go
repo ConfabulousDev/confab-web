@@ -16,10 +16,7 @@ func newCountingClaudeRollout(t *testing.T, agentCount int) (*claudeRollout, *in
 	mainJsonl := makeAssistantMessage("u1", "2026-05-16T10:00:00Z", "claude-sonnet-4-6", 50, 25, []map[string]any{
 		makeTextBlock("main response"),
 	}) + "\n"
-	main, err := parseTranscriptFile([]byte(mainJsonl), "")
-	if err != nil {
-		t.Fatalf("parse main: %v", err)
-	}
+	main := parseTranscriptFile([]byte(mainJsonl), "")
 
 	agentJsonl := makeUserMessage("au1", "2026-05-16T10:00:01Z", "agent-side prompt") + "\n" +
 		makeAssistantMessage("a1", "2026-05-16T10:00:02Z", "claude-sonnet-4-6", 30, 15, []map[string]any{
@@ -117,19 +114,13 @@ func TestTranscriptLineRetainsNoRawJSON(t *testing.T) {
 // TestParseTranscriptFileCountsRedactionsPerFile verifies that redaction
 // markers are counted at parse time, per file, from valid lines only.
 func TestParseTranscriptFileCountsRedactionsPerFile(t *testing.T) {
-	tf, err := parseTranscriptFile(redactionParityMain(t), "")
-	if err != nil {
-		t.Fatalf("parseTranscriptFile: %v", err)
-	}
+	tf := parseTranscriptFile(redactionParityMain(t), "")
 	want := map[string]int{"GITHUB_TOKEN": 1, "AWS_KEY": 2, "PASSWORD": 2, "ESCAPED": 1}
 	if !reflect.DeepEqual(tf.RedactionCounts, want) {
 		t.Errorf("main file RedactionCounts = %v, want %v", tf.RedactionCounts, want)
 	}
 
-	empty, err := parseTranscriptFile([]byte(makeUserMessage("u1", "2025-01-01T00:00:00Z", "nothing secret")+"\n"), "")
-	if err != nil {
-		t.Fatalf("parseTranscriptFile: %v", err)
-	}
+	empty := parseTranscriptFile([]byte(makeUserMessage("u1", "2025-01-01T00:00:00Z", "nothing secret")+"\n"), "")
 	if len(empty.RedactionCounts) != 0 {
 		t.Errorf("file without markers: RedactionCounts = %v, want empty", empty.RedactionCounts)
 	}

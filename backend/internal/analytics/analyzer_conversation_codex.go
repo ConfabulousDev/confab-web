@@ -15,12 +15,11 @@ import (
 //     assistant message before the next user prompt. Mirrors Claude's
 //     deduped per-prompt count, not Codex's raw task cycle count.
 //
-// Timing (CF-441 addition — mirrors analyzer_conversation_claude.go:55-145):
-//   - Walk all message events from all turns flat, sorted by timestamp.
-//   - For each user-prompt-triggered window, record:
-//   - assistant turn duration = lastAsstTs - userTs
-//   - user thinking time     = thisUserTs - prevAsstTs
-//   - Aggregate into avg/total and the utilization percentage.
+// Timing (CF-441 addition — the shared turnTimer walk, as Claude's analyzer):
+//   - Walk all message events from all turns flat, sorted by timestamp,
+//     through turnTimer (conversation_timing.go): per user-prompt window,
+//     assistant turn duration = lastAsstTs - userTs and user thinking time =
+//     thisUserTs - prevAsstTs, aggregated into avg/total and utilization.
 //
 // Reasoning-as-active-time (Codex-specific divergence from Claude):
 // Encrypted reasoning items have no per-event timestamp but represent real
@@ -68,64 +67,24 @@ func computeCodexConversation(out *ComputeResult, r *codex.ParsedRollout) {
 	}
 	sort.SliceStable(events, func(i, j int) bool { return events[i].ts.Before(events[j].ts) })
 
-	// Walk events, closing one assistant-turn window per user prompt and one
-	// user-thinking sample per non-first user prompt that follows an asst.
-	var lastUserTs, lastAsstTs *time.Time
-	var hadAsstResp bool
-	var asstDurs, userDurs []int64
-
+	var timer turnTimer
 	for _, e := range events {
 		if e.ts.IsZero() {
-			// Zero-ts events are skipped entirely. Diverges from Claude's
-			// analyzer (analyzer_conversation_claude.go:65-67) which
-			// triggers a full state reset on a zero-ts user message — but
-			// that semantic relies on JSONL stream position, which doesn't
-			// translate to Codex's parse-and-sort model (zero-ts events
-			// would land at the front of the sorted list, before any real
-			// data, making any positional reset a no-op anyway). Skipping
-			// achieves the same intent (don't generate misleading data
-			// from corrupted timestamps) in a way that fits the structure.
+			// Zero-ts events are skipped entirely. Claude's analyzer instead
+			// resets the open window on a user message with no usable
+			// timestamp, but that relies on JSONL stream position, which
+			// doesn't translate to Codex's parse-and-sort model (zero-ts events
+			// sort to the front, before any real data, so a positional reset
+			// would be a no-op). Skipping achieves the same intent (no
+			// misleading data from corrupted timestamps).
 			continue
 		}
-
 		if e.role == "user" {
-			// Close the previous window before opening a new one.
-			if lastUserTs != nil && lastAsstTs != nil && hadAsstResp {
-				if d := lastAsstTs.Sub(*lastUserTs).Milliseconds(); d >= 0 {
-					asstDurs = append(asstDurs, d)
-				}
-			}
-			if lastAsstTs != nil {
-				if t := e.ts.Sub(*lastAsstTs).Milliseconds(); t >= 0 {
-					userDurs = append(userDurs, t)
-				}
-			}
-			ts := e.ts
-			lastUserTs, lastAsstTs, hadAsstResp = &ts, nil, false
+			timer.userPrompt(e.ts)
 			continue
 		}
-
-		// assistant event
-		ts := e.ts
-		lastAsstTs = &ts
-		hadAsstResp = true
+		timer.assistantAt(e.ts)
+		timer.markResponded()
 	}
-
-	// Trailing assistant window (session ended without another user prompt).
-	if lastUserTs != nil && lastAsstTs != nil && hadAsstResp {
-		if d := lastAsstTs.Sub(*lastUserTs).Milliseconds(); d >= 0 {
-			asstDurs = append(asstDurs, d)
-		}
-	}
-
-	// Aggregate into the four duration pointers and the utilization percentage.
-	out.AvgAssistantTurnMs, out.TotalAssistantDurationMs = avgAndTotal(asstDurs)
-	out.AvgUserThinkingMs, out.TotalUserDurationMs = avgAndTotal(userDurs)
-	if out.TotalAssistantDurationMs != nil && out.TotalUserDurationMs != nil {
-		total := *out.TotalAssistantDurationMs + *out.TotalUserDurationMs
-		if total > 0 {
-			pct := float64(*out.TotalAssistantDurationMs) / float64(total) * 100
-			out.AssistantUtilizationPct = &pct
-		}
-	}
+	out.conversationTiming = timer.finish()
 }

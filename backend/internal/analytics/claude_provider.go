@@ -178,9 +178,5 @@ func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*Tr
 	if err != nil || mainContent == nil {
 		return nil, nil, nil, err
 	}
-	main, err := parseTranscriptFile(mainContent, "")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return main, agentInfo, journalInfo, nil
+	return ParseTranscriptFile(mainContent), agentInfo, journalInfo, nil
 }

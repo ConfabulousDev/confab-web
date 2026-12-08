@@ -660,10 +660,8 @@ func TestAgentWithInvalidLines(t *testing.T) {
 		t.Fatalf("NewFileCollectionWithAgents failed: %v", err)
 	}
 
-	// Bad agent should be skipped (parseTranscriptFile returns error for unparseable)
-	// Actually, invalid JSON lines become validation errors but the file itself parses.
-	// The agent file will have 0 valid lines but still exist.
-	// Let's verify computation still works.
+	// Invalid JSON lines become validation errors but the file itself parses:
+	// the bad agent has 0 valid lines but still exists, and compute still works.
 	result := ComputeFromFileCollection(context.Background(), fc)
 
 	// Main: 100 input, good_agent: 50 input
@@ -810,19 +808,13 @@ func TestComputeStreaming_ProviderErrors(t *testing.T) {
 		makeTextBlock("Hello"),
 	}) + "\n"
 
-	main, err := parseTranscriptFile([]byte(mainJsonl), "")
-	if err != nil {
-		t.Fatalf("parseTranscriptFile failed: %v", err)
-	}
+	main := parseTranscriptFile([]byte(mainJsonl), "")
 
-	validAgent, err := parseTranscriptFile([]byte(
+	validAgent := parseTranscriptFile([]byte(
 		makeAssistantMessage("aa1", "2025-01-01T00:00:01.5Z", "claude-haiku-3", 50, 25, []map[string]any{
 			makeTextBlock("Agent"),
 		})+"\n",
 	), "agent1")
-	if err != nil {
-		t.Fatalf("parseTranscriptFile failed: %v", err)
-	}
 
 	callCount := 0
 	provider := func(_ context.Context) (*TranscriptFile, error) {
@@ -851,10 +843,7 @@ func TestComputeStreaming_NoAgents(t *testing.T) {
 		makeTextBlock("Hello"),
 	}) + "\n"
 
-	main, err := parseTranscriptFile([]byte(mainJsonl), "")
-	if err != nil {
-		t.Fatalf("parseTranscriptFile failed: %v", err)
-	}
+	main := parseTranscriptFile([]byte(mainJsonl), "")
 
 	provider := func(_ context.Context) (*TranscriptFile, error) {
 		return nil, io.EOF

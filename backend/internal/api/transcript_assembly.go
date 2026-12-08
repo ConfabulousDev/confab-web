@@ -61,11 +61,7 @@ func downloadMainFromFiles(
 		return nil, nil
 	}
 
-	fc, err := analytics.NewFileCollection(mainContent)
-	if err != nil {
-		return nil, err
-	}
-	return fc.Main, nil
+	return analytics.ParseTranscriptFile(mainContent), nil
 }
 
 // agentInfosFromFiles extracts AgentFileInfo descriptors, dropping files

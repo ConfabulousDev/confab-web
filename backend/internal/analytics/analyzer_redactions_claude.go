@@ -40,16 +40,6 @@ func (a *RedactionsAnalyzer) Result() *RedactionsResult {
 	return &a.result
 }
 
-// Analyze processes the file collection and returns redaction counts.
-func (a *RedactionsAnalyzer) Analyze(fc *FileCollection) (*RedactionsResult, error) {
-	a.ProcessFile(fc.Main, true)
-	for _, agent := range fc.Agents {
-		a.ProcessFile(agent, false)
-	}
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
-}
-
 // countRedactionsInValue recursively walks a decoded JSON value and adds every
 // [REDACTED:TYPE] marker found in string values (not object keys) to counts.
 // The literal placeholder [REDACTED:TYPE] is skipped. counts is allocated on

@@ -141,13 +141,3 @@ func (a *SessionAnalyzer) Finalize(hasAgentFile func(string) bool) {
 func (a *SessionAnalyzer) Result() *SessionResult {
 	return &a.result
 }
-
-// Analyze processes the file collection and returns session metrics.
-func (a *SessionAnalyzer) Analyze(fc *FileCollection) (*SessionResult, error) {
-	a.ProcessFile(fc.Main, true)
-	for _, agent := range fc.Agents {
-		a.ProcessFile(agent, false)
-	}
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
-}

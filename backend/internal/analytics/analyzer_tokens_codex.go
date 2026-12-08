@@ -29,7 +29,7 @@ func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.
 	// Per-model accumulation for tokens_v2, grouped by model family with
 	// per-rollout pricing (7eje). pricingByFamily memoizes the lookup so an
 	// unknown model WARNs at most once per session regardless of rollout count.
-	byModel := make(map[string]*v2ModelAgg)
+	byModel := make(map[v2Key]*v2ModelAgg)
 	pricingByFamily := make(map[string]ModelPricing)
 
 	for _, r := range rollouts {
@@ -46,11 +46,7 @@ func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.
 			pricing = pricingForModel(log, r.Model)
 			pricingByFamily[family] = pricing
 		}
-		agg := byModel[family]
-		if agg == nil {
-			agg = &v2ModelAgg{}
-			byModel[family] = agg
-		}
+		agg := v2AggFor(byModel, v2Key{provider: models.ProviderCodex, model: family})
 		agg.input += uncached
 		agg.output += tu.OutputTokens
 		agg.cacheRead += tu.CachedInputTokens
@@ -61,5 +57,5 @@ func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.
 		agg.cost = agg.cost.Add(CalculateCost(pricing, uncached, tu.OutputTokens, cacheWrite, tu.CachedInputTokens))
 	}
 
-	out.TokensV2 = buildV2Tree(models.ProviderCodex, byModel)
+	out.TokensV2 = buildV2Tree(byModel)
 }

@@ -57,16 +57,6 @@ func (a *CodeActivityAnalyzer) Result() *CodeActivityResult {
 	return a.acc.Result()
 }
 
-// Analyze processes the file collection and returns code activity metrics.
-func (a *CodeActivityAnalyzer) Analyze(fc *FileCollection) (*CodeActivityResult, error) {
-	a.ProcessFile(fc.Main, true)
-	for _, agent := range fc.Agents {
-		a.ProcessFile(agent, false)
-	}
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
-}
-
 // getFilePath extracts the file_path from tool input.
 func getFilePath(input map[string]any) string {
 	path, _ := input["file_path"].(string)
