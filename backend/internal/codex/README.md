@@ -22,7 +22,7 @@ backend pipelines.
 
 | File | Role |
 |------|------|
-| `parser.go` | `ParseRollout([]byte) (*ParsedRollout, error)` plus the streaming state machine, line dispatch, tool-call pairing, exec_command output-preamble parsing, subagent spawn/wait routing, `<skills_instructions>` catalog and `<skill>` invocation extraction, per-block dropping of injected context from user messages (`dropContextBlocks`), and the >=0.149.1 `item_completed` item dispatch (`handleItemCompleted`). |
+| `parser.go` | `ParseRollout([]byte) (*ParsedRollout, error)` plus the streaming state machine, line dispatch, tool-call pairing, list-shaped tool output decoding (`toolOutputText`), per-payload decode-failure recording (`decode`), exec_command output-preamble parsing, subagent spawn/wait routing, `<skills_instructions>` catalog and `<skill>` invocation extraction, per-block dropping of injected context from user messages (`dropContextBlocks`), and the >=0.149.1 `item_completed` item dispatch (`handleItemCompleted`). |
 | `contextblocks.go` | `isContextBlock(text) bool` (z63s) — true when one user-role `input_text` block is context Codex injected rather than typed by the human. Port of `CONTEXTUAL_USER_FRAGMENT_MATCHERS` in openai/codex @ `rust-v0.172.0` (`codex-rs/core/src/context/contextual_user_message.rs`, generic `matches_marked_text` in `codex-rs/context-fragments/src/fragment.rs`). Also `isSkillBlock`, used to record `SkillInvocation`s. Kept equivalent to the frontend's `isCodexContextBlock` (`frontend/src/services/codexContextBlocks.ts`). |
 | `contextblocks_test.go` | Parity table against the repo-root `testdata/codex_contextual_user_blocks.json` (also loaded by the frontend's `codexContextBlocks.test.ts`, so the two classifiers can't drift), plus parser-level cases: the AGENTS.md + env-context first message yields no user message, each context kind is dropped, a prompt block next to a `<skill>` block survives while the skill is still recorded, and assistant text is never classified. |
 | `types.go` | `ParsedRollout`, `Turn`, `Message`, `ToolCall`, `TokenUsage`, `CompactionEvent`, `ValidationError`, plus `SkillInvocation`, `SubagentSpawn`, `SkillAvailable` (CF-443) and `FileEdit` (m2ky). Pure data types — no imports beyond `time`. |
@@ -32,10 +32,12 @@ backend pipelines.
 | `parser_test.go` | Unit tests against the fixtures below. Covers the legacy parser scenarios plus CF-443 (session_meta field extraction for every real `source` shape, which the parser ignores, `<skills_instructions>` catalog, `<skill>` invocation extraction + dropping, `spawn_agent` / `wait_agent` routing, `<subagent_notification>` stripping, completion-text truncation). |
 | `parser_lines_test.go` | Unit tests for line splitting and the 32 MiB line cap (e9qd): a 5 MiB tool output parses in full, a line one byte over the cap is skipped as one `ValidationError` while later lines still parse, a line exactly at the cap is kept, and CRLF / no-trailing-newline / blank-line / empty inputs keep the old scanner's counts and line numbers. |
 | `parser_edges_test.go` | Branch-level edge cases: an output arriving after its call's turn closed attaches to the original call (no orphan), an inline terminal status survives a later `*_output`, `parseExecOutput` with/without preamble or sentinel, `payload.type` decode failures recorded with line + type, a failed `web_search_call`, `task_complete` with no `task_started`, unix-seconds conversion (fractional, zero → nil), and a spawn output without `agent_id` that a `wait_agent` cannot resolve. |
+| `listoutput_test.go` | zt7k: list-shaped tool outputs (text joined, images → `[image]`, empty / unknown blocks skipped, empty list and `null` → `""`), an object output recorded with the call left unchanged, the `Script failed` verdict on `exec` / `wait` only (no double count for a yielded script), orphan outputs typed by payload type with their line, a decode failure recorded for each of the 14 typed payloads, and the content-string decodes that stay silent. |
 | `testdata/sample_rollout.jsonl` | Legacy fixture: session_meta, three completed turns (turn 3 carries an inline-failed `custom_tool_call` per CF-438), function_call + custom_tool_call, web_search_call, encrypted reasoning, non-null `token_count.info`, a compacted line, an unknown top-level type (forward-compat), and a trailing orphan `function_call_output`. |
 | `testdata/sample_rollout_with_skill_invocation.jsonl` | CF-443: developer message with `<skills_instructions>` catalog plus a user message wrapping a single `<skill>` invocation. |
 | `testdata/sample_rollout_parent_with_spawns.jsonl` | CF-443: parent-side rollout with two `spawn_agent` calls (one completed, one failed) and a `wait_agent` reporting both outcomes, plus a `<subagent_notification>` user-message artifact. |
 | `testdata/sample_rollout_modern.jsonl` | m2ky: a >=0.149.1-era rollout — session_meta without `model`, `item_completed` items (UserMessage, Reasoning, two CommandExecutions with `parsed_cmd`, an `Extension` web.search, a FileChange with one `update` and one `add`, AgentMessage), plus the response_item twins (`custom_tool_call` name `exec` whose `input` is JavaScript, and the user/assistant messages) that prove the two streams both carry the conversation. |
+| `testdata/sample_rollout_code_mode.jsonl` | zt7k: hand-built, redacted >=0.149.1 "code mode" tool outputs cloned from captured shapes: `exec` with two text blocks (one holding a `[REDACTED:API_KEY]` marker), an `exec` `Script failed`, an `exec` with text + an empty text block + a 1×1 PNG `input_image`, a yielded `exec` (string `Script running …`) whose `wait` reports `Script failed`, a `js` list output, and an orphan list `custom_tool_call_output`. |
 
 ## Parser contract
 
@@ -62,19 +64,32 @@ following rules:
    turn open with nil `CompletedAt`/`DurationMs`.
 4. **Tool-call pairing**: each `call_id` is indexed; `function_call` and
    `custom_tool_call` create the entry; `*_output` populates `Output` and
-   `Status`; `event_msg.patch_apply_end` overrides `Status` to `"failed"`
+   `Status` (see rule 5 for the output shapes); `event_msg.patch_apply_end` overrides `Status` to `"failed"`
    when `success: false`. A `custom_tool_call` carrying `status: "completed"`
    or `status: "failed"` inline (e.g. `apply_patch` reporting failure on the
    call rather than via a later `patch_apply_end`) propagates that status
    onto the open ToolCall immediately; unknown statuses fall through to
    `"pending"` for a later `*_output` to resolve (CF-438). **Orphan outputs**
-   (`function_call_output` with no matching `function_call`) create a
-   synthetic ToolCall named `"<unknown>"` in an implicit turn so transcript
-   and search still surface the output text, and append a `ValidationError`
-   per occurrence so downstream consumers can detect the anomaly.
-5. **exec_command output preamble** (`Chunk ID:`, `Wall time:`, `Process
-   exited with code N`, `Output:\n`): parsed into `ExitCode`, `WallTimeMs`,
-   and the body. Mirrors the frontend's `parseExecOutput`.
+   (a `*_output` with no matching call) create a synthetic ToolCall named
+   `"<unknown>"` in an implicit turn so transcript and search still surface
+   the output text, and append a `ValidationError` per occurrence (with the
+   line and the output's payload type) so downstream consumers can detect the
+   anomaly.
+5. **Tool output shapes** (zt7k): `output` is a string, or — on Codex CLI
+   >=0.149.1, for `exec`, `wait` and `js` — a list of content blocks.
+   `toolOutputText` joins the non-empty `input_text` / `output_text` blocks
+   with `"\n"` and writes each `input_image` / `output_image` as an `[image]`
+   line in place; the image data is never kept. `null` is `""`; any other
+   JSON kind fails the payload decode (rule 14) and leaves the call as it was.
+   - **exec_command output preamble** (`Chunk ID:`, `Wall time:`, `Process
+     exited with code N`, `Output:\n`): parsed into `ExitCode`, `WallTimeMs`,
+     and the body. Mirrors the frontend's `parseExecOutput`.
+   - **Code-mode verdict**: an `exec` or `wait` output starting with
+     `Script failed` sets `Status` to `"failed"`, overriding the inline
+     `"completed"` an `exec` custom_tool_call carries. The header stays in
+     `Output`. A yielded script's `exec` prints `Script running …` and stays
+     completed; only the `wait` that reports the failure counts it. Mirrored
+     by the frontend's `codexTranscriptService`.
 6. **`compacted`**: append a `CompactionEvent`; do NOT drop prior turns.
    The rollout file is the source of truth; `replacement_history` is for
    CLI resume, not analytics.
@@ -168,6 +183,16 @@ following rules:
     also lands here — Codex's own `should_persist_event_msg` rollout policy
     says nothing else should ever reach a rollout file, so an unrecognized
     arrival here is a forward-compat signal, not a bug.
+14. **Payload decode failures** (zt7k): every known payload (`session_meta`,
+    `turn_context`, `payload.type` itself, each response_item and event_msg
+    type the switches handle, `item_completed`, `compacted`) decodes through
+    `parser.decode`, which records a failure as a `ValidationError` with the
+    line, the top-level type and a `"<kind> decode: …"` reason, and skips the
+    line. Two exceptions: a `compacted` line still records its
+    `CompactionEvent` (count 0), and an `item_completed` whose `item` is
+    missing or `null` is skipped silently. Strings *inside* tool payloads
+    (`spawn_agent` arguments, `spawn_agent` / `wait_agent` results) are tool
+    content rather than rollout schema, so their decode failures stay silent.
 
 ## Wire-format eras
 
@@ -238,11 +263,12 @@ is unverified.
 ## Invariants
 
 - `ParseRollout` returns `(*ParsedRollout, error)` — the error is always nil
-  (kept for API stability). Per-line decode failures and orphan outputs
-  appear in `ValidationErrors`.
+  (kept for API stability). Unreadable lines, payload decode failures (rule
+  14) and orphan outputs appear in `ValidationErrors`, each with its line.
 - `ParsedRollout.Turns` may end with an open turn (no `CompletedAt`) when
   the rollout was truncated mid-stream.
 - `ToolCall.Status` is one of `"pending"`, `"completed"`, `"failed"`.
+- `ToolCall.Output` never holds image data: image blocks become `[image]`.
 - `Message.Phase` is `"final"` for assistant messages with no explicit phase
   and is empty for user messages.
 - `Turn.FileEdits` is sorted by `Path`. It and `Turn.ParsedCommands` are
@@ -256,7 +282,7 @@ is unverified.
 
 | Dependency | Purpose |
 |------------|---------|
-| stdlib only (`bytes`, `encoding/json`, `regexp`, `sort`, `strconv`, `strings`, `time`, `fmt`) | The parser intentionally avoids project imports so it can be used as a leaf package by `analytics` without cycles. |
+| stdlib only (`bytes`, `encoding/json`, `errors`, `fmt`, `regexp`, `sort`, `strconv`, `strings`, `time`) | The parser intentionally avoids project imports so it can be used as a leaf package by `analytics` without cycles. |
 
 ## Consumers
 

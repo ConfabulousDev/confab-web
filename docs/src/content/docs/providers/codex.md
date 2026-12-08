@@ -30,6 +30,8 @@ Codex reshaped its rollout format in version 0.149.1. Confabulous Code reads bot
 
 **Tool names are reported as Codex recorded them.** Sessions from 0.130.0 and earlier show `exec_command`, `apply_patch` and `write_stdin`; sessions from 0.149.1 onward show `exec`, `wait` and `web.search`. Codex renamed its tools, so a session from before the change and one from after will list different tool names for the same kind of work. Confabulous Code does not remap them onto a common vocabulary — that would mean displaying names that never appeared in your transcript.
 
+**Tool results can include images from 0.149.1 onward.** Newer Codex versions return `exec`, `wait` and `js` results as text plus images. The transcript shows both, and an `exec` or `wait` whose script failed (Codex prints `Script failed`) counts as a tool error in the Tools card.
+
 **Files read and searches are only available from 0.149.1 onward.** Newer Codex versions record what each shell command was doing, so Confabulous Code can count file reads and searches. Older versions recorded only the command line itself, with no indication of its purpose, so those two figures stay at zero for older sessions rather than being guessed at from command text.
 
 ## Subagent aggregation

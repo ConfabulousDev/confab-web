@@ -110,9 +110,12 @@ real sample exists.
   the upstream `rust-v0.172.0` source and haven't been observed locally;
   `local_shell_call`, `tool_search_call`, `tool_search_output` and
   `image_generation_call` deliberately stay unknown until real samples exist.
-  `CodexResponseMessage` and `CodexAgentMessage` are the only exported
-  branch types (used by the normalizer); the others are composed via schema
-  unions and don't need exported aliases.
+  `function_call_output` / `custom_tool_call_output` `output` is
+  `CodexToolOutputSchema`: a string, or (Codex CLI >=0.149.1 exec / wait /
+  js, zt7k) an array of the message content-block union.
+  `CodexResponseMessage`, `CodexAgentMessage` and `CodexToolOutput` are the
+  only exported branch types (used by the normalizer); the others are
+  composed via schema unions and don't need exported aliases.
 - `event_msg.payload` is a union with twenty known shapes plus a catch-all,
   split three ways per Codex's own `should_persist_event_msg` rollout policy
   (px58 — only these 20 of Codex's 81 `EventMsg` variants can ever reach a

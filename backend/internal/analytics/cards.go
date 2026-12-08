@@ -8,12 +8,12 @@ import (
 // Card version constants - increment when compute logic changes
 const (
 	TokensV2CardVersion        = 4 // v4: top-level total_cache_creation/total_cache_read scalars (pjnz)
-	SessionCardVersion         = 5 // v5: dedup assistant counts by message.id, non-exclusive breakdown
-	ToolsCardVersion           = 3 // v3: Codex spawn_agent/wait_agent excluded — surfaced via AgentsAndSkills (CF-443)
+	SessionCardVersion         = 6 // v6: Codex list-shaped tool outputs count as tool results (zt7k)
+	ToolsCardVersion           = 4 // v4: Codex exec/wait "Script failed" outputs count as errors (zt7k)
 	CodeActivityCardVersion    = 3 // v3: distinct files per session + language labels for Claude/Codex/Cursor (h207)
 	ConversationCardVersion    = 3 // v3: AssistantTurns = user-prompt-triggered sequences (deduped)
 	AgentsAndSkillsCardVersion = 2 // v2: Codex subagent + skill support (CF-443)
-	RedactionsCardVersion      = 2 // v2: filter out "TYPE" placeholder
+	RedactionsCardVersion      = 3 // v3: markers inside Codex list-shaped tool outputs counted (zt7k)
 	WorkflowsCardVersion       = 1 // v1: per-run workflow subagent aggregates (CF-534)
 	SmartRecapCardVersion      = 1 // v1: initial AI-powered session recap
 	SearchIndexVersion         = 2 // v2: recap items flattened via SmartRecapCardRecord.SearchText (8ge0)

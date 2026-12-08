@@ -6,10 +6,11 @@
 // event_msg, and compacted. ParseRollout consumes the rollout bytes and returns
 // a ParsedRollout aggregating turns, token usage, model info, and compactions.
 //
-// The parser is permissive: unknown line types are skipped silently (forward
-// compatibility), JSON-decode failures and lines over the 32 MiB cap are
-// recorded as ValidationErrors but do not abort the parse, and files that end
-// mid-turn leave the last turn open.
+// The parser is permissive: unknown line and payload types are skipped silently
+// (forward compatibility); JSON-decode failures (of the line or of a known
+// payload type) and lines over the 32 MiB cap are recorded as ValidationErrors
+// but do not abort the parse; and files that end mid-turn leave the last turn
+// open.
 package codex
 
 import "time"
@@ -157,8 +158,8 @@ type ToolCall struct {
 	CallID     string
 	Name       string // function name; "<unknown>" if output arrives without a preceding call
 	Arguments  string // raw arguments JSON (function_call) or input string (custom_tool_call)
-	Output     string // function_call_output.output (exec_command preamble stripped)
-	Status     string // "pending" | "completed" | "failed"
+	Output     string // *_output.output; a content-block list is joined (text blocks by "\n", images as "[image]"); exec_command preamble stripped
+	Status     string // "pending" | "completed" | "failed" (exec_command: exit code; exec/wait: a "Script failed" header)
 	ExitCode   *int   // exec_command only
 	WallTimeMs *int   // exec_command only
 	Timestamp  time.Time
@@ -190,11 +191,19 @@ type CompactionEvent struct {
 }
 
 // ValidationError is a parse anomaly. Most are per-line failures: the line
-// still counts toward TotalLines but is not otherwise processed. An orphan
-// tool output is the exception — it is still recorded as a synthetic
-// "<unknown>" ToolCall, and its error carries Line 0.
+// still counts toward TotalLines but is not otherwise processed. Two are the
+// exception: an orphan tool output is still recorded as a synthetic
+// "<unknown>" ToolCall, and a compacted line still records its
+// CompactionEvent.
 type ValidationError struct {
-	Line   int    // 1-based; 0 for orphan outputs
-	Type   string // "" for unreadable lines; "response_item"/"event_msg" for payload.type decode failures; "function_call_output" for orphan outputs
+	Line int // 1-based
+	// Type is "" for unreadable and over-cap lines; the line's top-level type
+	// ("session_meta", "response_item", "event_msg", …) for payload decode
+	// failures; and the output's payload type ("function_call_output" /
+	// "custom_tool_call_output") for orphan outputs.
+	Type string
+	// Reason starts with "<kind> decode: " for decode failures, where kind is
+	// "payload.type", the payload's type, or the top-level type when the
+	// payload has no type (session_meta, turn_context, compacted).
 	Reason string
 }

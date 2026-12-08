@@ -14,7 +14,9 @@ import {
   reportCodexTranscriptErrors,
   _resetReportedCodexSessions,
 } from './codexTranscriptService';
-import type { CodexRenderItem } from '@/types/codexRenderItem';
+import type { CodexRenderItem, CodexToolCallItem } from '@/types/codexRenderItem';
+import { extractCodexItemText } from '@/components/transcript/codex/extractCodexItemText';
+import { buildToolCallCopyText } from '@/components/transcript/codex/codexToolCallHelpers';
 import type { RawCodexLine, TranscriptValidationError } from '@/schemas/codexTranscript';
 
 const FIXTURE_PATH = resolve(__dirname, '../test-fixtures/codex-rollout.jsonl');
@@ -1668,5 +1670,116 @@ describe('normalizeCodexLines — injected context blocks in user messages (z63s
     );
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({ kind: 'agent_message', text });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// zt7k: Codex CLI >=0.149.1 writes exec / wait / js outputs as lists of
+// content blocks. Lines mirror backend/internal/codex/testdata/
+// sample_rollout_code_mode.jsonl.
+// ---------------------------------------------------------------------------
+
+describe('list-shaped tool outputs (zt7k)', () => {
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const txt = (text: string) => ({ type: 'input_text', text });
+  const line = (n: number, payload: unknown) =>
+    JSON.stringify({
+      timestamp: `2026-11-25T19:48:${String(n).padStart(2, '0')}.000Z`,
+      type: 'response_item',
+      payload,
+    });
+  const execCall = (n: number, callId: string, input: string) =>
+    line(n, { type: 'custom_tool_call', status: 'completed', call_id: callId, name: 'exec', input });
+  const execOut = (n: number, callId: string, output: unknown) =>
+    line(n, { type: 'custom_tool_call_output', call_id: callId, output });
+
+  const jsonl = [
+    execCall(3, 'call_exec_ok', 'text(await tools.exec_command({cmd:"cat config.env"}))'),
+    execOut(4, 'call_exec_ok', [
+      txt('Script completed\nWall time 0.1 seconds\nOutput:\n'),
+      txt('  API_KEY=[REDACTED:API_KEY]\nPORT=8080'),
+    ]),
+    execCall(5, 'call_exec_fail', 'text(await tools.exec_command({cmd:"cat missing.txt"}))'),
+    execOut(6, 'call_exec_fail', [
+      txt('Script failed\nWall time 0.0 seconds\nOutput:\n'),
+      txt('Error: cat: missing.txt: No such file or directory'),
+    ]),
+    execCall(7, 'call_exec_img', 'image(await tools.screenshot({}))'),
+    execOut(8, 'call_exec_img', [
+      txt('Script completed\nWall time 0.4 seconds\nOutput:\n'),
+      { type: 'input_image', image_url: PNG, detail: 'high' },
+      txt(''),
+      txt('saved screenshot'),
+    ]),
+    execCall(9, 'call_exec_yield', 'text(await tools.exec_command({cmd:"npm test"}))'),
+    execOut(10, 'call_exec_yield', 'Script running with cell ID 7\nWall time 10.0 seconds\nOutput:\n'),
+    line(11, { type: 'function_call', name: 'wait', arguments: '{"cell_id":"7"}', call_id: 'call_wait' }),
+    line(12, {
+      type: 'function_call_output',
+      call_id: 'call_wait',
+      output: [txt('Script failed\nWall time 12.0 seconds\nOutput:\n'), txt('1 test failed')],
+    }),
+    line(13, { type: 'function_call', name: 'js', arguments: '{"code":"document.title"}', call_id: 'call_js' }),
+    line(14, {
+      type: 'function_call_output',
+      call_id: 'call_js',
+      output: [txt('Wall time: 2 seconds\nOutput:'), txt('Example Domain')],
+    }),
+  ].join('\n');
+
+  function call(callId: string): CodexToolCallItem {
+    const found = items(jsonl).find((i) => i.kind === 'tool_call' && i.callId === callId);
+    if (!found || found.kind !== 'tool_call') throw new Error(`no tool call ${callId}`);
+    return found;
+  }
+
+  it('parses every list-output line without validation errors', () => {
+    const result = parseCodexJSONL(jsonl);
+    expect(result.errorCount).toBe(0);
+    expect(items(jsonl).some((i) => i.kind === 'unknown')).toBe(false);
+  });
+
+  it('joins text blocks into rawOutput without trimming command output', () => {
+    expect(call('call_exec_ok').rawOutput).toBe(
+      'Script completed\nWall time 0.1 seconds\nOutput:\n\n  API_KEY=[REDACTED:API_KEY]\nPORT=8080',
+    );
+    expect(call('call_js').rawOutput).toBe('Wall time: 2 seconds\nOutput:\nExample Domain');
+  });
+
+  it('splits image blocks out of the text into images, skipping empty text', () => {
+    const img = call('call_exec_img');
+    expect(img.rawOutput).toBe('Script completed\nWall time 0.4 seconds\nOutput:\n\nsaved screenshot');
+    expect(img.images).toEqual([PNG]);
+    expect(call('call_exec_ok').images).toBeUndefined();
+  });
+
+  it('marks exec and wait failed on a "Script failed" header, like the backend', () => {
+    expect(call('call_exec_ok').status).toBe('completed');
+    expect(call('call_exec_fail').status).toBe('failed');
+    expect(call('call_exec_yield').status).toBe('completed');
+    expect(call('call_wait').status).toBe('failed');
+    expect(call('call_js').status).toBe('completed');
+  });
+
+  it('keeps string outputs unchanged', () => {
+    expect(call('call_exec_yield').rawOutput).toBe(
+      'Script running with cell ID 7\nWall time 10.0 seconds\nOutput:\n',
+    );
+  });
+
+  it('search text and copy text carry the output text, never [object Object]', () => {
+    const ok = call('call_exec_ok');
+    for (const text of [extractCodexItemText(ok), buildToolCallCopyText(ok) ?? '']) {
+      expect(text).toContain('PORT=8080');
+      expect(text).not.toContain('[object Object]');
+    }
+  });
+
+  it('an unmatched list output still surfaces as an unknown row', () => {
+    const orphan = execOut(1, 'call_orphan', [txt('orphan list output')]);
+    const result = items(orphan);
+    expect(result).toHaveLength(1);
+    expect(result[0]?.kind).toBe('unknown');
   });
 });

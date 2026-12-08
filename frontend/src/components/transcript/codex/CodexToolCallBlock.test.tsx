@@ -471,3 +471,40 @@ describe('CodexToolCallBlock', () => {
     expect(mark?.textContent).toBe('cmd');
   });
 });
+
+describe('CodexToolCallBlock — code-mode exec output (zt7k)', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+  function execItem(overrides: Partial<CodexToolCallItem> = {}): CodexToolCallItem {
+    return {
+      kind: 'tool_call',
+      lineId: '0',
+      timestamp: '2026-11-25T19:48:08Z',
+      toolName: 'exec',
+      callId: 'call_exec_img',
+      rawInput: 'image(await tools.screenshot({}))',
+      rawOutput: 'Script completed\nOutput:\n\nsaved screenshot',
+      status: 'completed',
+      ...overrides,
+    };
+  }
+
+  it('renders the joined output text and each image', () => {
+    const { container } = render(<CodexToolCallBlock item={execItem({ images: [PNG, PNG] })} />);
+    expect(container.textContent).toContain('saved screenshot');
+    const imgs = screen.getAllByRole('img', { name: /Tool output image/ });
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0]).toHaveAttribute('src', PNG);
+  });
+
+  it('renders images even when the output has no text', () => {
+    render(<CodexToolCallBlock item={execItem({ rawOutput: '', images: [PNG] })} />);
+    expect(screen.getByRole('img', { name: /Tool output image #1/ })).toBeInTheDocument();
+    expect(screen.queryByText(/no output/i)).toBeNull();
+  });
+
+  it('renders no image gallery for text-only output', () => {
+    render(<CodexToolCallBlock item={execItem()} />);
+    expect(screen.queryByRole('img', { name: /Tool output image/ })).toBeNull();
+  });
+});
