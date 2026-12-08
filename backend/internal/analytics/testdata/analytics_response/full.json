@@ -1,0 +1,133 @@
+{
+  "computed_at": "2026-01-02T03:01:00Z",
+  "computed_lines": 101,
+  "tokens": {
+    "input": 1000,
+    "output": 2000,
+    "cache_creation": 300,
+    "cache_read": 4000
+  },
+  "cost": {
+    "estimated_usd": "1.2345"
+  },
+  "compaction": {
+    "auto": 20,
+    "manual": 21,
+    "avg_time_ms": 22
+  },
+  "cards": {
+    "agents_and_skills": {
+      "agent_invocations": 61,
+      "skill_invocations": 62,
+      "agent_stats": {
+        "Explore": {
+          "success": 60,
+          "errors": 1
+        }
+      },
+      "skill_stats": {
+        "bugfix": {
+          "success": 62,
+          "errors": 0
+        }
+      }
+    },
+    "code_activity": {
+      "files_read": 41,
+      "files_modified": 42,
+      "lines_added": 43,
+      "lines_removed": 44,
+      "search_count": 45,
+      "language_breakdown": {
+        "go": 3,
+        "other": 1
+      }
+    },
+    "conversation": {
+      "user_turns": 51,
+      "assistant_turns": 52,
+      "avg_assistant_turn_ms": 5300,
+      "avg_user_thinking_ms": 5400,
+      "total_assistant_duration_ms": 55000,
+      "total_user_duration_ms": 56000,
+      "assistant_utilization_pct": 49.5
+    },
+    "redactions": {
+      "total_redactions": 71,
+      "redaction_counts": {
+        "AWS_KEY": 1,
+        "GITHUB_TOKEN": 70
+      }
+    },
+    "session": {
+      "total_messages": 11,
+      "user_messages": 12,
+      "assistant_messages": 13,
+      "human_prompts": 14,
+      "tool_results": 15,
+      "text_responses": 16,
+      "tool_calls": 17,
+      "thinking_blocks": 18,
+      "duration_ms": 19000,
+      "models_used": [
+        "claude-opus-4-5",
+        "claude-haiku-4-5"
+      ],
+      "compaction_auto": 20,
+      "compaction_manual": 21,
+      "compaction_avg_time_ms": 22
+    },
+    "tokens_v2": {
+      "total_cost_usd": "1.2345",
+      "total_input": 1000,
+      "total_output": 2000,
+      "total_cache_creation": 300,
+      "total_cache_read": 4000,
+      "by_provider": {
+        "anthropic": {
+          "cost_usd": "1.2345",
+          "models": {
+            "claude-opus-4-5": {
+              "input": 1000,
+              "output": 2000,
+              "cache_read": 4000,
+              "cache_write": 300,
+              "reasoning": 0,
+              "cost_usd": "1.2345"
+            }
+          }
+        }
+      }
+    },
+    "tools": {
+      "total_calls": 31,
+      "tool_stats": {
+        "Bash": {
+          "success": 29,
+          "errors": 2
+        },
+        "Read": {
+          "success": 7,
+          "errors": 0
+        }
+      },
+      "error_count": 2
+    },
+    "workflows": {
+      "runs": [
+        {
+          "run_id": "run-1",
+          "agent_count": 3,
+          "input_tokens": 81,
+          "output_tokens": 82,
+          "cache_creation": 83,
+          "cache_read": 84,
+          "estimated_usd": "0.85",
+          "succeeded_agents": 2,
+          "has_journal": true,
+          "duration_ms": 86
+        }
+      ]
+    }
+  }
+}

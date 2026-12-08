@@ -1,0 +1,256 @@
+package analytics
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+var updateGolden = flag.Bool("update", false, "rewrite testdata/analytics_response golden files")
+
+// goldenTime returns a fixed UTC time offset by minutes, so each card in a
+// case can carry a distinct ComputedAt (pins the ComputedAt fallback order).
+func goldenTime(minutes int) time.Time {
+	return time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC).Add(time.Duration(minutes) * time.Minute)
+}
+
+// goldenFullCards has all 8 cards present with distinctive, non-zero values.
+func goldenFullCards() *Cards {
+	return &Cards{
+		TokensV2: &TokensV2CardRecord{
+			SessionID: "sess-full", Version: TokensV2CardVersion, ComputedAt: goldenTime(1), UpToLine: 101,
+			Data: TokensV2Data{
+				TotalCostUSD: "1.2345", TotalInput: 1000, TotalOutput: 2000,
+				TotalCacheCreation: 300, TotalCacheRead: 4000,
+				ByProvider: map[string]TokensV2Provider{
+					"anthropic": {CostUSD: "1.2345", Models: map[string]TokensV2Model{
+						"claude-opus-4-5": {Input: 1000, Output: 2000, CacheRead: 4000, CacheWrite: 300, CostUSD: "1.2345"},
+					}},
+				},
+			},
+		},
+		Session: &SessionCardRecord{
+			SessionID: "sess-full", Version: SessionCardVersion, ComputedAt: goldenTime(2), UpToLine: 102,
+			TotalMessages: 11, UserMessages: 12, AssistantMessages: 13,
+			HumanPrompts: 14, ToolResults: 15, TextResponses: 16, ToolCalls: 17, ThinkingBlocks: 18,
+			DurationMs: new(int64(19000)), ModelsUsed: []string{"claude-opus-4-5", "claude-haiku-4-5"},
+			CompactionAuto: 20, CompactionManual: 21, CompactionAvgTimeMs: new(22),
+		},
+		Tools: &ToolsCardRecord{
+			SessionID: "sess-full", Version: ToolsCardVersion, ComputedAt: goldenTime(3), UpToLine: 103,
+			TotalCalls: 31,
+			ToolStats:  map[string]*ToolStats{"Bash": {Success: 29, Errors: 2}, "Read": {Success: 7}},
+			ErrorCount: 2,
+		},
+		CodeActivity: &CodeActivityCardRecord{
+			SessionID: "sess-full", Version: CodeActivityCardVersion, ComputedAt: goldenTime(4), UpToLine: 104,
+			FilesRead: 41, FilesModified: 42, LinesAdded: 43, LinesRemoved: 44, SearchCount: 45,
+			LanguageBreakdown: map[string]int{"go": 3, "other": 1},
+		},
+		Conversation: &ConversationCardRecord{
+			SessionID: "sess-full", Version: ConversationCardVersion, ComputedAt: goldenTime(5), UpToLine: 105,
+			UserTurns: 51, AssistantTurns: 52,
+			AvgAssistantTurnMs: new(int64(5300)), AvgUserThinkingMs: new(int64(5400)),
+			TotalAssistantDurationMs: new(int64(55000)), TotalUserDurationMs: new(int64(56000)),
+			AssistantUtilizationPct: new(49.5),
+		},
+		AgentsAndSkills: &AgentsAndSkillsCardRecord{
+			SessionID: "sess-full", Version: AgentsAndSkillsCardVersion, ComputedAt: goldenTime(6), UpToLine: 106,
+			AgentInvocations: 61, SkillInvocations: 62,
+			AgentStats: map[string]*AgentStats{"Explore": {Success: 60, Errors: 1}},
+			SkillStats: map[string]*SkillStats{"bugfix": {Success: 62}},
+		},
+		Redactions: &RedactionsCardRecord{
+			SessionID: "sess-full", Version: RedactionsCardVersion, ComputedAt: goldenTime(7), UpToLine: 107,
+			TotalRedactions: 71, RedactionCounts: map[string]int{"GITHUB_TOKEN": 70, "AWS_KEY": 1},
+		},
+		Workflows: &WorkflowsCardRecord{
+			SessionID: "sess-full", Version: WorkflowsCardVersion, ComputedAt: goldenTime(8), UpToLine: 108,
+			Runs: []WorkflowRun{{
+				RunID: "run-1", AgentCount: 3, InputTokens: 81, OutputTokens: 82,
+				CacheCreation: 83, CacheRead: 84, EstimatedUSD: "0.85",
+				SucceededAgents: 2, HasJournal: true, DurationMs: 86,
+				StartedAt: goldenTime(9), // json:"-": must not appear on the wire
+			}},
+		},
+	}
+}
+
+// goldenHiddenAndCoercedCards exercises every per-card serve rule: tokens_v2
+// with no provider data (hidden; legacy Tokens/Cost stay zero), redactions
+// with zero total (hidden), workflows with no runs (hidden), a nil ModelsUsed
+// (coerced to []), nil timing/compaction pointers (omitted), and nil maps
+// (served as null: a wart pinned on purpose).
+func goldenHiddenAndCoercedCards() *Cards {
+	return &Cards{
+		TokensV2: &TokensV2CardRecord{
+			SessionID: "sess-hidden", Version: TokensV2CardVersion, ComputedAt: goldenTime(10), UpToLine: 5,
+			Data: emptyTokensV2(),
+		},
+		Session: &SessionCardRecord{
+			SessionID: "sess-hidden", Version: SessionCardVersion, ComputedAt: goldenTime(11), UpToLine: 5,
+			TotalMessages: 5, UserMessages: 2, AssistantMessages: 3,
+		},
+		Tools: &ToolsCardRecord{
+			SessionID: "sess-hidden", Version: ToolsCardVersion, ComputedAt: goldenTime(12), UpToLine: 5,
+			ToolStats: map[string]*ToolStats{},
+		},
+		CodeActivity: &CodeActivityCardRecord{
+			SessionID: "sess-hidden", Version: CodeActivityCardVersion, ComputedAt: goldenTime(13), UpToLine: 5,
+		},
+		Conversation: &ConversationCardRecord{
+			SessionID: "sess-hidden", Version: ConversationCardVersion, ComputedAt: goldenTime(14), UpToLine: 5,
+			UserTurns: 1, AssistantTurns: 1,
+		},
+		AgentsAndSkills: &AgentsAndSkillsCardRecord{
+			SessionID: "sess-hidden", Version: AgentsAndSkillsCardVersion, ComputedAt: goldenTime(15), UpToLine: 5,
+		},
+		Redactions: &RedactionsCardRecord{
+			SessionID: "sess-hidden", Version: RedactionsCardVersion, ComputedAt: goldenTime(16), UpToLine: 5,
+			RedactionCounts: map[string]int{},
+		},
+		Workflows: &WorkflowsCardRecord{
+			SessionID: "sess-hidden", Version: WorkflowsCardVersion, ComputedAt: goldenTime(17), UpToLine: 5,
+			Runs: []WorkflowRun{},
+		},
+	}
+}
+
+// goldenPartialCards has only Conversation and Workflows: ComputedAt and
+// ComputedLines fall back to Conversation (earlier in the precedence order).
+func goldenPartialCards() *Cards {
+	return &Cards{
+		Conversation: &ConversationCardRecord{
+			SessionID: "sess-partial", Version: ConversationCardVersion, ComputedAt: goldenTime(20), UpToLine: 9,
+			UserTurns: 3, AssistantTurns: 2, AvgAssistantTurnMs: new(int64(1500)),
+		},
+		Workflows: &WorkflowsCardRecord{
+			SessionID: "sess-partial", Version: WorkflowsCardVersion, ComputedAt: goldenTime(21), UpToLine: 8,
+			Runs: []WorkflowRun{{RunID: "run-p", AgentCount: 1, EstimatedUSD: "0"}},
+		},
+	}
+}
+
+// goldenPipelineCards runs a populated ComputeResult through ToCards, then
+// pins ComputedAt, so a field mis-wired between ComputeResult and the card
+// records shows up in the served JSON.
+func goldenPipelineCards() *Cards {
+	r := newComputeResult()
+	r.TokensV2 = &TokensV2Data{
+		TotalCostUSD: "0.5", TotalInput: 100, TotalOutput: 200, TotalCacheCreation: 30, TotalCacheRead: 400,
+		ByProvider: map[string]TokensV2Provider{
+			"openai": {CostUSD: "0.5", Models: map[string]TokensV2Model{
+				"gpt-5": {Input: 100, Output: 200, CacheRead: 400, CacheWrite: 30, Reasoning: 7, CostUSD: "0.5"},
+			}},
+		},
+	}
+	r.TotalMessages, r.UserMessages, r.AssistantMessages = 101, 102, 103
+	r.HumanPrompts, r.ToolResults, r.TextResponses, r.ToolCalls, r.ThinkingBlocks = 104, 105, 106, 107, 108
+	r.DurationMs = new(int64(109))
+	r.ModelsUsed = []string{"gpt-5"}
+	r.CompactionAuto, r.CompactionManual, r.CompactionAvgTimeMs = 110, 111, new(112)
+	r.TotalToolCalls, r.ToolErrorCount = 113, 114
+	r.ToolStats["shell"] = &ToolStats{Success: 99, Errors: 14}
+	r.FilesRead, r.FilesModified, r.LinesAdded, r.LinesRemoved, r.SearchCount = 115, 116, 117, 118, 119
+	r.LanguageBreakdown["python"] = 120
+	r.UserTurns, r.AssistantTurns = 121, 122
+	r.AvgAssistantTurnMs, r.AvgUserThinkingMs = new(int64(123)), new(int64(124))
+	r.TotalAssistantDurationMs, r.TotalUserDurationMs = new(int64(125)), new(int64(126))
+	r.AssistantUtilizationPct = new(12.7)
+	r.TotalAgentInvocations, r.TotalSkillInvocations = 128, 129
+	r.AgentStats["worker"] = &AgentStats{Success: 128}
+	r.SkillStats["lint"] = &SkillStats{Success: 128, Errors: 1}
+	r.TotalRedactions = 130
+	r.RedactionCounts["API_KEY"] = 130
+	r.Workflows = []WorkflowRun{{RunID: "run-pipe", AgentCount: 2, EstimatedUSD: "0.131", DurationMs: 132}}
+	r.ValidationErrorCount = 133 // not a card field: must not leak onto the wire
+
+	cards := r.ToCards("sess-pipeline", 777)
+	at := goldenTime(30)
+	cards.TokensV2.ComputedAt = at
+	cards.Session.ComputedAt = at
+	cards.Tools.ComputedAt = at
+	cards.CodeActivity.ComputedAt = at
+	cards.Conversation.ComputedAt = at
+	cards.AgentsAndSkills.ComputedAt = at
+	cards.Redactions.ComputedAt = at
+	cards.Workflows.ComputedAt = at
+	return cards
+}
+
+// TestToResponse_Golden pins the exact /analytics wire bytes produced by
+// Cards.ToResponse, so the card-layer refactor (x0zt) and later removals
+// (xsch) can prove the API response is unchanged. Regenerate with
+// `go test ./internal/analytics -run TestToResponse_Golden -update` only for
+// an intended wire change.
+func TestToResponse_Golden(t *testing.T) {
+	cases := []struct {
+		name  string
+		cards *Cards
+	}{
+		{"full", goldenFullCards()},
+		{"hidden_and_coerced", goldenHiddenAndCoercedCards()},
+		{"partial", goldenPartialCards()},
+		{"empty", &Cards{}},
+		{"pipeline", goldenPipelineCards()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := json.MarshalIndent(tc.cards.ToResponse(), "", "  ")
+			if err != nil {
+				t.Fatalf("marshal ToResponse: %v", err)
+			}
+			got = append(got, '\n')
+			path := filepath.Join("testdata", "analytics_response", tc.name+".json")
+			if *updateGolden {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, got, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read golden %s (run with -update to create): %v", path, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("ToResponse wire bytes for %q differ from %s\n--- got ---\n%s\n--- want ---\n%s", tc.name, path, got, want)
+			}
+		})
+	}
+}
+
+// TestComputeResult_NoPromotedNameCollisions asserts that no field name occurs
+// twice anywhere in ComputeResult's flattened field tree. ComputeResult embeds
+// the per-card Data types, so two of them declaring the same name would make
+// the promoted field ambiguous (a compile error only where it is accessed;
+// silent where it is not), and a name at two depths would make the shallower
+// one silently win.
+func TestComputeResult_NoPromotedNameCollisions(t *testing.T) {
+	seen := make(map[string]string) // field name -> path where first seen
+	var walk func(typ reflect.Type, path string)
+	walk = func(typ reflect.Type, path string) {
+		for f := range typ.Fields() {
+			at := path + "." + f.Name
+			if prev, dup := seen[f.Name]; dup {
+				t.Errorf("field name %q appears at both %s and %s", f.Name, prev, at)
+			} else {
+				seen[f.Name] = at
+			}
+			if f.Anonymous && f.Type.Kind() == reflect.Struct {
+				walk(f.Type, at)
+			}
+		}
+	}
+	walk(reflect.TypeFor[ComputeResult](), "ComputeResult")
+	if len(seen) == 0 || !strings.HasPrefix(seen["TokensV2"], "ComputeResult.") {
+		t.Fatalf("reflection walk found no ComputeResult fields: %v", seen)
+	}
+}
