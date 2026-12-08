@@ -291,6 +291,23 @@ jobs:
       - name: Validate dev-infra compose
         run: docker compose -f docker-compose.infra.yml config -q
 
+      # Self-host (root) and dev-infra compose each define the shared infra
+      # services, so an image bump must land in both. `migrate` is excluded:
+      # root runs the app image, dev-infra builds the migrate-runner target.
+      - name: Shared infra images match between root and dev-infra compose
+        run: |
+          root=$(docker compose config --format json)
+          infra=$(docker compose -f docker-compose.infra.yml config --format json)
+          for svc in postgres minio minio-setup; do
+            a=$(jq -r --arg s "$svc" '.services[$s].image' <<<"$root")
+            b=$(jq -r --arg s "$svc" '.services[$s].image' <<<"$infra")
+            if [ "$a" = "null" ] || [ "$a" != "$b" ]; then
+              echo "::error::$svc image drift: root=$a infra=$b"
+              exit 1
+            fi
+          done
+          echo "postgres, minio, minio-setup images match"
+
   # Builds the Starlight docs site so broken MDX or sidebar entries fail the PR
   # rather than docs-deploy.yml after merge. No secrets: CF_ANALYTICS_TOKEN is
   # opt-in (docs/astro.config.mjs) and only the deploy workflow sets it.
