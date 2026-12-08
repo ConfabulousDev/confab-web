@@ -217,6 +217,7 @@ MAX_USERS=0
 |----------|-------------|
 | `SHARE_ALL_SESSIONS_TO_AUTHENTICATED` | Set to `true` to make every session visible to all authenticated users. Useful for small teams that want full transparency. See [Sharing](/features/sharing/). |
 | `ENABLE_SHARE_CREATION` | Set to `true` to allow users to create external share links. |
+| `SHARE_DAILY_QUOTA` | Per-user cap on shares created in a rolling 24h window (default `100`). The share-creation endpoint returns 429 once a user exceeds it. Set to `0` to disable the cap. |
 | `MAX_USERS` | Maximum registered users (default `50`). Set to `0` to block new registrations. |
 | `SUPER_ADMIN_EMAILS` | Comma-separated emails with access to the admin panel at `/admin/users`. |
 | `ENABLE_ORG_ANALYTICS` | Set to `true` to expose org-wide per-user analytics (`/admin/...`) to every authenticated user — same visibility model as `SHARE_ALL_SESSIONS_TO_AUTHENTICATED`. See [Organization analytics](/features/organization-analytics/) for the privacy implications. |
@@ -254,9 +255,27 @@ RESEND_API_KEY=re_xxxxxxxxxxxx
 EMAIL_FROM_ADDRESS=noreply@example.com
 ```
 
-See [Configuration](/self-hosting/configuration/) for additional email settings (rate limits, display name, support email).
+See [Configuration](/self-hosting/configuration/) for additional email settings (rate limits, display name).
 
-## 9. Upgrading
+To change the support address shown in the UI (default `support@example.com`), set `SUPPORT_EMAIL` in `.env`. It applies whether or not email is enabled.
+
+## 9. Connect the CLI
+
+Install the [confab CLI](https://github.com/ConfabulousDev/confab) on each developer machine. The install script fetches prebuilt binaries from [GitHub Releases](https://github.com/ConfabulousDev/confab/releases):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ConfabulousDev/confab/main/install.sh | bash
+```
+
+Then point it at your instance:
+
+```bash
+confab setup --backend-url https://confab.example.com
+```
+
+Start a Claude Code, Codex, Cursor, or OpenCode session and it appears in your dashboard automatically. See [CLI](/cli/overview/) for the other commands.
+
+## 10. Upgrading
 
 When a new version is released:
 
@@ -275,7 +294,7 @@ Migrations are idempotent — safe to run multiple times. The `migrate` service 
 
 **Invalid numbers and durations now stop startup.** Since the release that introduced strict config parsing, a numeric or duration environment variable that is set but invalid stops the server and worker at startup with an error naming the variable. Previously most such values were silently replaced by the default. Before upgrading, check `PORT`, `HTTP_READ_TIMEOUT` / `HTTP_WRITE_TIMEOUT` (durations need a unit, e.g. `30s`), `SESSION_IDLE_TIMEOUT`, `MAX_USERS`, `EMAIL_RATE_LIMIT_PER_HOUR`, `DB_CONN_MAX_IDLE_TIME`, `PRICING_REFRESH_INTERVAL`, the `WORKER_*` intervals and thresholds, and `SMART_RECAP_MAX_*_TOKENS`. See the [configuration reference](/self-hosting/configuration/) for the rule.
 
-## 10. Security checklist
+## 11. Security checklist
 
 Before exposing your instance to the internet:
 
@@ -306,7 +325,7 @@ The redirect URL in your OAuth provider's settings must exactly match the enviro
 - Set `S3_USE_SSL` to `false` for local MinIO, `true` for external providers.
 - Ensure the bucket exists. The `minio-setup` service creates it automatically for local MinIO.
 
-### "No authentication methods enabled"
+### Server exits with "no authentication method configured"
 
 At least one auth method must be configured. Set `AUTH_PASSWORD_ENABLED=true` or configure an OAuth/OIDC provider.
 
@@ -316,7 +335,7 @@ The instance detected production intent (an `https://` URL, or `INSECURE_DEV_MOD
 
 ### Cookies not persisting / login loop
 
-Without HTTPS, you must set `INSECURE_DEV_MODE=true`. In production, use HTTPS and ensure `INSECURE_DEV_MODE` is `false`.
+Without HTTPS, you must set `INSECURE_DEV_MODE=true`. In production, use HTTPS (see [HTTPS with Caddy](#3-https-with-caddy)) and ensure `INSECURE_DEV_MODE` is `false`.
 
 ### Database connection refused
 

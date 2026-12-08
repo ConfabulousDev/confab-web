@@ -41,14 +41,14 @@ func main() {
 		return
 	}
 
-	// Start pprof debug server if enabled (for memory/CPU profiling)
-	// Access via: fly proxy 6060:6060 -a confab-backend
-	if os.Getenv("ENABLE_PPROF") == "true" {
-		go startPprofServer()
-	}
-
 	// Load configuration from environment
 	config := loadConfig(os.LookupEnv)
+
+	// Start pprof debug server if enabled (for memory/CPU profiling). Server
+	// only: the worker returned above. Access via: fly proxy 6060:6060 -a confab-backend
+	if config.PprofEnabled {
+		go startPprofServer()
+	}
 
 	if config.OAuthConfig.InsecureDevMode {
 		logger.Warn("INSECURE_DEV_MODE=true: session cookies will not require HTTPS and HSTS is disabled — do NOT use in production")
@@ -193,6 +193,9 @@ type Config struct {
 	// on and no users exist (auth.BootstrapAdmin).
 	AdminBootstrapEmail    string
 	AdminBootstrapPassword string
+	// PprofEnabled (ENABLE_PPROF) starts the pprof debug server on
+	// 127.0.0.1:6060 (startPprofServer).
+	PprofEnabled bool
 }
 
 type EmailConfig struct {
@@ -450,6 +453,7 @@ func loadConfig(lookup lookupFunc) Config {
 		ShareAllSessions:       lookup.get("SHARE_ALL_SESSIONS_TO_AUTHENTICATED") == "true",
 		AdminBootstrapEmail:    lookup.get("ADMIN_BOOTSTRAP_EMAIL"),
 		AdminBootstrapPassword: adminBootstrapPassword,
+		PprofEnabled:           lookup.get("ENABLE_PPROF") == "true",
 		EmailConfig: EmailConfig{
 			Enabled:          emailEnabled,
 			APIKey:           resendAPIKey,

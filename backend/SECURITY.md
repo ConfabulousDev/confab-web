@@ -1,6 +1,6 @@
 # Security Guide
 
-Complete security documentation for the Confab backend application. This document consolidates all security features, configurations, and best practices. For the canonical environment variable reference see [`../CONFIGURATION.md`](../CONFIGURATION.md).
+Complete security documentation for the Confab backend application. This document consolidates all security features, configurations, and best practices. For the canonical environment variable reference see the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/).
 
 ## Table of Contents
 
@@ -81,7 +81,7 @@ Confab implements defense-in-depth with multiple security layers:
 - `GET /auth/logout` — terminates session
 - `POST /auth/password/login`, `POST /auth/password/register` — password auth (when `AUTH_PASSWORD_ENABLED=true`)
 
-**Configuration:** see [`../CONFIGURATION.md`](../CONFIGURATION.md) for the full env-var reference (per-provider `*_CLIENT_ID` / `*_CLIENT_SECRET` / `*_REDIRECT_URL`).
+**Configuration:** see the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/#authentication) for the full env-var reference (per-provider `*_CLIENT_ID` / `*_CLIENT_SECRET` / `*_REDIRECT_URL`).
 
 **Security features:**
 - ✅ State parameter validation (CSRF protection)
@@ -648,7 +648,7 @@ list of headers your edge actually sets; any header not in the list is ignored
 - Behind nginx setting `X-Real-IP`: `TRUSTED_PROXY_HEADERS=X-Real-IP`
 
 Header names are matched case-insensitively. When unset, behavior is unchanged
-(trust all headers). See [`CONFIGURATION.md`](../CONFIGURATION.md).
+(trust all headers). See the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/#core-settings).
 
 ### Response Headers
 
@@ -783,7 +783,7 @@ go test -v ./internal/ratelimit -run TestRateLimit
 
 ### Environment Variables
 
-See [`../CONFIGURATION.md`](../CONFIGURATION.md) for the canonical reference. The security-critical settings are:
+See the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/) for the canonical reference. The security-critical settings are:
 
 - `CSRF_SECRET_KEY` — must be ≥ 32 chars; required.
 - `DATABASE_URL` — should use `sslmode=require` (or stricter) in production.
@@ -794,7 +794,7 @@ See [`../CONFIGURATION.md`](../CONFIGURATION.md) for the canonical reference. Th
 
 Note: web sessions use a cryptographically random 32-byte session ID per session; there is no app-wide `SESSION_SECRET` to configure.
 
-For optional settings (email allow-list, S3 credentials, `STATIC_FILES_DIR`, `ENABLE_PPROF` — bound to `localhost:6060` only, never publicly exposed), see [`../CONFIGURATION.md`](../CONFIGURATION.md).
+For optional settings (email allow-list, S3 credentials, `STATIC_FILES_DIR`, `ENABLE_PPROF` — web server only, bound to `127.0.0.1:6060`, never publicly exposed), see the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/).
 
 > **MinIO defaults:** local Docker Compose examples use `minioadmin/minioadmin`.
 > These are the upstream MinIO demo credentials — **change them before any

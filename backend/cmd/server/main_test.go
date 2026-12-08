@@ -434,6 +434,24 @@ func TestLoadConfig_FatalsWhenFrontendURLIsOnlySlashes(t *testing.T) {
 	}
 }
 
+// ENABLE_PPROF is read by loadConfig like every other server bool: only the
+// literal "true" enables it.
+func TestLoadConfig_PprofEnabledOnlyForLiteralTrue(t *testing.T) {
+	for _, c := range []struct {
+		val  string
+		want bool
+	}{{"", false}, {"false", false}, {"1", false}, {"TRUE", false}, {"true", true}} {
+		t.Run(c.val, func(t *testing.T) {
+			env := testEnv{}
+			env.setRequired()
+			env.Setenv("ENABLE_PPROF", c.val)
+			if got := loadConfig(env.lookup).PprofEnabled; got != c.want {
+				t.Errorf("PprofEnabled = %v, want %v (ENABLE_PPROF=%q)", got, c.want, c.val)
+			}
+		})
+	}
+}
+
 func TestBuildPprofMux_RoutesEachRegisteredEndpoint(t *testing.T) {
 	// /debug/pprof/profile (30s CPU profile) and /debug/pprof/trace are
 	// intentionally excluded: they are long-running, and their registration

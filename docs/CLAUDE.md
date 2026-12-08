@@ -42,15 +42,13 @@ When adding a page, also wire it into the sidebar tree in `docs/astro.config.mjs
 
 ## Source-of-truth handling
 
-Several pages are derived from canonical docs that live at the repo root or under `backend/`. Keep them in sync by hand when the source changes:
+| Topic | Canonical source | Other copies |
+|---|---|---|
+| Environment variables | `self-hosting/configuration.md` | Root `CONFIGURATION.md` is a link stub. `backend/cmd/server/README.md` keeps only contributor behaviour notes. `.env.example` (root, self-host) and `backend/.env.example` (dev) are templates. |
+| Deployment walkthrough | `self-hosting/deploy.md` | Root `SELF-HOSTING.md` is a link stub. |
+| HTTP API | `backend/API.md` | `api/overview.md` links into it, not duplicated. |
 
-| Docs site page | Canonical source |
-|---|---|
-| `self-hosting/configuration.md` | `CONFIGURATION.md` (ported in full) |
-| `self-hosting/deploy.md` | `SELF-HOSTING.md` (ported in full) |
-| `api/overview.md` | `backend/API.md` (links into, not duplicated) |
-
-When changing `CONFIGURATION.md` or `SELF-HOSTING.md`, update the corresponding docs site page in the same PR. `backend/API.md` is the canonical reference for HTTP details; the docs site overview only adds structure on top.
+Edit the site page, never the root stubs. When adding or changing an env var, update `configuration.md` and the relevant `.env.example`, and derive each "Applies to" line from the code (`loadConfig` in `backend/cmd/server/main.go` for the server, `runWorker` in `worker.go` for the worker), not from the old docs. Repo files link to the published pages (`https://code-docs.confabulous.dev/self-hosting/...`); Starlight anchors keep heading numbers (`## 1. Quickstart` → `#1-quickstart`).
 
 ## CLI behaviour claims
 
