@@ -33,7 +33,7 @@ Self-hosted analytics for your Claude Code, Codex, Cursor, and OpenCode sessions
 
 ## Quickstart
 
-Run your own instance in under a minute with the [Self-Hosting Guide](SELF-HOSTING.md#quickstart): clone the repo, `docker compose up -d`, and the dashboard is live at [http://localhost:8080](http://localhost:8080) (`admin@local.dev` / `localdevpassword`).
+Run your own instance in under a minute with the [deployment walkthrough](https://code-docs.confabulous.dev/self-hosting/deploy/#1-quickstart): clone the repo, `docker compose up -d`, and the dashboard is live at [http://localhost:8080](http://localhost:8080) (`admin@local.dev` / `localdevpassword`).
 
 Developing against the code? See [Local Development](#local-development).
 
@@ -64,15 +64,15 @@ Start a Claude Code, Codex, Cursor, or OpenCode session — it appears in the da
 
 ## Self-Hosting
 
-See the [Self-Hosting Guide](SELF-HOSTING.md) for complete deployment instructions including HTTPS setup, authentication options, and production hardening.
+See the [deployment walkthrough](https://code-docs.confabulous.dev/self-hosting/deploy/) for complete deployment instructions including HTTPS setup, authentication options, and production hardening.
 
 ## Configuration
 
-Configuration is simple — everything is controlled through environment variables. See [CONFIGURATION.md](CONFIGURATION.md) for the full reference.
+Configuration is simple — everything is controlled through environment variables. See the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/) for the full list.
 
 ## Deploying to a Cloud Host
 
-- **VPS + Docker Compose + Caddy** — follow the [Self-Hosting Guide](SELF-HOSTING.md).
+- **VPS + Docker Compose + Caddy** — follow the [deployment walkthrough](https://code-docs.confabulous.dev/self-hosting/deploy/).
 - **Fly.io + Neon** — [`deploy-to-fly.sh`](deploy-to-fly.sh) and [`fly.toml`](fly.toml) power [code.confabulous.dev](https://code.confabulous.dev), the production reference deployment.
 
 ## Developer Docs
@@ -80,8 +80,8 @@ Configuration is simple — everything is controlled through environment variabl
 ### Project Guides
 
 - [`CLAUDE.md`](CLAUDE.md) -- Development workflow, testing, coding conventions
-- [`CONFIGURATION.md`](CONFIGURATION.md) -- Full environment variable reference
-- [`SELF-HOSTING.md`](SELF-HOSTING.md) -- Deployment, HTTPS, auth setup, production hardening
+- [Configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/) -- Full environment variable reference (docs site; source in `docs/src/content/docs/self-hosting/`)
+- [Deployment walkthrough](https://code-docs.confabulous.dev/self-hosting/deploy/) -- Deployment, HTTPS, auth setup, production hardening (docs site)
 
 ### Backend
 
@@ -130,7 +130,7 @@ confab-web/
 ├── docker-compose.infra.yml # Local dev infrastructure only (Postgres + MinIO + migrate)
 ├── .env.example             # Self-host config template (copy to .env)
 ├── Caddyfile                # Reverse proxy for the HTTPS (caddy) profile
-├── CONFIGURATION.md         # Full configuration reference
+├── docs/                    # User-facing docs site (Starlight), incl. the self-hosting and configuration pages
 ├── backend/               # Backend service (Go)
 │   ├── cmd/server/       # Server entry point
 │   ├── internal/         # Internal packages

@@ -8,7 +8,8 @@
 #   make up                                                    # same, shorter
 #
 # It does NOT run the app itself. The root `docker-compose.yml` is the canonical
-# self-host deploy stack (full app from the prebuilt image) — see SELF-HOSTING.md.
+# self-host deploy stack (full app from the prebuilt image) — see
+# https://code-docs.confabulous.dev/self-hosting/deploy/
 #
 # The postgres, minio and minio-setup images must match the root file's; CI's
 # compose-lint job fails on drift, so bump a tag in both files together.

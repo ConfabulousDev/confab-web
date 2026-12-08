@@ -5,7 +5,7 @@ description: All environment variables that control Confabulous Code's behavior.
 
 All configuration is via environment variables, set in `docker-compose.yml` or your platform's equivalent. The backend runs as either `./server` (web) or `./server worker` (background analytics). Which mode each variable applies to is noted per section.
 
-See [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/main/backend/.env.example) for a copy-paste-ready template.
+For a Docker Compose deployment, the root [`.env.example`](https://github.com/ConfabulousDev/confab-web/blob/main/.env.example) is a copy-paste-ready template; for local development, use [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/main/backend/.env.example). This table describes the server binary; the bundled `docker-compose.yml` supplies its own defaults for some variables (for example `FRONTEND_URL=http://localhost:8080`).
 
 **Numbers and durations are validated at startup.** Every numeric or duration variable below is checked when the server or worker starts. Unset means the documented default; a value that is set but invalid (not a number, out of range, or a duration without a unit) stops the process with an error naming the variable, for example `invalid env var var=HTTP_WRITE_TIMEOUT value=30 want="a duration > 0 with a unit, e.g. 30s or 48h"`. Durations use Go syntax with a unit: `30s`, `90m`, `48h` (there is no `d` unit, so 30 days is `720h`).
 
@@ -17,9 +17,9 @@ See [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/m
 |----------|---------|----------|-------------|
 | `PORT` | `8080` | No | HTTP server port |
 | `BACKEND_URL` | `http://localhost:8080` | No | Public URL of the backend; used for CLI device-code authorization flow |
-| `FRONTEND_URL` | `http://localhost:5173` | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL. A trailing slash is ignored |
-| `ALLOWED_ORIGINS` | `http://localhost:5173` | Yes | Comma-separated list of allowed CORS origins |
-| `STATIC_FILES_DIR` | `/app/static` | No | Directory for serving the built frontend |
+| `FRONTEND_URL` | *(none)* | Yes | Public URL of the frontend; used for OAuth redirects, email links, CORS, and the absolute link-preview image URL. A trailing slash is ignored. The server exits at startup if it is unset |
+| `ALLOWED_ORIGINS` | *(none)* | Yes | Comma-separated list of allowed CORS origins. The server exits at startup if it is unset or contains `*` (cookie sessions need an explicit origin list) |
+| `STATIC_FILES_DIR` | *(none; the Docker image sets `/app/static`)* | No | Directory of the built frontend to serve. When unset, the server serves only the API |
 | `CSRF_SECRET_KEY` | *(none)* | Yes | Required server secret; must be at least 32 characters. Despite the name, it does not sign CSRF tokens: CSRF protection uses Fetch Metadata/Origin checks and needs no secret. It keys the HMAC that derives the demo identity's shared session cookie (`DEMO_IDENTITY_EMAIL`). Set a unique random value anyway; the server refuses to start with a template default once it detects production intent |
 | `INSECURE_DEV_MODE` | `false` | No | Set to `true` to disable secure-cookie requirements (local dev without HTTPS) |
 | `TRUSTED_PROXY_HEADERS` | *(all)* | No | Comma-separated list of proxy header names to honor for client-IP extraction (e.g. `Fly-Client-IP,CF-Connecting-IP`). When unset, all known proxy headers are trusted. Set this to only the header your edge proxy sets so attackers can't spoof other headers to bypass IP rate limits. |
@@ -32,6 +32,7 @@ See [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/m
 |----------|---------|----------|-------------|
 | `DATABASE_URL` | *(none)* | Yes | PostgreSQL connection string (e.g. `postgres://user:pass@host:5432/confab?sslmode=disable`) |
 | `MIGRATE_DATABASE_URL` | Falls back to `DATABASE_URL` | No | Separate connection string for running migrations with an elevated database user |
+| `DB_CONN_MAX_IDLE_TIME` | *(none; no limit)* | No | Maximum time a pooled connection may sit idle before being closed. Setting this (e.g. `1m`) lets managed Postgres providers with autosuspend (e.g. Neon) actually suspend compute between bursts of activity. Leave unset for self-hosted plain Postgres, which has no autosuspend to earn back. |
 
 ## Storage
 
@@ -43,7 +44,7 @@ See [`backend/.env.example`](https://github.com/ConfabulousDev/confab-web/blob/m
 | `AWS_ACCESS_KEY_ID` | *(none)* | Yes | S3/MinIO access key |
 | `AWS_SECRET_ACCESS_KEY` | *(none)* | Yes | S3/MinIO secret key |
 | `BUCKET_NAME` | *(none)* | Yes | S3/MinIO bucket name |
-| `S3_USE_SSL` | `true` | No | Use SSL for S3 connections; set to `false` for local MinIO |
+| `S3_USE_SSL` | `true` | No | Use SSL for S3 connections; set to `false` for local MinIO. Only the exact value `false` turns SSL off |
 
 ## Authentication
 
@@ -120,7 +121,7 @@ Email is enabled when both `RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` are set.
 | `EMAIL_FROM_ADDRESS` | *(none)* | If email enabled | Sender email address |
 | `EMAIL_FROM_NAME` | `Confabulous Code` | No | Sender display name |
 | `EMAIL_RATE_LIMIT_PER_HOUR` | `100` | No | Per-user email rate limit |
-| `SUPPORT_EMAIL` | *(none)* | No | Support email shown in UI |
+| `SUPPORT_EMAIL` | `support@example.com` | No | Support email shown in the UI |
 
 ## Smart recaps
 
@@ -136,8 +137,8 @@ AI-powered session summaries, generated by Anthropic or OpenAI. Requires an [Ant
 | `OPENAI_API_KEY` | *(none)* | If provider is `openai` | OpenAI API key |
 | `SMART_RECAP_MODEL` | *(none)* | If smart recaps enabled | Model for the selected provider (e.g. `claude-haiku-4-5-20251001` or `gpt-6-luna`) |
 | `SMART_RECAP_QUOTA_LIMIT` | `0` (unlimited) | No | Per-user monthly generation cap. Positive integer enforces a limit; `0` or omitted means unlimited. |
-| `SMART_RECAP_MAX_OUTPUT_TOKENS` | `1000` | No | Maximum LLM output tokens per recap |
-| `SMART_RECAP_MAX_TRANSCRIPT_TOKENS` | `50000` | No | Maximum input tokens per transcript (~chars/4) |
+| `SMART_RECAP_MAX_OUTPUT_TOKENS` | `1000` | No | Maximum LLM output tokens per recap; `0` means the default |
+| `SMART_RECAP_MAX_TRANSCRIPT_TOKENS` | `50000` | No | Maximum input tokens per transcript (~chars/4); `0` means the default |
 
 If `SMART_RECAP_ENABLED=true` but the selected provider's API key or `SMART_RECAP_MODEL` is missing, smart recaps stay disabled and the server and worker log a startup warning naming the missing variable. Switching providers does not regenerate existing recaps.
 
@@ -155,7 +156,7 @@ With the `anthropic` provider, smart recaps use structured outputs with extended
 
 ## Instance customization
 
-*Applies to: web server*
+*Applies to: web server (`ENABLE_SAAS_FOOTER` is also read by the worker, for model pricing)*
 
 Sharing behavior and UI customization.
 
@@ -165,18 +166,18 @@ Sharing behavior and UI customization.
 | `ENABLE_SHARE_CREATION` | `false` | No | Enable share link creation |
 | `SHARE_DAILY_QUOTA` | `100` | No | Per-user cap on shares created in a rolling 24h window; the creation endpoint returns 429 once a user exceeds it. Set to `0` to disable the cap. |
 | `ENABLE_ORG_ANALYTICS` | `false` | No | Enable the [Organization Analytics view](/features/organization-analytics/) — per-user aggregated cost and usage across the whole org. **Every authenticated user can see every other user's totals**, so only enable for trusted-team deployments. |
-| `ENABLE_SAAS_FOOTER` | `false` | No | Show the SaaS footer (GitHub, Discord, Help links, copyright) and serve the code.confabulous.dev legal pages (`/policies`, `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/acceptable-use`; they 404 when off); off by default for self-hosted |
+| `ENABLE_SAAS_FOOTER` | `false` | No | Show the SaaS footer (GitHub, Discord, Help links, copyright) and serve the code.confabulous.dev legal pages (`/policies`, `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/acceptable-use`; they 404 when off); off by default for self-hosted. **Also turns off [model pricing](#model-pricing) fetching in both the server and the worker**, freezing prices at the build's embedded table (the managed instance is the price source), and implies `DISABLE_UPDATE_CHECK=true` |
 | `DISABLE_UPDATE_CHECK` | `false` | No | Suppress the in-product "Update available" badge (skips the periodic GitHub release check). Useful for air-gapped deployments. Implicitly `true` when `ENABLE_SAAS_FOOTER=true`, since SaaS users can't self-upgrade. |
 
 ## Model pricing
 
-*Applies to: web server, worker*
+*Applies to: web server and worker*
 
-Model token prices are no longer baked into the build — the backend pulls the latest price table from code.confabulous.dev so a self-hosted instance picks up new prices (and new models within an existing provider) without a redeploy. The fetch is best-effort: if the source is unreachable, invalid, or older than the build's embedded table, the embedded table is used. The managed instance auto-disables this (it is the source).
+Model token prices are no longer baked into the build — the backend pulls the latest price table from code.confabulous.dev so a self-hosted instance picks up new prices (and new models within an existing provider) without a redeploy. The fetch is best-effort: if the source is unreachable, invalid, or older than the build's embedded table, the embedded table is used. `ENABLE_SAAS_FOOTER=true` turns fetching off (the managed instance is the source).
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
-| `PRICING_SOURCE_URL` | `https://code.confabulous.dev/api/v1/pricing` | No | Where to pull the latest model price table from. Set to empty (`PRICING_SOURCE_URL=`) to disable fetching and use the embedded table only (air-gapped deployments). |
+| `PRICING_SOURCE_URL` | `https://code.confabulous.dev/api/v1/pricing` | No | Where to pull the latest model price table from. Set to empty (`PRICING_SOURCE_URL=`) to disable fetching and use the embedded table only (air-gapped deployments). Ignored when `ENABLE_SAAS_FOOTER=true`, which always disables fetching. |
 | `PRICING_REFRESH_INTERVAL` | `2h` | No | How often to refresh the price table (Go duration, e.g. `2h`, `90m`). Failures are retried after 15 minutes. |
 
 ## Worker
@@ -190,7 +191,7 @@ Precomputes analytics and smart recaps in the background.
 | `WORKER_POLL_INTERVAL` | `30m` | No | How often to check for stale sessions |
 | `WORKER_MAX_SESSIONS` | *(none)* | Yes | Maximum sessions to process per cycle, per bucket (analytics cards, smart recap, title repair). Must be a positive integer; the worker refuses to start without it. `docker-compose.yml` sets `10`. |
 | `WORKER_MAX_SEARCH_INDEX_SESSIONS` | `200` | No | Maximum sessions to (re)build the search index for per cycle (search indexing is cheap, so this is higher than `WORKER_MAX_SESSIONS`) |
-| `WORKER_DRY_RUN` | `false` | No | Log what would be done without actually processing |
+| `WORKER_DRY_RUN` | `false` | No | Set to `true` or `1` to log what would be done without actually processing |
 | `WORKER_SHARE_RETENTION` | `720h` | No | Each cycle, physically delete shares that have been expired longer than this. Use Go duration units (h/m/s only — `720h` = 30 days; `30d` is **not** accepted and stops the worker at startup). Skipped in dry-run. |
 
 ### Sessions that keep failing
@@ -218,12 +219,12 @@ Controls when sessions need recomputation. `WORKER_REGULAR_*` = analytics cards,
 
 ## Observability
 
-*Applies to: web server and worker*
+*Applies to: web server and worker (`ENABLE_PPROF`: web server only)*
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
 | `LOG_LEVEL` | `info` | No | Log level: `debug`, `info`, `warn`, `error` |
-| `ENABLE_PPROF` | `false` | No | Enable pprof profiling server on `localhost:6060` |
+| `ENABLE_PPROF` | `false` | No | Set to `true` to start a pprof profiling server on `127.0.0.1:6060` (web server only; the worker ignores it) |
 
 ## HTTP tuning
 

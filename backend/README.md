@@ -45,7 +45,7 @@ Backend-specific notes:
 
 ### Environment Variables
 
-See [`../CONFIGURATION.md`](../CONFIGURATION.md) for the full environment variable reference. [`.env.example`](.env.example) is a copy-paste-ready template for local development.
+See the [configuration reference](https://code-docs.confabulous.dev/self-hosting/configuration/) for the full environment variable reference. [`.env.example`](.env.example) is a copy-paste-ready template for local development.
 
 ## API Endpoints
 
