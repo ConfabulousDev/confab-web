@@ -41,11 +41,11 @@ func TestNewComputeResultInitializesEveryMap(t *testing.T) {
 }
 
 func TestCodexComputeWithNoRolloutsReturnsEmptyMapsNotNull(t *testing.T) {
-	assertStoredMapsAreEmptyObjects(t, ComputeFromCodexRollout(context.Background(), nil))
+	assertStoredMapsAreEmptyObjects(t, computeFromCodexRollout(context.Background(), nil))
 }
 
 func TestCodexComputeWithNilMainRolloutReturnsEmptyMapsNotNull(t *testing.T) {
-	assertStoredMapsAreEmptyObjects(t, ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{nil}))
+	assertStoredMapsAreEmptyObjects(t, computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{nil}))
 }
 
 func TestOpenCodeComputeWithNoRolloutsReturnsEmptyMapsNotNull(t *testing.T) {
@@ -57,7 +57,7 @@ func TestOpenCodeComputeWithEmptyMainRolloutReturnsEmptyMapsNotNull(t *testing.T
 }
 
 func TestCursorComputeWithNoRolloutsReturnsEmptyMapsNotNull(t *testing.T) {
-	assertStoredMapsAreEmptyObjects(t, ComputeFromCursorRollout(context.Background(), nil, cursorSessionMeta{}))
+	assertStoredMapsAreEmptyObjects(t, computeFromCursorRollout(context.Background(), nil, cursorSessionMeta{}))
 }
 
 func TestOpenCodeComputeCardsWithForeignRolloutReturnsEmptyMapsNotNull(t *testing.T) {

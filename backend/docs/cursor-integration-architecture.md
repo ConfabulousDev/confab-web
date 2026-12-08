@@ -154,7 +154,7 @@ and returns `""` when the block's whole trimmed content was the placeholder, so 
 `[REDACTED]`-only assistant turn omits its assistant row while its `tool_use` rows
 still render. It is applied everywhere assistant text is surfaced:
 `normalizeCursorLines` (frontend display + Cmd-F search), `extractCursorSearchText`
-(backend search index), and `joinCursorText` / `PrepareCursorTranscript` (backend
+(backend search index), and `joinCursorText` / `prepareCursorTranscript` (backend
 smart recap).
 
 The contrast with the Confab CLI `[REDACTED:TYPE]` marker is deliberate and
@@ -231,7 +231,7 @@ rather than nothing:
   in. Far-future values are clamped/dropped (sort-order-abuse guard).
 - **End anchor** = `last_message_at` (from `updatedAtMs`) ?? `last_sync_at`.
 - **Session duration** (`DurationMs`) = end − start, computed in
-  `analytics.ComputeFromCursorRollout` via `CursorSessionBounds`. It stays nil
+  `analytics.computeFromCursorRollout` via `cursorSessionMeta`. It stays nil
   when an anchor is missing or the window is non-positive — no invented or
   negative spans.
 - **Per-row display timestamps** are interpolated **frontend-side** (ce79) from

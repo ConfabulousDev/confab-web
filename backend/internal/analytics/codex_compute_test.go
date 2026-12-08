@@ -51,9 +51,9 @@ func minimalRollout() *codex.ParsedRollout {
 
 func TestComputeFromCodexRollout_HappyPath(t *testing.T) {
 	r := minimalRollout()
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	// Session counts.
 	if out.UserMessages != 1 {
@@ -102,9 +102,9 @@ func TestComputeFromCodexRollout_HappyPath(t *testing.T) {
 }
 
 func TestComputeFromCodexRollout_EmptyRollout(t *testing.T) {
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{{}})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{{}})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.UserMessages != 0 || out.AssistantMessages != 0 {
 		t.Errorf("expected all zero counts, got users=%d asst=%d", out.UserMessages, out.AssistantMessages)
@@ -118,11 +118,11 @@ func TestComputeFromCodexRollout_EmptyRollout(t *testing.T) {
 func TestComputeFromCodexRollout_OnlyEnvContext(t *testing.T) {
 	// Parser drops env-context-only messages, so this represents a rollout
 	// that, after parser stripping, has no user messages remaining.
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{{
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{{
 		Turns: []codex.Turn{{TurnID: "t1"}},
 	}})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.HumanPrompts != 0 {
 		t.Errorf("HumanPrompts = %d, want 0", out.HumanPrompts)
@@ -151,9 +151,9 @@ func TestComputeFromCodexRollout_ApplyPatch(t *testing.T) {
 			},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.FilesModified != 2 {
 		t.Errorf("FilesModified = %d, want 2", out.FilesModified)
@@ -193,9 +193,9 @@ func TestComputeFromCodexRollout_ApplyPatch_MissingEndPatch(t *testing.T) {
 			}},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.FilesModified != 1 {
 		t.Errorf("FilesModified = %d, want 1 (truncated envelope still counts the seen file)", out.FilesModified)
@@ -231,9 +231,9 @@ func TestComputeFromCodexRollout_ApplyPatch_ConsecutiveHeaders(t *testing.T) {
 			}},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.FilesModified != 3 {
 		t.Errorf("FilesModified = %d, want 3 (each header counts even without diff lines)", out.FilesModified)
@@ -277,9 +277,9 @@ func TestComputeFromCodexRollout_ApplyPatch_SingleSpaceContextLines(t *testing.T
 			}},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.FilesModified != 1 {
 		t.Errorf("FilesModified = %d, want 1", out.FilesModified)
@@ -298,9 +298,9 @@ func TestComputeFromCodexRollout_Compaction(t *testing.T) {
 			{ReplacementCount: 3},
 		},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.CompactionAuto != 1 {
 		t.Errorf("CompactionAuto = %d, want 1", out.CompactionAuto)
@@ -322,9 +322,9 @@ func TestComputeFromCodexRollout_TokenCost_GPT5(t *testing.T) {
 			TotalTokens:           12500,
 		},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 
 	// Adapter must subtract cached from input: uncached = 10000 - 4000 = 6000.
@@ -363,9 +363,9 @@ func TestComputeFromCodexRollout_UnknownModel(t *testing.T) {
 			TotalTokens:  1500,
 		},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if !v2Tot(out.TokensV2).Cost.IsZero() {
 		t.Errorf("TotalCostUSD = %s, want 0 for unknown model", v2Tot(out.TokensV2).Cost)
@@ -389,9 +389,9 @@ func TestComputeFromCodexRollout_AssistantTurns_MidStreamUserPrompts(t *testing.
 			},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.UserTurns != 2 {
 		t.Errorf("UserTurns = %d, want 2 (both user prompts counted)", out.UserTurns)
@@ -413,9 +413,9 @@ func TestComputeFromCodexRollout_Redactions_Recursive(t *testing.T) {
 			},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.TotalRedactions != 2 {
 		t.Errorf("TotalRedactions = %d, want 2", out.TotalRedactions)
@@ -441,9 +441,9 @@ func TestComputeFromCodexRollout_OrphanToolCallSkipped(t *testing.T) {
 			},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.TotalToolCalls != 0 {
 		t.Errorf("TotalToolCalls = %d, want 0 (orphan must be skipped)", out.TotalToolCalls)
@@ -470,9 +470,9 @@ func TestComputeFromCodexRollout_FailedTool(t *testing.T) {
 			},
 		}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.TotalToolCalls != 2 {
 		t.Errorf("TotalToolCalls = %d, want 2", out.TotalToolCalls)
@@ -510,7 +510,7 @@ func TestComputeFromCodexRollout_ParentFixture_PopulatesAgents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRollout: %v", err)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
 	if out.TotalAgentInvocations != 2 {
 		t.Errorf("TotalAgentInvocations = %d, want 2", out.TotalAgentInvocations)
 	}
@@ -538,7 +538,7 @@ func TestComputeFromCodexRollout_SkillFixture_PopulatesSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRollout: %v", err)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
 	if out.TotalSkillInvocations != 1 {
 		t.Errorf("TotalSkillInvocations = %d, want 1", out.TotalSkillInvocations)
 	}
@@ -560,7 +560,7 @@ func TestComputeFromCodexRollout_NoSpawnAgentInTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRollout: %v", err)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
 	if out.ToolStats["spawn_agent"] != nil {
 		t.Errorf("ToolStats[spawn_agent] = %+v, want nil (routed to AgentsAndSkills)",
 			out.ToolStats["spawn_agent"])
@@ -578,7 +578,7 @@ func TestComputeFromCodexRollout_NoWaitAgentInTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRollout: %v", err)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
 	if out.ToolStats["wait_agent"] != nil {
 		t.Errorf("ToolStats[wait_agent] = %+v, want nil (excluded from Tools card)",
 			out.ToolStats["wait_agent"])
@@ -598,7 +598,7 @@ func TestComputeFromCodexRollout_ConversationTimingUnchanged_NoSpawnFixture(t *t
 	if err != nil {
 		t.Fatalf("ParseRollout: %v", err)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout})
 	// Hard-coded baselines captured from main before CF-443. If any of these
 	// shift, CF-443 has inadvertently altered Conversation card behavior — fix
 	// the parser refactor, not the baseline.

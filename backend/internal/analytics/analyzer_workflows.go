@@ -15,7 +15,7 @@ import (
 //
 // Unlike the 8 card analyzers it is NOT a FileProcessor and is not in the
 // generic streaming processors slice: a run needs a runId per agent file plus a
-// non-transcript journal, so ComputeStreaming drives it explicitly via
+// non-transcript journal, so computeStreaming drives it explicitly via
 // ProcessAgent / ProcessJournal / Result. Runs group by the <runId> path
 // segment of subagents/workflows/<runId>/agent-<id>.jsonl (see
 // ExtractWorkflowRunID); runId is resolved by the caller and passed in, so the

@@ -7,7 +7,7 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 )
 
-// ComputeFromCodexRollout maps a parsed Codex rollout slice (main +
+// computeFromCodexRollout maps a parsed Codex rollout slice (main +
 // subagents, CF-403) onto the canonical ComputeResult shape. Per-card compute
 // logic lives in analyzer_<card>_codex.go; this orchestrator dispatches each
 // card with the appropriate aggregation rule. The Claude side mirrors with
@@ -47,7 +47,7 @@ import (
 //   - Redactions: per-rollout dispatch over parser-surfaced strings.
 //   - ValidationErrorCount: sums across rollouts so the frontend counter
 //     reflects the union of main + subagent parse anomalies.
-func ComputeFromCodexRollout(ctx context.Context, rollouts []*codex.ParsedRollout) *ComputeResult {
+func computeFromCodexRollout(ctx context.Context, rollouts []*codex.ParsedRollout) *ComputeResult {
 	result := newComputeResult()
 	if len(rollouts) == 0 || rollouts[0] == nil {
 		return result

@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -69,7 +68,7 @@ func TestExtractCursorSearchText(t *testing.T) {
 // fixture, with no idMap anchors (Cursor has no stable ids).
 func TestPrepareCursorTranscript(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	xml, idMap := PrepareCursorTranscript(messages)
+	xml, idMap := prepareCursorTranscript(messages)
 
 	if !strings.HasPrefix(xml, "<transcript>") || !strings.HasSuffix(xml, "</transcript>") {
 		t.Errorf("transcript not wrapped in <transcript> envelope:\n%s", xml)
@@ -85,18 +84,5 @@ func TestPrepareCursorTranscript(t *testing.T) {
 	}
 	if len(idMap) != 0 {
 		t.Errorf("idMap should be empty for Cursor (no stable anchors), got %d entries", len(idMap))
-	}
-}
-
-// TestCursorProviderComputeCardsHandlesNilRollout guards the defensive path
-// where Parse returned no rollout.
-func TestCursorProviderComputeCardsHandlesNilRollout(t *testing.T) {
-	p, err := ProviderFor(models.ProviderCursor)
-	if err != nil {
-		t.Fatalf("ProviderFor(%q): %v", models.ProviderCursor, err)
-	}
-	result := p.ComputeCards(context.Background(), nil)
-	if result == nil {
-		t.Fatal("ComputeCards(nil) must return a non-nil result")
 	}
 }

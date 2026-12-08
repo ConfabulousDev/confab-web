@@ -61,7 +61,7 @@ const (
 	cursorToolUpdateCurrentStep = "UpdateCurrentStep"
 )
 
-// ComputeFromCursorRollout maps a parsed Cursor session — the main transcript
+// computeFromCursorRollout maps a parsed Cursor session — the main transcript
 // plus any subagent rollouts uploaded as file_type='agent' (wc9t) — onto the
 // canonical ComputeResult shape. The slice convention is [main, ...subagents].
 //
@@ -83,7 +83,7 @@ const (
 // Per-row estimated timestamps for transcript display are NOT computed here:
 // they are interpolated frontend-side (ce79) from these same session bounds, so
 // there is only one estimator and stored JSONL is never mutated.
-func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, bounds cursorSessionMeta) *ComputeResult {
+func computeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, bounds cursorSessionMeta) *ComputeResult {
 	result := newComputeResult()
 
 	// tokens_v2 is always written. Cursor JSONL has no usage data, so the tree

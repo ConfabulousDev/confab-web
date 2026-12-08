@@ -602,7 +602,7 @@ export const AllCardsNarrow: Story = {
 
 /**
  * Codex session (CF-364). Exercises the provider-agnostic panel against
- * the shape ComputeFromCodexRollout produces — see codexAnalyticsFixture.ts
+ * the shape computeFromCodexRollout produces — see codexAnalyticsFixture.ts
  * for the full per-field rationale (gpt-5 models, cache_creation=0,
  * files_read=0, empty smart_recap message_ids, absent agents/redactions).
  */
@@ -617,7 +617,7 @@ export const CodexSession: Story = {
 
 /**
  * Cursor session (cd3z, st5f). Exercises the panel against the shape
- * ComputeFromCursorRollout produces and the analytics endpoint serves: zero
+ * computeFromCursorRollout produces and the analytics endpoint serves: zero
  * tokens / "0" cost (Cursor JSONL has no usage data), no tokens_v2 card
  * (empty by_provider is omitted from the wire), null durations (no timestamps),
  * Cursor's own tool names, and no smart_recap. Shows a subtle muted note (2qwe)

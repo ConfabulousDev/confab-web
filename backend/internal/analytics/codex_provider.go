@@ -45,17 +45,17 @@ func (p *codexProvider) Parse(ctx context.Context, input ParseInput) (Rollout, e
 
 func (p *codexProvider) ComputeCards(ctx context.Context, rollout Rollout) *ComputeResult {
 	r := rollout.(*codexRollout)
-	return ComputeFromCodexRollout(ctx, r.materialize(ctx))
+	return computeFromCodexRollout(ctx, r.materialize(ctx))
 }
 
 func (p *codexProvider) SearchText(ctx context.Context, rollout Rollout) string {
 	r := rollout.(*codexRollout)
-	return ExtractCodexUserMessagesText(r.materialize(ctx))
+	return extractCodexUserMessagesText(r.materialize(ctx))
 }
 
 func (p *codexProvider) PrepareTranscript(ctx context.Context, rollout Rollout) (string, map[int]string, error) {
 	r := rollout.(*codexRollout)
-	transcript, idMap := PrepareCodexTranscript(r.materialize(ctx))
+	transcript, idMap := prepareCodexTranscript(r.materialize(ctx))
 	return transcript, idMap, nil
 }
 

@@ -43,9 +43,9 @@ func TestComputeCodexTokens_TicketRollout_ReasoningNotAdded(t *testing.T) {
 		ReasoningOutputTokens: 6_002,
 		TotalTokens:           22_164_827,
 	})
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).Output != 35_123 {
 		t.Errorf("TotalOutput = %d, want 35,123 (wire output_tokens); reasoning must NOT be added", v2Tot(out.TokensV2).Output)
@@ -80,9 +80,9 @@ func TestComputeCodexTokens_OutputInvariantUnderReasoning(t *testing.T) {
 				ReasoningOutputTokens: tc.reasoning,
 				TotalTokens:           12000,
 			})
-			out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+			out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 			if out == nil {
-				t.Fatal("ComputeFromCodexRollout returned nil")
+				t.Fatal("computeFromCodexRollout returned nil")
 			}
 			if v2Tot(out.TokensV2).Output != fixedOutput {
 				t.Errorf("TotalOutput = %d, want %d (must be invariant to reasoning=%d)", v2Tot(out.TokensV2).Output, fixedOutput, tc.reasoning)
@@ -104,9 +104,9 @@ func TestComputeCodexTokens_DefensiveReasoningGreaterThanOutput(t *testing.T) {
 		ReasoningOutputTokens: 999,
 		TotalTokens:           110,
 	})
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).Output != 10 {
 		t.Errorf("TotalOutput = %d, want 10 (wire output_tokens; reasoning must never inflate)", v2Tot(out.TokensV2).Output)
@@ -131,9 +131,9 @@ func TestComputeCodexTokens_MultiRolloutReasoningExcluded(t *testing.T) {
 		ReasoningOutputTokens: 200,
 		TotalTokens:           2800,
 	})
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{main, sub})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{main, sub})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	const wantOutput int64 = 1500 + 800 // 2300; never 1500+400 + 800+200 = 2900
 	if v2Tot(out.TokensV2).Output != wantOutput {
@@ -169,7 +169,7 @@ func TestComputeCodexTokens_V2Tree(t *testing.T) {
 		},
 	}
 
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{main, sub})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{main, sub})
 	if out == nil || out.TokensV2 == nil {
 		t.Fatal("TokensV2 not populated")
 	}
@@ -243,7 +243,7 @@ func TestComputeCodexTokens_CacheWriteBilledAsSubsetOfInput(t *testing.T) {
 	if p, _ := LookupPricing(model); !p.CacheWrite.IsPositive() {
 		t.Fatalf("%s cacheWrite rate = %s; this test needs a non-zero rate", model, p.CacheWrite)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{codexModelRollout(model, codex.TokenUsage{
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{codexModelRollout(model, codex.TokenUsage{
 		InputTokens:           1000,
 		CachedInputTokens:     600,
 		CacheWriteInputTokens: 300,
@@ -251,7 +251,7 @@ func TestComputeCodexTokens_CacheWriteBilledAsSubsetOfInput(t *testing.T) {
 		TotalTokens:           1050,
 	})})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).Input != 100 {
 		t.Errorf("TotalInput = %d, want 100 (input - cached - cache_write)", v2Tot(out.TokensV2).Input)
@@ -292,14 +292,14 @@ func TestComputeCodexTokens_CacheWriteBilledAsSubsetOfInput(t *testing.T) {
 // ordinary input at 0 (never negative), and the write still bills in full.
 func TestComputeCodexTokens_CacheWriteClampsOrdinaryInputAtZero(t *testing.T) {
 	const model = "gpt-5.6-terra"
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{codexModelRollout(model, codex.TokenUsage{
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{codexModelRollout(model, codex.TokenUsage{
 		InputTokens:           500,
 		CachedInputTokens:     400,
 		CacheWriteInputTokens: 300,
 		OutputTokens:          10,
 	})})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).Input != 0 {
 		t.Errorf("TotalInput = %d, want 0 (ordinary input clamps, never negative)", v2Tot(out.TokensV2).Input)
@@ -321,14 +321,14 @@ func TestComputeCodexTokens_CacheWriteOnZeroRateModelBillsZero(t *testing.T) {
 	if p, _ := LookupPricing(model); !p.CacheWrite.IsZero() {
 		t.Fatalf("%s cacheWrite rate = %s; this test needs a zero rate", model, p.CacheWrite)
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{codexModelRollout(model, codex.TokenUsage{
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{codexModelRollout(model, codex.TokenUsage{
 		InputTokens:           1000,
 		CachedInputTokens:     200,
 		CacheWriteInputTokens: 300,
 		OutputTokens:          40,
 	})})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).Input != 500 {
 		t.Errorf("TotalInput = %d, want 500 (write tokens removed from ordinary input)", v2Tot(out.TokensV2).Input)
@@ -358,9 +358,9 @@ func TestComputeCodexTokens_CacheWriteSummedAcrossRollouts(t *testing.T) {
 		CacheWriteInputTokens: 700,
 		OutputTokens:          60,
 	})
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{main, sub})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{main, sub})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).CacheCreation != 2700 {
 		t.Errorf("TotalCacheCreation = %d, want 2700 (2000 + 700)", v2Tot(out.TokensV2).CacheCreation)

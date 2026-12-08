@@ -223,7 +223,7 @@ func makeAssistantMessageWithStopReason(uuid, timestamp, model string, inputToke
 }
 
 // ComputeFromJSONL is a test harness: it parses main-only JSONL content and
-// runs it through ComputeStreaming.
+// runs it through computeStreaming.
 func ComputeFromJSONL(ctx context.Context, content []byte) (*ComputeResult, error) {
 	// Build file collection (with empty agents for now)
 	fc, err := NewFileCollection(content)
@@ -235,7 +235,7 @@ func ComputeFromJSONL(ctx context.Context, content []byte) (*ComputeResult, erro
 }
 
 // ComputeFromFileCollection is a test harness: it runs an in-memory
-// FileCollection through ComputeStreaming, yielding its agents in order.
+// FileCollection through computeStreaming, yielding its agents in order.
 func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) *ComputeResult {
 	idx := 0
 	agentProvider := func(_ context.Context) (*TranscriptFile, error) {
@@ -247,7 +247,7 @@ func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) *Compute
 		return agent, nil
 	}
 
-	return ComputeStreaming(ctx, fc.Main, agentProvider, nil)
+	return computeStreaming(ctx, fc.Main, agentProvider, nil)
 }
 
 // requireV2CostReconciles asserts a tokens_v2 tree's total cost equals the sum

@@ -9,12 +9,12 @@ import (
 // string we surface to the search index.
 const codexToolArgPreviewBytes = 200
 
-// ExtractCodexUserMessagesText builds the Weight C search-index content for
+// extractCodexUserMessagesText builds the Weight C search-index content for
 // a Codex session: user messages, assistant final-phase text, and tool-call
 // summaries ("<tool_name> <args>") across all rollouts. Honors
 // maxUserMessagesBytes with UTF-8-safe truncation via searchTextBuilder
 // (shared with OpenCode).
-func ExtractCodexUserMessagesText(rollouts []*codex.ParsedRollout) string {
+func extractCodexUserMessagesText(rollouts []*codex.ParsedRollout) string {
 	if len(rollouts) == 0 {
 		return ""
 	}

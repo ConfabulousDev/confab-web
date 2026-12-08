@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"sort"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/codex"
@@ -75,14 +74,4 @@ func computeCodexSession(out *ComputeResult, rollouts []*codex.ParsedRollout) {
 	// Codex doesn't distinguish auto vs manual compaction — all are "auto".
 	out.CompactionAuto = totalCompactions
 	out.CompactionManual = 0
-}
-
-// sortedKeys returns the keys of m in sorted order.
-func sortedKeys(m map[string]struct{}) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

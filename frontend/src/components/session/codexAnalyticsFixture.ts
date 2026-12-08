@@ -1,6 +1,6 @@
 // Shared Codex analytics fixture for Storybook (CF-364).
 //
-// Mirrors what ComputeFromCodexRollout produces for a representative Codex
+// Mirrors what computeFromCodexRollout produces for a representative Codex
 // session, with the provider-specific shape that distinguishes it from Claude:
 //   - models_used contains GPT model strings (gpt-5);
 //   - tokens.cache_creation = 0 (OpenAI doesn't charge for cache writes);

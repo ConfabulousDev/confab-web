@@ -62,7 +62,7 @@ func TestExtractCursorSearchTextStripsUserQueryEnvelope(t *testing.T) {
 // XML carries the extracted prompt, not the raw envelope tags.
 func TestPrepareCursorTranscriptStripsUserQueryEnvelope(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	xml, _ := PrepareCursorTranscript(messages)
+	xml, _ := prepareCursorTranscript(messages)
 
 	if strings.Contains(xml, "<user_query>") || strings.Contains(xml, "&lt;user_query&gt;") {
 		t.Errorf("transcript must not contain the <user_query> envelope (raw or escaped):\n%s", xml)

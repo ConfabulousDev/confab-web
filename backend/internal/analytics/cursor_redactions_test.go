@@ -57,7 +57,7 @@ func TestExtractCursorSearchTextStripsRedacted(t *testing.T) {
 // no <assistant> element while its tool call still renders.
 func TestPrepareCursorTranscriptStripsRedacted(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	xml, _ := PrepareCursorTranscript(messages)
+	xml, _ := prepareCursorTranscript(messages)
 
 	if strings.Contains(xml, "[REDACTED]") {
 		t.Errorf("transcript must not contain the bare [REDACTED] placeholder:\n%s", xml)

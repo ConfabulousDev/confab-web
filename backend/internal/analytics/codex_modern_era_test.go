@@ -29,7 +29,7 @@ func loadCodexRollout(t *testing.T, name string) *codex.ParsedRollout {
 
 func computeCodex(t *testing.T, r *codex.ParsedRollout) *ComputeResult {
 	t.Helper()
-	return ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
+	return computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{r})
 }
 
 // The headline regression: a >=0.149.1 rollout with real file edits reported
@@ -238,7 +238,7 @@ func TestCodexTools_ModernRolloutCountsWebSearchWithoutDoubleCounting(t *testing
 // from there or era parity is lost.
 func TestExtractCodexUserMessagesText_IndexesModernEditedPaths(t *testing.T) {
 	r := loadCodexRollout(t, "sample_rollout_modern.jsonl")
-	text := ExtractCodexUserMessagesText([]*codex.ParsedRollout{r})
+	text := extractCodexUserMessagesText([]*codex.ParsedRollout{r})
 
 	for _, want := range []string{"README.md", "src/app.ts", "typescript readme conventions"} {
 		if !strings.Contains(text, want) {
@@ -377,11 +377,11 @@ func TestComputeFromCodexRollout_EveryCardAcrossBothEras(t *testing.T) {
 			}
 			// Search index (codex_search.go) and smart recap
 			// (analyzer_smart_recap_codex.go) must both carry the prompt.
-			searchText := ExtractCodexUserMessagesText([]*codex.ParsedRollout{r})
+			searchText := extractCodexUserMessagesText([]*codex.ParsedRollout{r})
 			if searchText == "" {
 				t.Error("search text is empty")
 			}
-			recap, _ := PrepareCodexTranscript([]*codex.ParsedRollout{r})
+			recap, _ := prepareCodexTranscript([]*codex.ParsedRollout{r})
 			if !strings.Contains(recap, "<user id=") {
 				t.Errorf("recap transcript carries no user message: %s", recap)
 			}
@@ -473,7 +473,7 @@ func TestComputeFromCodexRollout_FileTouchedInMainAndSubagentCountsOnce(t *testi
 			ParsedCommands: []codex.ParsedCommand{{Kind: "read", Path: "/w/y.go"}, {Kind: "search", Path: "/w"}},
 		}}}
 	}
-	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout(), rollout()})
+	out := computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout(), rollout()})
 
 	if out.FilesModified != 1 || out.FilesRead != 1 {
 		t.Errorf("FilesModified, FilesRead = %d, %d; want 1, 1 across main + subagent", out.FilesModified, out.FilesRead)

@@ -51,7 +51,7 @@ func (p *claudeProvider) Parse(ctx context.Context, input ParseInput) (Rollout, 
 
 func (p *claudeProvider) ComputeCards(ctx context.Context, rollout Rollout) *ComputeResult {
 	r := rollout.(*claudeRollout)
-	return ComputeStreaming(ctx, r.main, r.agentProvider(), r.buildWorkflowInputs(ctx))
+	return computeStreaming(ctx, r.main, r.agentProvider(), r.buildWorkflowInputs(ctx))
 }
 
 // buildWorkflowInputs resolves the runId for each agent file (from its path) and

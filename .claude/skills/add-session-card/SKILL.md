@@ -104,7 +104,7 @@ type <Name>Result struct {
 }
 
 // <Name>Analyzer extracts <name> metrics from transcripts. It implements
-// FileProcessor: ComputeStreaming calls ProcessFile once for the main file,
+// FileProcessor: computeStreaming calls ProcessFile once for the main file,
 // then once per streamed agent file, then Finalize.
 type <Name>Analyzer struct {
     result <Name>Result
@@ -162,7 +162,7 @@ func (a *<Name>Analyzer) Result() *<Name>Result {
 MyMetric int64
 ```
 
-2. **Register analyzer** in `ComputeStreaming()` (`claude_compute.go`) — instantiate it and add it to the `processors` slice:
+2. **Register analyzer** in `computeStreaming()` (`claude_compute.go`) — instantiate it and add it to the `processors` slice:
 ```go
 <name>Analyzer := &<Name>Analyzer{}
 processors := []FileProcessor{
@@ -171,7 +171,7 @@ processors := []FileProcessor{
 }
 ```
 
-3. **Populate result** in `ComputeStreaming()`:
+3. **Populate result** in `computeStreaming()`:
 ```go
 <name> := <name>Analyzer.Result()
 return &ComputeResult{

@@ -15,7 +15,7 @@ func TestExtractCodexUserMessagesText_ToolArgCutIsValidUTF8(t *testing.T) {
 		Turns: []codex.Turn{{ToolCalls: []codex.ToolCall{{Name: "exec_command", Arguments: args}}}},
 	}}
 
-	got := ExtractCodexUserMessagesText(rollouts)
+	got := extractCodexUserMessagesText(rollouts)
 
 	if !utf8.ValidString(got) {
 		t.Fatalf("tool-argument preview cut must stay valid UTF-8, got %q", got[len(got)-4:])
@@ -31,7 +31,7 @@ func TestExtractCodexUserMessagesText_ToolArgUnderLimitKeptWhole(t *testing.T) {
 	rollouts := []*codex.ParsedRollout{{
 		Turns: []codex.Turn{{ToolCalls: []codex.ToolCall{{Name: "shell", Arguments: args}}}},
 	}}
-	if got := ExtractCodexUserMessagesText(rollouts); got != "shell "+args {
+	if got := extractCodexUserMessagesText(rollouts); got != "shell "+args {
 		t.Errorf("an argument of exactly the preview limit must be kept whole, got %q", got)
 	}
 }

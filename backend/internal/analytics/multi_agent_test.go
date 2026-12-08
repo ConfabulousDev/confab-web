@@ -751,15 +751,15 @@ func TestPrepareTranscript_ToolNameResolution(t *testing.T) {
 	}
 }
 
-// TestComputeStreaming_MatchesFileCollection verifies that ComputeStreaming produces
+// TestComputeStreaming_MatchesFileCollection verifies that computeStreaming produces
 // the same results as ComputeFromFileCollection for the same data.
 func TestComputeStreaming_MatchesFileCollection(t *testing.T) {
 	fc := buildMultiAgentFixture(t)
 
-	// Get result from the FileCollection path (which delegates to ComputeStreaming)
+	// Get result from the FileCollection path (which delegates to computeStreaming)
 	fcResult := ComputeFromFileCollection(context.Background(), fc)
 
-	// Get result from ComputeStreaming directly with an explicit provider
+	// Get result from computeStreaming directly with an explicit provider
 	idx := 0
 	provider := func(_ context.Context) (*TranscriptFile, error) {
 		if idx >= len(fc.Agents) {
@@ -769,7 +769,7 @@ func TestComputeStreaming_MatchesFileCollection(t *testing.T) {
 		idx++
 		return agent, nil
 	}
-	streamResult := ComputeStreaming(context.Background(), fc.Main, provider, nil)
+	streamResult := computeStreaming(context.Background(), fc.Main, provider, nil)
 
 	// Compare key fields
 	if v2Tot(fcResult.TokensV2).Input != v2Tot(streamResult.TokensV2).Input {
@@ -837,7 +837,7 @@ func TestComputeStreaming_ProviderErrors(t *testing.T) {
 		}
 	}
 
-	result := ComputeStreaming(context.Background(), main, provider, nil)
+	result := computeStreaming(context.Background(), main, provider, nil)
 
 	// Main: 100, agent1: 50 → total 150
 	if v2Tot(result.TokensV2).Input != 150 {
@@ -860,7 +860,7 @@ func TestComputeStreaming_NoAgents(t *testing.T) {
 		return nil, io.EOF
 	}
 
-	result := ComputeStreaming(context.Background(), main, provider, nil)
+	result := computeStreaming(context.Background(), main, provider, nil)
 
 	if v2Tot(result.TokensV2).Input != 100 {
 		t.Errorf("TotalInput = %d, want 100", v2Tot(result.TokensV2).Input)
