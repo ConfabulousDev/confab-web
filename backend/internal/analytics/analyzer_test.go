@@ -362,8 +362,8 @@ func TestToolsAnalyzer(t *testing.T) {
 		t.Fatalf("Analyze failed: %v", err)
 	}
 
-	if result.TotalCalls != 3 {
-		t.Errorf("TotalCalls = %d, want 3", result.TotalCalls)
+	if result.TotalToolCalls != 3 {
+		t.Errorf("TotalCalls = %d, want 3", result.TotalToolCalls)
 	}
 	// Read: 2 calls, 0 errors
 	if result.ToolStats["Read"] == nil {
@@ -385,8 +385,8 @@ func TestToolsAnalyzer(t *testing.T) {
 	if result.ToolStats["Write"].Errors != 1 {
 		t.Errorf("ToolStats[Write].Errors = %d, want 1", result.ToolStats["Write"].Errors)
 	}
-	if result.ErrorCount != 1 {
-		t.Errorf("ErrorCount = %d, want 1", result.ErrorCount)
+	if result.ToolErrorCount != 1 {
+		t.Errorf("ErrorCount = %d, want 1", result.ToolErrorCount)
 	}
 }
 
@@ -417,8 +417,8 @@ func TestToolsAnalyzer_ContextReplayDedup(t *testing.T) {
 	}
 
 	// Distinct tool_use ids: toolu_1, toolu_2, toolu_3 → 3.
-	if result.TotalCalls != 3 {
-		t.Errorf("TotalCalls = %d, want 3 (replayed tool_use ids deduped)", result.TotalCalls)
+	if result.TotalToolCalls != 3 {
+		t.Errorf("TotalCalls = %d, want 3 (replayed tool_use ids deduped)", result.TotalToolCalls)
 	}
 	if result.ToolStats["Read"] == nil || result.ToolStats["Read"].Success != 1 {
 		t.Errorf("ToolStats[Read] = %+v, want Success 1", result.ToolStats["Read"])
@@ -448,8 +448,8 @@ func TestToolsAnalyzer_CountsToolUseWithoutID(t *testing.T) {
 		t.Fatalf("Analyze failed: %v", err)
 	}
 
-	if result.TotalCalls != 2 {
-		t.Errorf("TotalCalls = %d, want 2 (id-less tool_use blocks not deduped)", result.TotalCalls)
+	if result.TotalToolCalls != 2 {
+		t.Errorf("TotalCalls = %d, want 2 (id-less tool_use blocks not deduped)", result.TotalToolCalls)
 	}
 	if result.ToolStats["Read"] == nil || result.ToolStats["Read"].Success != 2 {
 		t.Errorf("ToolStats[Read] = %+v, want Success 2", result.ToolStats["Read"])
@@ -486,8 +486,8 @@ func TestToolsAnalyzer_AgentToolCalls(t *testing.T) {
 	}
 
 	// TotalCalls should be 2 (main) + 25 (agent) = 27
-	if result.TotalCalls != 27 {
-		t.Errorf("TotalCalls = %d, want 27 (2 main + 25 agent)", result.TotalCalls)
+	if result.TotalToolCalls != 27 {
+		t.Errorf("TotalCalls = %d, want 27 (2 main + 25 agent)", result.TotalToolCalls)
 	}
 
 	// Per-tool breakdown only includes main transcript tools
@@ -694,8 +694,8 @@ func TestToolsAnalyzer_WithAgentFile(t *testing.T) {
 	// Main: 2 tool calls (Read, Task)
 	// Agent: 3 tool calls (Read, Write, Grep)
 	// Total: 5 (NOT 2 + 10 from totalToolUseCount)
-	if result.TotalCalls != 5 {
-		t.Errorf("TotalCalls = %d, want 5 (2 main + 3 agent)", result.TotalCalls)
+	if result.TotalToolCalls != 5 {
+		t.Errorf("TotalCalls = %d, want 5 (2 main + 3 agent)", result.TotalToolCalls)
 	}
 
 	// Should have per-tool breakdown from agent
@@ -741,8 +741,8 @@ func TestToolsAnalyzer_FallbackWithoutAgentFile(t *testing.T) {
 	}
 
 	// Main: 2 tool calls + 10 from totalToolUseCount = 12
-	if result.TotalCalls != 12 {
-		t.Errorf("TotalCalls = %d, want 12 (2 main + 10 fallback)", result.TotalCalls)
+	if result.TotalToolCalls != 12 {
+		t.Errorf("TotalCalls = %d, want 12 (2 main + 10 fallback)", result.TotalToolCalls)
 	}
 }
 

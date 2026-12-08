@@ -302,11 +302,11 @@ func prepareStats(cardStats map[string]any) string {
 
 	// Tools card
 	if tools, ok := cardStats["tools"].(ToolsCardData); ok {
-		if tools.TotalCalls > 0 {
+		if tools.TotalToolCalls > 0 {
 			sb.WriteString("  <tools>\n")
-			sb.WriteString(fmt.Sprintf("    <total_calls>%d</total_calls>\n", tools.TotalCalls))
-			if tools.ErrorCount > 0 {
-				errorRate := float64(tools.ErrorCount) / float64(tools.TotalCalls) * 100
+			sb.WriteString(fmt.Sprintf("    <total_calls>%d</total_calls>\n", tools.TotalToolCalls))
+			if tools.ToolErrorCount > 0 {
+				errorRate := float64(tools.ToolErrorCount) / float64(tools.TotalToolCalls) * 100
 				sb.WriteString(fmt.Sprintf("    <error_rate_percent>%.1f</error_rate_percent>\n", errorRate))
 			}
 			sb.WriteString("  </tools>\n")
@@ -315,13 +315,13 @@ func prepareStats(cardStats map[string]any) string {
 
 	// Agents and Skills card
 	if as, ok := cardStats["agents_and_skills"].(AgentsAndSkillsCardData); ok {
-		if as.AgentInvocations > 0 || as.SkillInvocations > 0 {
+		if as.TotalAgentInvocations > 0 || as.TotalSkillInvocations > 0 {
 			sb.WriteString("  <agents_and_skills>\n")
-			if as.AgentInvocations > 0 {
-				sb.WriteString(fmt.Sprintf("    <agent_invocations>%d</agent_invocations>\n", as.AgentInvocations))
+			if as.TotalAgentInvocations > 0 {
+				sb.WriteString(fmt.Sprintf("    <agent_invocations>%d</agent_invocations>\n", as.TotalAgentInvocations))
 			}
-			if as.SkillInvocations > 0 {
-				sb.WriteString(fmt.Sprintf("    <skill_invocations>%d</skill_invocations>\n", as.SkillInvocations))
+			if as.TotalSkillInvocations > 0 {
+				sb.WriteString(fmt.Sprintf("    <skill_invocations>%d</skill_invocations>\n", as.TotalSkillInvocations))
 			}
 			sb.WriteString("  </agents_and_skills>\n")
 		}

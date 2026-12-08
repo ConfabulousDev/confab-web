@@ -441,10 +441,7 @@ func TestHandleGetTrends_EmptyReposEqualsAllRepos(t *testing.T) {
 		userMs := int64(20000)
 		err := store.UpsertCards(env.Ctx, &analytics.Cards{
 			TokensV2: &analytics.TokensV2CardRecord{
-				SessionID:  sid,
-				Version:    analytics.TokensV2CardVersion,
-				ComputedAt: now,
-				UpToLine:   100,
+				SessionID: sid, Version: analytics.TokensV2CardVersion, ComputedAt: now, UpToLine: 100,
 				Data: analytics.TokensV2Data{
 					TotalCostUSD: decimal.NewFromFloat(cost).String(),
 					TotalInput:   inputTokens,
@@ -452,12 +449,11 @@ func TestHandleGetTrends_EmptyReposEqualsAllRepos(t *testing.T) {
 				},
 			},
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sid,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &assistantMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sid, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &assistantMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		})
 		if err != nil {

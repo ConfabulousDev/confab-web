@@ -6,18 +6,12 @@ import "regexp"
 // TYPE is captured in group 1 (must start with uppercase letter, then uppercase letters, digits, and underscores).
 var redactionPattern = regexp.MustCompile(`\[REDACTED:([A-Z][A-Z0-9_]*)\]`)
 
-// RedactionsResult contains redaction counts by type.
-type RedactionsResult struct {
-	TotalRedactions int
-	RedactionCounts map[string]int // Type -> count (e.g., "GITHUB_TOKEN" -> 5)
-}
-
 // RedactionsAnalyzer sums the [REDACTED:TYPE] marker counts of each file.
 // Counting happens at parse time (TranscriptFile.RedactionCounts, filled by
 // parseTranscriptFile from the line's transient validation map), so parsed
 // lines never retain a generic copy of their JSON.
 type RedactionsAnalyzer struct {
-	result RedactionsResult
+	result RedactionsCardData
 }
 
 // ProcessFile accumulates redaction counts from a single file.
@@ -35,8 +29,8 @@ func (a *RedactionsAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 // Finalize is a no-op for redactions.
 func (a *RedactionsAnalyzer) Finalize(hasAgentFile func(string) bool) {}
 
-// Result returns the accumulated redaction metrics.
-func (a *RedactionsAnalyzer) Result() *RedactionsResult {
+// Result returns the accumulated redactions card data.
+func (a *RedactionsAnalyzer) Result() *RedactionsCardData {
 	return &a.result
 }
 

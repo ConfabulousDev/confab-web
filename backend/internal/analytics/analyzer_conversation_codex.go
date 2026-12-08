@@ -86,5 +86,5 @@ func computeCodexConversation(out *ComputeResult, r *codex.ParsedRollout) {
 		timer.assistantAt(e.ts)
 		timer.markResponded()
 	}
-	out.conversationTiming = timer.finish()
+	out.ConversationTiming = timer.finish()
 }

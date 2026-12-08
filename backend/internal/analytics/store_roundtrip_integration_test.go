@@ -36,44 +36,77 @@ func buildAllCards(sessionID string) *analytics.Cards {
 		},
 		Session: &analytics.SessionCardRecord{
 			SessionID: sessionID, Version: analytics.SessionCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			TotalMessages: 10, UserMessages: 4, AssistantMessages: 6,
-			HumanPrompts: 4, ToolResults: 3, TextResponses: 6, ToolCalls: 8, ThinkingBlocks: 2,
-			DurationMs: new(int64(54321)), ModelsUsed: []string{"sonnet", "haiku"},
-			CompactionAuto: 1, CompactionManual: 2, CompactionAvgTimeMs: new(99),
+			Data: analytics.SessionCardData{
+				TotalMessages:       10,
+				UserMessages:        4,
+				AssistantMessages:   6,
+				HumanPrompts:        4,
+				ToolResults:         3,
+				TextResponses:       6,
+				ToolCalls:           8,
+				ThinkingBlocks:      2,
+				DurationMs:          new(int64(54321)),
+				ModelsUsed:          []string{"sonnet", "haiku"},
+				CompactionAuto:      1,
+				CompactionManual:    2,
+				CompactionAvgTimeMs: new(99),
+			},
 		},
 		Tools: &analytics.ToolsCardRecord{
 			SessionID: sessionID, Version: analytics.ToolsCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			TotalCalls: 9, ErrorCount: 1,
-			ToolStats: map[string]*analytics.ToolStats{"Read": {Success: 5, Errors: 0}, "Write": {Success: 3, Errors: 1}},
+			Data: analytics.ToolsCardData{
+				TotalToolCalls: 9,
+				ToolErrorCount: 1,
+				ToolStats:      map[string]*analytics.ToolStats{"Read": {Success: 5, Errors: 0}, "Write": {Success: 3, Errors: 1}},
+			},
 		},
 		CodeActivity: &analytics.CodeActivityCardRecord{
 			SessionID: sessionID, Version: analytics.CodeActivityCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			FilesRead: 12, FilesModified: 5, LinesAdded: 120, LinesRemoved: 34, SearchCount: 7,
-			LanguageBreakdown: map[string]int{"go": 8, "ts": 4},
+			Data: analytics.CodeActivityCardData{
+				FilesRead:         12,
+				FilesModified:     5,
+				LinesAdded:        120,
+				LinesRemoved:      34,
+				SearchCount:       7,
+				LanguageBreakdown: map[string]int{"go": 8, "ts": 4},
+			},
 		},
 		Conversation: &analytics.ConversationCardRecord{
 			SessionID: sessionID, Version: analytics.ConversationCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			UserTurns: 4, AssistantTurns: 6,
-			AvgAssistantTurnMs: new(int64(1500)), AvgUserThinkingMs: new(int64(800)),
-			TotalAssistantDurationMs: new(int64(9000)), TotalUserDurationMs: new(int64(3200)),
-			AssistantUtilizationPct: new(73.5),
+			Data: analytics.ConversationCardData{
+				UserTurns:                4,
+				AssistantTurns:           6,
+				AvgAssistantTurnMs:       new(int64(1500)),
+				AvgUserThinkingMs:        new(int64(800)),
+				TotalAssistantDurationMs: new(int64(9000)),
+				TotalUserDurationMs:      new(int64(3200)),
+				AssistantUtilizationPct:  new(73.5),
+			},
 		},
 		AgentsAndSkills: &analytics.AgentsAndSkillsCardRecord{
 			SessionID: sessionID, Version: analytics.AgentsAndSkillsCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			AgentInvocations: 3, SkillInvocations: 2,
-			AgentStats: map[string]*analytics.AgentStats{"explore": {Success: 2, Errors: 1}},
-			SkillStats: map[string]*analytics.SkillStats{"commit": {Success: 2, Errors: 0}},
+			Data: analytics.AgentsAndSkillsCardData{
+				TotalAgentInvocations: 3,
+				TotalSkillInvocations: 2,
+				AgentStats:            map[string]*analytics.AgentStats{"explore": {Success: 2, Errors: 1}},
+				SkillStats:            map[string]*analytics.SkillStats{"commit": {Success: 2, Errors: 0}},
+			},
 		},
 		Redactions: &analytics.RedactionsCardRecord{
 			SessionID: sessionID, Version: analytics.RedactionsCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			TotalRedactions: 5, RedactionCounts: map[string]int{"GITHUB_TOKEN": 3, "API_KEY": 2},
+			Data: analytics.RedactionsCardData{
+				TotalRedactions: 5,
+				RedactionCounts: map[string]int{"GITHUB_TOKEN": 3, "API_KEY": 2},
+			},
 		},
 		Workflows: &analytics.WorkflowsCardRecord{
 			SessionID: sessionID, Version: analytics.WorkflowsCardVersion, ComputedAt: rtComputedAt, UpToLine: 100,
-			Runs: []analytics.WorkflowRun{{
-				RunID: "wf_1", AgentCount: 3, InputTokens: 10, OutputTokens: 20, CacheCreation: 5, CacheRead: 7,
-				EstimatedUSD: "0.50", SucceededAgents: 2, HasJournal: true, DurationMs: 1234,
-			}},
+			Data: analytics.WorkflowsCardData{
+				Runs: []analytics.WorkflowRun{{
+					RunID: "wf_1", AgentCount: 3, InputTokens: 10, OutputTokens: 20, CacheCreation: 5, CacheRead: 7,
+					EstimatedUSD: "0.50", SucceededAgents: 2, HasJournal: true, DurationMs: 1234,
+				}},
+			},
 		},
 	}
 }
@@ -176,7 +209,9 @@ func TestStore_UpsertWorkflowsCard_NilRunsStoredAsEmpty(t *testing.T) {
 	if err := store.UpsertCards(ctx, &analytics.Cards{
 		Workflows: &analytics.WorkflowsCardRecord{
 			SessionID: sessionID, Version: analytics.WorkflowsCardVersion, ComputedAt: rtComputedAt, UpToLine: 50,
-			Runs: nil,
+			Data: analytics.WorkflowsCardData{
+				Runs: nil,
+			},
 		},
 	}); err != nil {
 		t.Fatalf("UpsertCards: %v", err)
@@ -189,10 +224,10 @@ func TestStore_UpsertWorkflowsCard_NilRunsStoredAsEmpty(t *testing.T) {
 	if got.Workflows == nil {
 		t.Fatal("workflows card not found")
 	}
-	if got.Workflows.Runs == nil {
+	if got.Workflows.Data.Runs == nil {
 		t.Errorf("workflows Runs = nil, want empty non-nil slice (nil must store as [])")
 	}
-	if len(got.Workflows.Runs) != 0 {
-		t.Errorf("workflows Runs len = %d, want 0", len(got.Workflows.Runs))
+	if len(got.Workflows.Data.Runs) != 0 {
+		t.Errorf("workflows Runs len = %d, want 0", len(got.Workflows.Data.Runs))
 	}
 }

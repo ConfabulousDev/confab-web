@@ -3181,7 +3181,7 @@ func TestPrecomputeRegularCards_CodexSession(t *testing.T) {
 	if cards.Session == nil {
 		t.Fatal("expected Session card")
 	}
-	if cards.Session.UserMessages == 0 {
+	if cards.Session.Data.UserMessages == 0 {
 		t.Error("expected Session.UserMessages > 0")
 	}
 	if cards.Tools == nil || cards.CodeActivity == nil || cards.Conversation == nil ||
@@ -3193,8 +3193,8 @@ func TestPrecomputeRegularCards_CodexSession(t *testing.T) {
 	// This is a <=0.130.0 rollout, whose exec_command carries no parsed_cmd
 	// classification, so FilesRead must stay at 0 (m2ky). >=0.149.1 rollouts do
 	// populate it — see analytics/codex_modern_era_test.go.
-	if cards.CodeActivity != nil && cards.CodeActivity.FilesRead != 0 {
-		t.Errorf("CodeActivity.FilesRead = %d, want 0 (<=0.130.0 rollout: no parsed_cmd)", cards.CodeActivity.FilesRead)
+	if cards.CodeActivity != nil && cards.CodeActivity.Data.FilesRead != 0 {
+		t.Errorf("CodeActivity.FilesRead = %d, want 0 (<=0.130.0 rollout: no parsed_cmd)", cards.CodeActivity.Data.FilesRead)
 	}
 }
 
@@ -3284,11 +3284,10 @@ func TestWorkflowsCard_StoreRoundTrip(t *testing.T) {
 	}
 	cards := &analytics.Cards{
 		Workflows: &analytics.WorkflowsCardRecord{
-			SessionID:  sessionID,
-			Version:    analytics.WorkflowsCardVersion,
-			ComputedAt: now,
-			UpToLine:   42,
-			Runs:       []analytics.WorkflowRun{want},
+			SessionID: sessionID, Version: analytics.WorkflowsCardVersion, ComputedAt: now, UpToLine: 42,
+			Data: analytics.WorkflowsCardData{
+				Runs: []analytics.WorkflowRun{want},
+			},
 		},
 	}
 	if err := store.UpsertCards(env.Ctx, cards); err != nil {
@@ -3306,10 +3305,10 @@ func TestWorkflowsCard_StoreRoundTrip(t *testing.T) {
 		t.Errorf("Workflows meta = {version:%d up_to_line:%d}, want {version:%d up_to_line:42}",
 			got.Workflows.Version, got.Workflows.UpToLine, analytics.WorkflowsCardVersion)
 	}
-	if len(got.Workflows.Runs) != 1 {
-		t.Fatalf("len(Runs) = %d, want 1", len(got.Workflows.Runs))
+	if len(got.Workflows.Data.Runs) != 1 {
+		t.Fatalf("len(Runs) = %d, want 1", len(got.Workflows.Data.Runs))
 	}
-	if got.Workflows.Runs[0] != want {
-		t.Errorf("Runs[0] = %+v, want %+v", got.Workflows.Runs[0], want)
+	if got.Workflows.Data.Runs[0] != want {
+		t.Errorf("Runs[0] = %+v, want %+v", got.Workflows.Data.Runs[0], want)
 	}
 }

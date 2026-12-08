@@ -419,8 +419,8 @@ func TestToolsAnalyzer_MultipleAgents(t *testing.T) {
 	}
 
 	// Main: 1 (Read), Agent1: 2 (Read, Write), Agent2: 1 (Grep) = 4
-	if result.TotalCalls != 4 {
-		t.Errorf("TotalCalls = %d, want 4", result.TotalCalls)
+	if result.TotalToolCalls != 4 {
+		t.Errorf("TotalCalls = %d, want 4", result.TotalToolCalls)
 	}
 	if result.ToolStats["Read"].Success != 2 {
 		t.Errorf("Read.Success = %d, want 2", result.ToolStats["Read"].Success)
@@ -458,11 +458,11 @@ func TestToolsAnalyzer_AgentToolErrors(t *testing.T) {
 		t.Fatalf("Analyze failed: %v", err)
 	}
 
-	if result.TotalCalls != 2 {
-		t.Errorf("TotalCalls = %d, want 2", result.TotalCalls)
+	if result.TotalToolCalls != 2 {
+		t.Errorf("TotalCalls = %d, want 2", result.TotalToolCalls)
 	}
-	if result.ErrorCount != 1 {
-		t.Errorf("ErrorCount = %d, want 1", result.ErrorCount)
+	if result.ToolErrorCount != 1 {
+		t.Errorf("ErrorCount = %d, want 1", result.ToolErrorCount)
 	}
 	if result.ToolStats["Write"].Success != 1 {
 		t.Errorf("Write.Success = %d, want 1", result.ToolStats["Write"].Success)

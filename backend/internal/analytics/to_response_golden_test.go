@@ -37,47 +37,79 @@ func goldenFullCards() *Cards {
 		},
 		Session: &SessionCardRecord{
 			SessionID: "sess-full", Version: SessionCardVersion, ComputedAt: goldenTime(2), UpToLine: 102,
-			TotalMessages: 11, UserMessages: 12, AssistantMessages: 13,
-			HumanPrompts: 14, ToolResults: 15, TextResponses: 16, ToolCalls: 17, ThinkingBlocks: 18,
-			DurationMs: new(int64(19000)), ModelsUsed: []string{"claude-opus-4-5", "claude-haiku-4-5"},
-			CompactionAuto: 20, CompactionManual: 21, CompactionAvgTimeMs: new(22),
+			Data: SessionCardData{
+				TotalMessages:       11,
+				UserMessages:        12,
+				AssistantMessages:   13,
+				HumanPrompts:        14,
+				ToolResults:         15,
+				TextResponses:       16,
+				ToolCalls:           17,
+				ThinkingBlocks:      18,
+				DurationMs:          new(int64(19000)),
+				ModelsUsed:          []string{"claude-opus-4-5", "claude-haiku-4-5"},
+				CompactionAuto:      20,
+				CompactionManual:    21,
+				CompactionAvgTimeMs: new(22),
+			},
 		},
 		Tools: &ToolsCardRecord{
 			SessionID: "sess-full", Version: ToolsCardVersion, ComputedAt: goldenTime(3), UpToLine: 103,
-			TotalCalls: 31,
-			ToolStats:  map[string]*ToolStats{"Bash": {Success: 29, Errors: 2}, "Read": {Success: 7}},
-			ErrorCount: 2,
+			Data: ToolsCardData{
+				TotalToolCalls: 31,
+				ToolStats:      map[string]*ToolStats{"Bash": {Success: 29, Errors: 2}, "Read": {Success: 7}},
+				ToolErrorCount: 2,
+			},
 		},
 		CodeActivity: &CodeActivityCardRecord{
 			SessionID: "sess-full", Version: CodeActivityCardVersion, ComputedAt: goldenTime(4), UpToLine: 104,
-			FilesRead: 41, FilesModified: 42, LinesAdded: 43, LinesRemoved: 44, SearchCount: 45,
-			LanguageBreakdown: map[string]int{"go": 3, "other": 1},
+			Data: CodeActivityCardData{
+				FilesRead:         41,
+				FilesModified:     42,
+				LinesAdded:        43,
+				LinesRemoved:      44,
+				SearchCount:       45,
+				LanguageBreakdown: map[string]int{"go": 3, "other": 1},
+			},
 		},
 		Conversation: &ConversationCardRecord{
 			SessionID: "sess-full", Version: ConversationCardVersion, ComputedAt: goldenTime(5), UpToLine: 105,
-			UserTurns: 51, AssistantTurns: 52,
-			AvgAssistantTurnMs: new(int64(5300)), AvgUserThinkingMs: new(int64(5400)),
-			TotalAssistantDurationMs: new(int64(55000)), TotalUserDurationMs: new(int64(56000)),
-			AssistantUtilizationPct: new(49.5),
+			Data: ConversationCardData{
+				UserTurns:                51,
+				AssistantTurns:           52,
+				AvgAssistantTurnMs:       new(int64(5300)),
+				AvgUserThinkingMs:        new(int64(5400)),
+				TotalAssistantDurationMs: new(int64(55000)),
+				TotalUserDurationMs:      new(int64(56000)),
+				AssistantUtilizationPct:  new(49.5),
+			},
 		},
 		AgentsAndSkills: &AgentsAndSkillsCardRecord{
 			SessionID: "sess-full", Version: AgentsAndSkillsCardVersion, ComputedAt: goldenTime(6), UpToLine: 106,
-			AgentInvocations: 61, SkillInvocations: 62,
-			AgentStats: map[string]*AgentStats{"Explore": {Success: 60, Errors: 1}},
-			SkillStats: map[string]*SkillStats{"bugfix": {Success: 62}},
+			Data: AgentsAndSkillsCardData{
+				TotalAgentInvocations: 61,
+				TotalSkillInvocations: 62,
+				AgentStats:            map[string]*AgentStats{"Explore": {Success: 60, Errors: 1}},
+				SkillStats:            map[string]*SkillStats{"bugfix": {Success: 62}},
+			},
 		},
 		Redactions: &RedactionsCardRecord{
 			SessionID: "sess-full", Version: RedactionsCardVersion, ComputedAt: goldenTime(7), UpToLine: 107,
-			TotalRedactions: 71, RedactionCounts: map[string]int{"GITHUB_TOKEN": 70, "AWS_KEY": 1},
+			Data: RedactionsCardData{
+				TotalRedactions: 71,
+				RedactionCounts: map[string]int{"GITHUB_TOKEN": 70, "AWS_KEY": 1},
+			},
 		},
 		Workflows: &WorkflowsCardRecord{
 			SessionID: "sess-full", Version: WorkflowsCardVersion, ComputedAt: goldenTime(8), UpToLine: 108,
-			Runs: []WorkflowRun{{
-				RunID: "run-1", AgentCount: 3, InputTokens: 81, OutputTokens: 82,
-				CacheCreation: 83, CacheRead: 84, EstimatedUSD: "0.85",
-				SucceededAgents: 2, HasJournal: true, DurationMs: 86,
-				StartedAt: goldenTime(9), // json:"-": must not appear on the wire
-			}},
+			Data: WorkflowsCardData{
+				Runs: []WorkflowRun{{
+					RunID: "run-1", AgentCount: 3, InputTokens: 81, OutputTokens: 82,
+					CacheCreation: 83, CacheRead: 84, EstimatedUSD: "0.85",
+					SucceededAgents: 2, HasJournal: true, DurationMs: 86,
+					StartedAt: goldenTime(9), // json:"-": must not appear on the wire
+				}},
+			},
 		},
 	}
 }
@@ -95,29 +127,42 @@ func goldenHiddenAndCoercedCards() *Cards {
 		},
 		Session: &SessionCardRecord{
 			SessionID: "sess-hidden", Version: SessionCardVersion, ComputedAt: goldenTime(11), UpToLine: 5,
-			TotalMessages: 5, UserMessages: 2, AssistantMessages: 3,
+			Data: SessionCardData{
+				TotalMessages:     5,
+				UserMessages:      2,
+				AssistantMessages: 3,
+			},
 		},
 		Tools: &ToolsCardRecord{
 			SessionID: "sess-hidden", Version: ToolsCardVersion, ComputedAt: goldenTime(12), UpToLine: 5,
-			ToolStats: map[string]*ToolStats{},
+			Data: ToolsCardData{
+				ToolStats: map[string]*ToolStats{},
+			},
 		},
 		CodeActivity: &CodeActivityCardRecord{
 			SessionID: "sess-hidden", Version: CodeActivityCardVersion, ComputedAt: goldenTime(13), UpToLine: 5,
 		},
 		Conversation: &ConversationCardRecord{
 			SessionID: "sess-hidden", Version: ConversationCardVersion, ComputedAt: goldenTime(14), UpToLine: 5,
-			UserTurns: 1, AssistantTurns: 1,
+			Data: ConversationCardData{
+				UserTurns:      1,
+				AssistantTurns: 1,
+			},
 		},
 		AgentsAndSkills: &AgentsAndSkillsCardRecord{
 			SessionID: "sess-hidden", Version: AgentsAndSkillsCardVersion, ComputedAt: goldenTime(15), UpToLine: 5,
 		},
 		Redactions: &RedactionsCardRecord{
 			SessionID: "sess-hidden", Version: RedactionsCardVersion, ComputedAt: goldenTime(16), UpToLine: 5,
-			RedactionCounts: map[string]int{},
+			Data: RedactionsCardData{
+				RedactionCounts: map[string]int{},
+			},
 		},
 		Workflows: &WorkflowsCardRecord{
 			SessionID: "sess-hidden", Version: WorkflowsCardVersion, ComputedAt: goldenTime(17), UpToLine: 5,
-			Runs: []WorkflowRun{},
+			Data: WorkflowsCardData{
+				Runs: []WorkflowRun{},
+			},
 		},
 	}
 }
@@ -128,11 +173,17 @@ func goldenPartialCards() *Cards {
 	return &Cards{
 		Conversation: &ConversationCardRecord{
 			SessionID: "sess-partial", Version: ConversationCardVersion, ComputedAt: goldenTime(20), UpToLine: 9,
-			UserTurns: 3, AssistantTurns: 2, AvgAssistantTurnMs: new(int64(1500)),
+			Data: ConversationCardData{
+				UserTurns:          3,
+				AssistantTurns:     2,
+				AvgAssistantTurnMs: new(int64(1500)),
+			},
 		},
 		Workflows: &WorkflowsCardRecord{
 			SessionID: "sess-partial", Version: WorkflowsCardVersion, ComputedAt: goldenTime(21), UpToLine: 8,
-			Runs: []WorkflowRun{{RunID: "run-p", AgentCount: 1, EstimatedUSD: "0"}},
+			Data: WorkflowsCardData{
+				Runs: []WorkflowRun{{RunID: "run-p", AgentCount: 1, EstimatedUSD: "0"}},
+			},
 		},
 	}
 }
@@ -168,7 +219,7 @@ func goldenPipelineCards() *Cards {
 	r.SkillStats["lint"] = &SkillStats{Success: 128, Errors: 1}
 	r.TotalRedactions = 130
 	r.RedactionCounts["API_KEY"] = 130
-	r.Workflows = []WorkflowRun{{RunID: "run-pipe", AgentCount: 2, EstimatedUSD: "0.131", DurationMs: 132}}
+	r.Runs = []WorkflowRun{{RunID: "run-pipe", AgentCount: 2, EstimatedUSD: "0.131", DurationMs: 132}}
 	r.ValidationErrorCount = 133 // not a card field: must not leak onto the wire
 
 	cards := r.ToCards("sess-pipeline", 777)
@@ -252,5 +303,33 @@ func TestComputeResult_NoPromotedNameCollisions(t *testing.T) {
 	walk(reflect.TypeFor[ComputeResult](), "ComputeResult")
 	if len(seen) == 0 || !strings.HasPrefix(seen["TokensV2"], "ComputeResult.") {
 		t.Fatalf("reflection walk found no ComputeResult fields: %v", seen)
+	}
+
+	// Every card's Data type must be embedded, or the check above is vacuous
+	// for it (and ToCards would have nothing to copy).
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[SessionCardData](), reflect.TypeFor[ToolsCardData](),
+		reflect.TypeFor[CodeActivityCardData](), reflect.TypeFor[ConversationCardData](),
+		reflect.TypeFor[AgentsAndSkillsCardData](), reflect.TypeFor[RedactionsCardData](),
+		reflect.TypeFor[WorkflowsCardData](),
+	} {
+		f, ok := reflect.TypeFor[ComputeResult]().FieldByName(typ.Name())
+		if !ok || !f.Anonymous || f.Type != typ {
+			t.Errorf("ComputeResult must embed %s", typ.Name())
+		}
+	}
+}
+
+// TestToResponse_DoesNotMutateCachedSessionCard: the models_used nil→[]
+// coercion must apply to the served copy only, since the cached *Cards can be
+// shared between requests.
+func TestToResponse_DoesNotMutateCachedSessionCard(t *testing.T) {
+	cards := goldenHiddenAndCoercedCards()
+	resp := cards.ToResponse()
+	if got := resp.Cards["session"].(SessionCardData).ModelsUsed; got == nil || len(got) != 0 {
+		t.Errorf("served models_used = %#v, want empty non-nil slice", got)
+	}
+	if cards.Session.Data.ModelsUsed != nil {
+		t.Errorf("cached Session.Data.ModelsUsed = %#v, want it left nil", cards.Session.Data.ModelsUsed)
 	}
 }

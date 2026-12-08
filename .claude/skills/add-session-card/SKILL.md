@@ -65,31 +65,34 @@ In `backend/internal/analytics/cards.go`, add:
 const <Name>CardVersion = 1
 ```
 
-2. **Record type** (matches database schema):
-```go
-type <Name>CardRecord struct {
-    SessionID  string    `json:"session_id"`
-    Version    int       `json:"version"`
-    ComputedAt time.Time `json:"computed_at"`
-    UpToLine   int64     `json:"up_to_line"`
-    MyMetric   int64     `json:"my_metric"`
-}
-
-func (c *<Name>CardRecord) IsValid(currentLineCount int64) bool {
-    return c != nil &&
-           c.Version == <Name>CardVersion &&
-           c.UpToLine == currentLineCount
-}
-```
-
-3. **API data type** (JSON response):
+2. **Data type** (the card's API wire shape; also the record's payload and embedded in `ComputeResult`, so its field names must not collide with another card's):
 ```go
 type <Name>CardData struct {
     MyMetric int64 `json:"my_metric"`
 }
 ```
 
-4. **Add to Cards struct and AllValid()**
+3. **Record type** (shared `CardHeader` + Data; store Data in one `data JSONB` column):
+```go
+type <Name>CardRecord struct {
+    CardHeader
+    Data <Name>CardData `json:"data"`
+}
+
+func (c *<Name>CardRecord) header() *CardHeader {
+    if c == nil {
+        return nil
+    }
+    return &c.CardHeader
+}
+
+// IsValid reports whether the <Name> card is current (see CardHeader.isValid).
+func (c *<Name>CardRecord) IsValid(currentLineCount int64) bool {
+    return c.header().isValid(<Name>CardVersion, currentLineCount)
+}
+```
+
+4. **Add to Cards struct, AllValid() and ServableStale()**
 
 ### Phase 4: Backend - Analyzer
 
@@ -158,8 +161,8 @@ func (a *<Name>Analyzer) Result() *<Name>Result {
 
 1. **Add to ComputeResult** in `compute_result.go`:
 ```go
-// In ComputeResult struct
-MyMetric int64
+// In ComputeResult struct (embedded; fields are promoted)
+<Name>CardData
 ```
 
 2. **Register analyzer** in `computeStreaming()` (`claude_compute.go`) — instantiate it and add it to the `processors` slice:
@@ -173,11 +176,10 @@ processors := []FileProcessor{
 
 3. **Populate result** in `computeStreaming()`:
 ```go
-<name> := <name>Analyzer.Result()
 return &ComputeResult{
     // ... existing fields ...
-    MyMetric: <name>.MyMetric,
-}, nil
+    <Name>CardData: *<name>Analyzer.Result(), // Result() returns *<Name>CardData
+}
 ```
 
 4. **Store operations** in `store.go`:
@@ -188,21 +190,13 @@ return &ComputeResult{
 
 5. **Card creation** in `store.go` `ToCards()`:
 ```go
-<Name>: &<Name>CardRecord{
-    SessionID:  sessionID,
-    Version:    <Name>CardVersion,
-    ComputedAt: now,
-    UpToLine:   lineCount,
-    MyMetric:   r.MyMetric,
-},
+<Name>: &<Name>CardRecord{header(<Name>CardVersion), r.<Name>CardData},
 ```
 
 6. **API response** in `store.go` `ToResponse()`:
 ```go
 if c.<Name> != nil {
-    response.Cards["<name>"] = <Name>CardData{
-        MyMetric: c.<Name>.MyMetric,
-    }
+    response.Cards["<name>"] = c.<Name>.Data // a value, not a pointer
 }
 ```
 
@@ -341,7 +335,7 @@ For cards that should refresh periodically:
 func (c *<Name>CardRecord) IsValid(currentLineCount int64) bool {
     if c == nil || c.Version != <Name>CardVersion {
         return false
-    }
+    } // Version and ComputedAt are promoted from CardHeader
     return time.Since(c.ComputedAt) < time.Hour
 }
 ```

@@ -19,11 +19,11 @@ func assertStoredMapsAreEmptyObjects(t *testing.T, result *ComputeResult) {
 	}
 	cards := result.ToCards("session-id", 0)
 	columns := map[string]any{
-		"tool_stats":         cards.Tools.ToolStats,
-		"language_breakdown": cards.CodeActivity.LanguageBreakdown,
-		"agent_stats":        cards.AgentsAndSkills.AgentStats,
-		"skill_stats":        cards.AgentsAndSkills.SkillStats,
-		"redaction_counts":   cards.Redactions.RedactionCounts,
+		"tool_stats":         cards.Tools.Data.ToolStats,
+		"language_breakdown": cards.CodeActivity.Data.LanguageBreakdown,
+		"agent_stats":        cards.AgentsAndSkills.Data.AgentStats,
+		"skill_stats":        cards.AgentsAndSkills.Data.SkillStats,
+		"redaction_counts":   cards.Redactions.Data.RedactionCounts,
 	}
 	for name, value := range columns {
 		raw, err := json.Marshal(value)

@@ -49,8 +49,8 @@ func (a *CodeActivityAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 // Finalize builds the final result.
 func (a *CodeActivityAnalyzer) Finalize(hasAgentFile func(string) bool) {}
 
-// Result returns the accumulated code activity metrics.
-func (a *CodeActivityAnalyzer) Result() *CodeActivityResult {
+// Result returns the accumulated code activity card data.
+func (a *CodeActivityAnalyzer) Result() *CodeActivityCardData {
 	if a.acc == nil {
 		return newCodeActivityAcc().Result()
 	}

@@ -91,7 +91,7 @@ func TestCursorPrecompute_ModelInSidecar_SurfacesInModelsUsed(t *testing.T) {
 
 	session := runCursorPrecompute(t, env, sessionID, externalID, user.ID)
 
-	if got := session.ModelsUsed; len(got) != 1 || got[0] != "composer-2.5" {
+	if got := session.Data.ModelsUsed; len(got) != 1 || got[0] != "composer-2.5" {
 		t.Errorf("session.models_used = %v, want [composer-2.5]", got)
 	}
 }
@@ -112,11 +112,11 @@ func TestCursorPrecompute_NoSidecar_LeavesModelsUsedEmpty(t *testing.T) {
 
 	session := runCursorPrecompute(t, env, sessionID, externalID, user.ID)
 
-	if session.ModelsUsed == nil {
+	if session.Data.ModelsUsed == nil {
 		t.Fatal("session.models_used = nil, want non-nil empty slice")
 	}
-	if len(session.ModelsUsed) != 0 {
-		t.Errorf("session.models_used = %v, want [] (no sidecar model → no invented model)", session.ModelsUsed)
+	if len(session.Data.ModelsUsed) != 0 {
+		t.Errorf("session.models_used = %v, want [] (no sidecar model → no invented model)", session.Data.ModelsUsed)
 	}
 }
 
@@ -195,7 +195,7 @@ func TestCursorPrecompute_SubagentMergesIntoTools(t *testing.T) {
 	}
 
 	// The merged Tools card must include the subagent's tool calls.
-	stats := cards.Tools.ToolStats
+	stats := cards.Tools.Data.ToolStats
 	got := func(name string) int {
 		if s := stats[name]; s != nil {
 			return s.Success + s.Errors

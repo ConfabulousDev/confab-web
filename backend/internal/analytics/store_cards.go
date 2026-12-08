@@ -151,18 +151,18 @@ var sessionTable = cardTable{name: "session_card_session", dataCols: []string{
 
 func sessionScan(r *SessionCardRecord) []any {
 	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.TotalMessages, &r.UserMessages, &r.AssistantMessages,
-		&r.HumanPrompts, &r.ToolResults, &r.TextResponses, &r.ToolCalls, &r.ThinkingBlocks,
-		&r.DurationMs, jsonCol[[]string]{&r.ModelsUsed},
-		&r.CompactionAuto, &r.CompactionManual, &r.CompactionAvgTimeMs}
+		&r.Data.TotalMessages, &r.Data.UserMessages, &r.Data.AssistantMessages,
+		&r.Data.HumanPrompts, &r.Data.ToolResults, &r.Data.TextResponses, &r.Data.ToolCalls, &r.Data.ThinkingBlocks,
+		&r.Data.DurationMs, jsonCol[[]string]{&r.Data.ModelsUsed},
+		&r.Data.CompactionAuto, &r.Data.CompactionManual, &r.Data.CompactionAvgTimeMs}
 }
 
 func sessionBind(r *SessionCardRecord) []any {
 	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.TotalMessages, r.UserMessages, r.AssistantMessages,
-		r.HumanPrompts, r.ToolResults, r.TextResponses, r.ToolCalls, r.ThinkingBlocks,
-		r.DurationMs, jsonCol[[]string]{&r.ModelsUsed},
-		r.CompactionAuto, r.CompactionManual, r.CompactionAvgTimeMs}
+		r.Data.TotalMessages, r.Data.UserMessages, r.Data.AssistantMessages,
+		r.Data.HumanPrompts, r.Data.ToolResults, r.Data.TextResponses, r.Data.ToolCalls, r.Data.ThinkingBlocks,
+		r.Data.DurationMs, jsonCol[[]string]{&r.Data.ModelsUsed},
+		r.Data.CompactionAuto, r.Data.CompactionManual, r.Data.CompactionAvgTimeMs}
 }
 
 func (s *Store) getSessionCard(ctx context.Context, sessionID string) (*SessionCardRecord, error) {
@@ -178,12 +178,12 @@ var toolsTable = cardTable{name: "session_card_tools", dataCols: []string{
 
 func toolsScan(r *ToolsCardRecord) []any {
 	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.TotalCalls, jsonCol[map[string]*ToolStats]{&r.ToolStats}, &r.ErrorCount}
+		&r.Data.TotalToolCalls, jsonCol[map[string]*ToolStats]{&r.Data.ToolStats}, &r.Data.ToolErrorCount}
 }
 
 func toolsBind(r *ToolsCardRecord) []any {
 	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.TotalCalls, jsonCol[map[string]*ToolStats]{&r.ToolStats}, r.ErrorCount}
+		r.Data.TotalToolCalls, jsonCol[map[string]*ToolStats]{&r.Data.ToolStats}, r.Data.ToolErrorCount}
 }
 
 func (s *Store) getToolsCard(ctx context.Context, sessionID string) (*ToolsCardRecord, error) {
@@ -200,14 +200,14 @@ var codeActivityTable = cardTable{name: "session_card_code_activity", dataCols: 
 
 func codeActivityScan(r *CodeActivityCardRecord) []any {
 	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.FilesRead, &r.FilesModified, &r.LinesAdded, &r.LinesRemoved, &r.SearchCount,
-		jsonCol[map[string]int]{&r.LanguageBreakdown}}
+		&r.Data.FilesRead, &r.Data.FilesModified, &r.Data.LinesAdded, &r.Data.LinesRemoved, &r.Data.SearchCount,
+		jsonCol[map[string]int]{&r.Data.LanguageBreakdown}}
 }
 
 func codeActivityBind(r *CodeActivityCardRecord) []any {
 	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.FilesRead, r.FilesModified, r.LinesAdded, r.LinesRemoved, r.SearchCount,
-		jsonCol[map[string]int]{&r.LanguageBreakdown}}
+		r.Data.FilesRead, r.Data.FilesModified, r.Data.LinesAdded, r.Data.LinesRemoved, r.Data.SearchCount,
+		jsonCol[map[string]int]{&r.Data.LanguageBreakdown}}
 }
 
 func (s *Store) getCodeActivityCard(ctx context.Context, sessionID string) (*CodeActivityCardRecord, error) {
@@ -224,14 +224,14 @@ var conversationTable = cardTable{name: "session_card_conversation", dataCols: [
 
 func conversationScan(r *ConversationCardRecord) []any {
 	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.UserTurns, &r.AssistantTurns, &r.AvgAssistantTurnMs, &r.AvgUserThinkingMs,
-		&r.TotalAssistantDurationMs, &r.TotalUserDurationMs, &r.AssistantUtilizationPct}
+		&r.Data.UserTurns, &r.Data.AssistantTurns, &r.Data.AvgAssistantTurnMs, &r.Data.AvgUserThinkingMs,
+		&r.Data.TotalAssistantDurationMs, &r.Data.TotalUserDurationMs, &r.Data.AssistantUtilizationPct}
 }
 
 func conversationBind(r *ConversationCardRecord) []any {
 	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.UserTurns, r.AssistantTurns, r.AvgAssistantTurnMs, r.AvgUserThinkingMs,
-		r.TotalAssistantDurationMs, r.TotalUserDurationMs, r.AssistantUtilizationPct}
+		r.Data.UserTurns, r.Data.AssistantTurns, r.Data.AvgAssistantTurnMs, r.Data.AvgUserThinkingMs,
+		r.Data.TotalAssistantDurationMs, r.Data.TotalUserDurationMs, r.Data.AssistantUtilizationPct}
 }
 
 func (s *Store) getConversationCard(ctx context.Context, sessionID string) (*ConversationCardRecord, error) {
@@ -247,14 +247,14 @@ var agentsAndSkillsTable = cardTable{name: "session_card_agents_and_skills", dat
 
 func agentsAndSkillsScan(r *AgentsAndSkillsCardRecord) []any {
 	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.AgentInvocations, &r.SkillInvocations,
-		jsonCol[map[string]*AgentStats]{&r.AgentStats}, jsonCol[map[string]*SkillStats]{&r.SkillStats}}
+		&r.Data.TotalAgentInvocations, &r.Data.TotalSkillInvocations,
+		jsonCol[map[string]*AgentStats]{&r.Data.AgentStats}, jsonCol[map[string]*SkillStats]{&r.Data.SkillStats}}
 }
 
 func agentsAndSkillsBind(r *AgentsAndSkillsCardRecord) []any {
 	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.AgentInvocations, r.SkillInvocations,
-		jsonCol[map[string]*AgentStats]{&r.AgentStats}, jsonCol[map[string]*SkillStats]{&r.SkillStats}}
+		r.Data.TotalAgentInvocations, r.Data.TotalSkillInvocations,
+		jsonCol[map[string]*AgentStats]{&r.Data.AgentStats}, jsonCol[map[string]*SkillStats]{&r.Data.SkillStats}}
 }
 
 func (s *Store) getAgentsAndSkillsCard(ctx context.Context, sessionID string) (*AgentsAndSkillsCardRecord, error) {
@@ -270,12 +270,12 @@ var redactionsTable = cardTable{name: "session_card_redactions", dataCols: []str
 
 func redactionsScan(r *RedactionsCardRecord) []any {
 	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.TotalRedactions, jsonCol[map[string]int]{&r.RedactionCounts}}
+		&r.Data.TotalRedactions, jsonCol[map[string]int]{&r.Data.RedactionCounts}}
 }
 
 func redactionsBind(r *RedactionsCardRecord) []any {
 	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.TotalRedactions, jsonCol[map[string]int]{&r.RedactionCounts}}
+		r.Data.TotalRedactions, jsonCol[map[string]int]{&r.Data.RedactionCounts}}
 }
 
 func (s *Store) getRedactionsCard(ctx context.Context, sessionID string) (*RedactionsCardRecord, error) {
@@ -289,11 +289,11 @@ func (s *Store) upsertRedactionsCard(ctx context.Context, record *RedactionsCard
 var workflowsTable = cardTable{name: "session_card_workflows", dataCols: []string{"runs"}}
 
 func workflowsScan(r *WorkflowsCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine, jsonSliceCol[WorkflowRun]{&r.Runs}}
+	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine, jsonSliceCol[WorkflowRun]{&r.Data.Runs}}
 }
 
 func workflowsBind(r *WorkflowsCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine, jsonSliceCol[WorkflowRun]{&r.Runs}}
+	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine, jsonSliceCol[WorkflowRun]{&r.Data.Runs}}
 }
 
 func (s *Store) getWorkflowsCard(ctx context.Context, sessionID string) (*WorkflowsCardRecord, error) {
