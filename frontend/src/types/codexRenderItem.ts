@@ -112,6 +112,11 @@ export interface CodexAgentMessageItem {
  * `status: 'pending'` means the matching `function_call_output` /
  * `custom_tool_call_output` has not arrived yet (in-flight session).
  *
+ * `rawOutput` is the output text. Codex CLI >=0.149.1 writes exec / wait / js
+ * outputs as a list of content blocks (zt7k): its text blocks are joined with
+ * "\n" (untrimmed) and its `input_image` / `output_image` URLs land in
+ * `images`, in document order — omitted when there are none.
+ *
  * `structuredOutput` carries provider-specific structured info that is more
  * useful than the raw `output` string (e.g. `apply_patch.changes` from
  * `event_msg.patch_apply_end`). Both can coexist; both render side by side.
@@ -129,7 +134,10 @@ export interface CodexToolCallItem {
   callId: string;
   rawInput: unknown;
   rawOutput?: string;
+  images?: string[];
   structuredOutput?: unknown;
+  /** exec_command: from its exit code; exec / wait: `failed` when the output
+   *  opens with `Script failed`; otherwise `completed` once output arrives. */
   status: 'pending' | 'completed' | 'failed' | 'unknown';
   /** For `exec_command`: parsed from the `Chunk ID: …` preamble. */
   execMetadata?: { exitCode: number; wallTimeMs: number };

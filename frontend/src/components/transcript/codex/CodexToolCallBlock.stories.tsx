@@ -226,6 +226,45 @@ export const GenericJsonInput: Story = {
 };
 
 // CF-360: deep-link landing variant — accent pulse + ring on an exec_command row.
+// zt7k: a Codex >=0.149.1 code-mode `exec` whose output is a list of text and
+// image blocks — the joined text renders in the code block, the screenshot
+// below it.
+const ONE_PIXEL_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+export const CodeModeExecWithImage: Story = {
+  args: {
+    item: {
+      kind: 'tool_call',
+      lineId: '0',
+      timestamp: '2026-11-25T19:48:08Z',
+      toolName: 'exec',
+      callId: 'call_exec_img',
+      rawInput: 'const shot = await tools.screenshot({});\nimage(shot);',
+      rawOutput: 'Script completed\nWall time 0.4 seconds\nOutput:\n\nsaved screenshot',
+      images: [ONE_PIXEL_PNG],
+      status: 'completed',
+    } satisfies CodexToolCallItem,
+  },
+};
+
+// zt7k: Codex's own "Script failed" verdict marks a code-mode exec failed.
+export const CodeModeExecScriptFailed: Story = {
+  args: {
+    item: {
+      kind: 'tool_call',
+      lineId: '0',
+      timestamp: '2026-11-25T19:48:06Z',
+      toolName: 'exec',
+      callId: 'call_exec_fail',
+      rawInput: 'const r = await tools.exec_command({"cmd":"cat missing.txt"});\ntext(r.output);',
+      rawOutput:
+        'Script failed\nWall time 0.0 seconds\nOutput:\n\nError: cat: missing.txt: No such file or directory',
+      status: 'failed',
+    } satisfies CodexToolCallItem,
+  },
+};
+
 export const WithDeepLinkTarget: Story = {
   args: {
     item: {

@@ -102,7 +102,8 @@ without re-fetching:
      `response_item.agent_message` (parent ↔ subagent message, whose text
      appears nowhere else in the rollout) emits a `CodexAgentMessageItem`
      (`kind: 'agent_message'`, `author`, `recipient`, `text`, optional
-     `images`) via the shared `joinMessageText`; it's dropped only when it has
+     `images`) via the shared `joinMessageText` (`joinContentBlocks` with
+     `trim: true`); it's dropped only when it has
      neither text nor images.
      (`session_meta` and `turn_context` are dropped from the render stream
      but their `payload.model` is plucked first — see below.)
@@ -138,6 +139,13 @@ without re-fetching:
      `Process exited with code:`) and surface the parsed exit code + wall
      time as `execMetadata`.
    - Pair `function_call` ↔ `function_call_output` by `call_id`.
+   - **zt7k — list-shaped tool outputs.** Codex CLI >=0.149.1 writes exec /
+     wait / js `output` as a list of content blocks. `readToolOutput` runs it
+     through `joinContentBlocks` with `trim: false` (command output keeps its
+     exact text): text blocks join into `rawOutput`, image URLs into the
+     item's `images`. An `exec` / `wait` output opening with `Script failed`
+     sets `status: 'failed'` (over an `exec`'s inline `completed`), mirroring
+     the backend parser so the transcript and the Tools card agree.
    - Pair `custom_tool_call` ↔ `custom_tool_call_output` ↔
      `event_msg.patch_apply_end` (merges structured patch info into the
      existing draft).

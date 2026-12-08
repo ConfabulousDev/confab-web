@@ -26,6 +26,7 @@ import {
   readStringField,
   readWebSearchQueries,
 } from './codexToolCallHelpers';
+import CodexMessageImages from './CodexMessageImages';
 import styles from './CodexToolCallBlock.module.css';
 
 interface CodexToolCallBlockProps {
@@ -341,10 +342,12 @@ function GenericToolBody({ item, searchQuery, isCurrentSearchMatch }: BodyProps)
   const hasInput = item.rawInput !== undefined && item.rawInput !== null;
   const output = item.rawOutput;
   const hasOutput = typeof output === 'string' && output !== '';
+  // zt7k: code-mode exec outputs can carry screenshots alongside the text.
+  const images = item.images ?? [];
   // Show the no-output line when the user would otherwise see literally
   // nothing under the header (no input + no output) or while we're still
   // waiting on the call to complete.
-  const showNoOutput = !hasOutput && (!hasInput || item.status === 'pending');
+  const showNoOutput = !hasOutput && images.length === 0 && (!hasInput || item.status === 'pending');
 
   return (
     <div className={styles.body}>
@@ -365,6 +368,7 @@ function GenericToolBody({ item, searchQuery, isCurrentSearchMatch }: BodyProps)
           isCurrentSearchMatch={isCurrentSearchMatch}
         />
       ) : null}
+      <CodexMessageImages images={images} altPrefix="Tool output image" />
       {showNoOutput ? <NoOutputIndicator status={item.status} /> : null}
     </div>
   );

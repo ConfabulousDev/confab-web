@@ -26,6 +26,7 @@ import {
   type CodexEventMsgLine,
   type CodexResponseMessage,
   type CodexAgentMessage,
+  type CodexToolOutput,
 } from '@/schemas/codexTranscript';
 import { isRecord } from '@/utils/utils';
 import { syncFilesAPI } from './api';
@@ -145,26 +146,35 @@ function extractMessageType(value: unknown): string | undefined {
  */
 const CODEX_IMAGE_SENTINEL_RE = /<image[^>]*>|<\/image>/g;
 
-/**
- * Walk a response message's content array and split it into rendered text
- * vs. image URLs (CF-388). `input_text` / `output_text` blocks are joined
- * after sentinel-wrapper stripping; `input_image` / `output_image` blocks
- * contribute their `image_url` (typically an inlined base64 data URL).
- * Unknown block types are dropped — renderers branch on them upstream if
- * they ever matter.
- */
-function joinMessageText(msg: Pick<CodexResponseMessage | CodexAgentMessage, 'content'>): {
+/** Content blocks split into rendered text and image URLs. */
+interface TextAndImages {
   text: string;
   images: string[];
-} {
+}
+
+/**
+ * Walk a content-block array and split it into rendered text vs. image URLs
+ * (CF-388). `input_text` / `output_text` blocks are joined with "\n", skipping
+ * empty ones; `input_image` / `output_image` blocks contribute their
+ * `image_url` (typically an inlined base64 data URL). Unknown block types are
+ * dropped — renderers branch on them upstream if they ever matter.
+ *
+ * `trim` is for message prose: it strips Codex's `<image>` sentinel wrappers
+ * and surrounding whitespace from each block. Tool output passes
+ * `trim: false` so command output keeps its exact text (zt7k).
+ */
+function joinContentBlocks(
+  blocks: CodexResponseMessage['content'],
+  { trim }: { trim: boolean },
+): TextAndImages {
   const texts: string[] = [];
   const images: string[] = [];
-  for (const block of msg.content) {
+  for (const block of blocks) {
     if ((block.type === 'input_text' || block.type === 'output_text') && 'text' in block) {
       const raw = block.text;
       if (typeof raw !== 'string') continue;
-      const stripped = raw.replace(CODEX_IMAGE_SENTINEL_RE, '').trim();
-      if (stripped.length > 0) texts.push(stripped);
+      const text = trim ? raw.replace(CODEX_IMAGE_SENTINEL_RE, '').trim() : raw;
+      if (text.length > 0) texts.push(text);
       continue;
     }
     if (block.type === 'input_image' || block.type === 'output_image') {
@@ -173,6 +183,42 @@ function joinMessageText(msg: Pick<CodexResponseMessage | CodexAgentMessage, 'co
     }
   }
   return { text: texts.join('\n'), images };
+}
+
+function joinMessageText(
+  msg: Pick<CodexResponseMessage | CodexAgentMessage, 'content'>,
+): TextAndImages {
+  return joinContentBlocks(msg.content, { trim: true });
+}
+
+/**
+ * A tool output as text plus images. Codex CLI >=0.149.1 writes exec / wait /
+ * js results as a content-block list (zt7k); older outputs are strings.
+ */
+function readToolOutput(output: CodexToolOutput): TextAndImages {
+  if (typeof output === 'string') return { text: output, images: [] };
+  return joinContentBlocks(output, { trim: false });
+}
+
+/**
+ * Opens the output of a code-mode `exec` / `wait` call whose script threw —
+ * Codex's own failure verdict. Mirrors the backend parser's
+ * `scriptFailedHeader` so the transcript and the Tools card agree (zt7k).
+ */
+const SCRIPT_FAILED_HEADER = 'Script failed';
+
+/** Status a tool output resolves its call to: exec_command is handled by its
+ *  exit code; a code-mode exec / wait failure overrides an inline status; any
+ *  other output only resolves a pending call. */
+function outputStatus(
+  toolName: string,
+  text: string,
+  current: CodexToolCallItem['status'],
+): CodexToolCallItem['status'] {
+  if ((toolName === 'exec' || toolName === 'wait') && text.startsWith(SCRIPT_FAILED_HEADER)) {
+    return 'failed';
+  }
+  return current === 'pending' ? 'completed' : current;
 }
 
 /** True for a user-role `input_text` block that Codex injected as context (z63s). */
@@ -497,8 +543,9 @@ function handleResponseItem(
       }
       const existing = items[draft.index];
       if (!existing || existing.kind !== 'tool_call') return;
+      const { text, images } = readToolOutput(payload.output);
       if (draft.toolName === 'exec_command') {
-        const { body, exitCode, wallTimeMs } = parseExecOutput(payload.output);
+        const { body, exitCode, wallTimeMs } = parseExecOutput(text);
         const status: CodexToolCallItem['status'] = exitCode === 0 ? 'completed' : 'failed';
         items[draft.index] = {
           ...existing,
@@ -509,8 +556,9 @@ function handleResponseItem(
       } else {
         items[draft.index] = {
           ...existing,
-          rawOutput: payload.output,
-          status: 'completed',
+          rawOutput: text,
+          ...(images.length > 0 ? { images } : {}),
+          status: outputStatus(draft.toolName, text, 'pending'),
         };
       }
       break;
@@ -549,10 +597,12 @@ function handleResponseItem(
       }
       const existing = items[draft.index];
       if (!existing || existing.kind !== 'tool_call') return;
+      const { text, images } = readToolOutput(payload.output);
       items[draft.index] = {
         ...existing,
-        rawOutput: payload.output,
-        status: existing.status === 'pending' ? 'completed' : existing.status,
+        rawOutput: text,
+        ...(images.length > 0 ? { images } : {}),
+        status: outputStatus(draft.toolName, text, existing.status),
       };
       break;
     }

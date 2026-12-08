@@ -74,6 +74,10 @@ const CodexMessageContentSchema = z.union([
   CodexUnknownContentBlockSchema,
 ]);
 
+// A tool output's `output`: a string, or — Codex CLI >=0.149.1, for exec /
+// wait / js — a list of text and image content blocks (zt7k).
+const CodexToolOutputSchema = z.union([z.string(), z.array(CodexMessageContentSchema)]);
+
 // response_item.message — both user and assistant flavors use this envelope.
 // `role` is a string (not enum) for forward compat; renderers branch on its value.
 const CodexResponseMessageSchema = z
@@ -100,7 +104,7 @@ const CodexFunctionCallOutputSchema = z
   .object({
     type: z.literal('function_call_output'),
     call_id: z.string(),
-    output: z.string(),
+    output: CodexToolOutputSchema,
   })
   .passthrough();
 
@@ -118,7 +122,7 @@ const CodexCustomToolCallOutputSchema = z
   .object({
     type: z.literal('custom_tool_call_output'),
     call_id: z.string(),
-    output: z.string(),
+    output: CodexToolOutputSchema,
   })
   .passthrough();
 
@@ -764,6 +768,7 @@ export type CodexEventMsgLine = z.infer<typeof CodexEventMsgLineSchema>;
 
 export type CodexResponseMessage = z.infer<typeof CodexResponseMessageSchema>;
 export type CodexAgentMessage = z.infer<typeof CodexAgentMessageSchema>;
+export type CodexToolOutput = z.infer<typeof CodexToolOutputSchema>;
 
 // ============================================================================
 // Parse-result types

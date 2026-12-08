@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -47,6 +48,12 @@ const maxCompletionTextLen = 1000
 // the actual command output. The sentinel sits on its own line, so we match
 // either at start-of-string or after a newline.
 const execOutputSentinel = "Output:\n"
+
+// scriptFailedHeader opens the output of a code-mode `exec` / `wait` call whose
+// script threw: Codex's own failure verdict, as an exit code is for
+// exec_command. Completed and still-running scripts print "Script completed" /
+// "Script running …" instead.
+const scriptFailedHeader = "Script failed"
 
 // execExitPattern parses "Process exited with code N" from the preamble.
 var execExitPattern = regexp.MustCompile(`Process exited with code\s+(-?\d+)`)
@@ -149,18 +156,32 @@ type callRef struct {
 func (p *parser) dispatch(typ string, ts time.Time, payload json.RawMessage, lineNum int) {
 	switch typ {
 	case "session_meta":
-		p.handleSessionMeta(payload)
+		p.handleSessionMeta(payload, lineNum)
 	case "turn_context":
-		p.handleTurnContext(payload)
+		p.handleTurnContext(payload, lineNum)
 	case "response_item":
 		p.handleResponseItem(ts, payload, lineNum)
 	case "event_msg":
 		p.handleEventMsg(ts, payload, lineNum)
 	case "compacted":
-		p.handleCompacted(ts, payload)
+		p.handleCompacted(ts, payload, lineNum)
 	default:
 		// Forward-compat: unknown top-level types are silently skipped.
 	}
+}
+
+// decode unmarshals one line's typed payload into v. A failure is recorded as a
+// ValidationError carrying the line, its top-level type and the payload kind
+// (payload.type, or the top-level type when the payload has none), and decode
+// returns false so the caller skips the line.
+func (p *parser) decode(raw json.RawMessage, v any, lineNum int, typ, kind string) bool {
+	if err := json.Unmarshal(raw, v); err != nil {
+		p.out.ValidationErrors = append(p.out.ValidationErrors, ValidationError{
+			Line: lineNum, Type: typ, Reason: kind + " decode: " + err.Error(),
+		})
+		return false
+	}
+	return true
 }
 
 // ----------------------------------------------------------------------------
@@ -175,9 +196,9 @@ type sessionMetaPayload struct {
 	CLIVersion    string         `json:"cli_version"`
 }
 
-func (p *parser) handleSessionMeta(raw json.RawMessage) {
+func (p *parser) handleSessionMeta(raw json.RawMessage, lineNum int) {
 	var meta sessionMetaPayload
-	if err := json.Unmarshal(raw, &meta); err != nil {
+	if !p.decode(raw, &meta, lineNum, "session_meta", "session_meta") {
 		return
 	}
 	if meta.Model != "" {
@@ -211,9 +232,9 @@ type turnContextPayload struct {
 // level Model is only filled when unset (session_meta wins for older
 // rollouts that carry both); the active turn picks up the model when
 // task_started didn't carry one.
-func (p *parser) handleTurnContext(raw json.RawMessage) {
+func (p *parser) handleTurnContext(raw json.RawMessage, lineNum int) {
 	var tc turnContextPayload
-	if err := json.Unmarshal(raw, &tc); err != nil {
+	if !p.decode(raw, &tc, lineNum, "turn_context", "turn_context") {
 		return
 	}
 	if tc.Model == "" {
@@ -242,15 +263,57 @@ type responseContentBlock struct {
 	Text string `json:"text"`
 }
 
+// toolOutputText is a tool output's `output`. Older CLIs write a string; Codex
+// CLI >=0.149.1 writes exec / wait / js results as a list of content blocks.
+// A list decodes to its non-empty text blocks joined with "\n", each image
+// block becoming an "[image]" line in place, so the image data itself is never
+// held. Any other JSON kind is a decode error.
+type toolOutputText string
+
+func (o *toolOutputText) UnmarshalJSON(data []byte) error {
+	switch {
+	case string(data) == "null":
+		return nil
+	case len(data) > 0 && data[0] == '"':
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		*o = toolOutputText(s)
+		return nil
+	case len(data) > 0 && data[0] == '[':
+		var blocks []responseContentBlock
+		if err := json.Unmarshal(data, &blocks); err != nil {
+			return err
+		}
+		parts := make([]string, 0, len(blocks))
+		for _, b := range blocks {
+			switch b.Type {
+			case "input_text", "output_text":
+				if b.Text != "" {
+					parts = append(parts, b.Text)
+				}
+			case "input_image", "output_image":
+				parts = append(parts, "[image]")
+			}
+		}
+		*o = toolOutputText(strings.Join(parts, "\n"))
+		return nil
+	default:
+		return errors.New("output is neither a string nor a list of content blocks")
+	}
+}
+
 type functionCallPayload struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 	CallID    string `json:"call_id"`
 }
 
-type functionCallOutputPayload struct {
-	CallID string `json:"call_id"`
-	Output string `json:"output"`
+// toolCallOutputPayload is a function_call_output or custom_tool_call_output.
+type toolCallOutputPayload struct {
+	CallID string         `json:"call_id"`
+	Output toolOutputText `json:"output"`
 }
 
 type customToolCallPayload struct {
@@ -260,11 +323,6 @@ type customToolCallPayload struct {
 	Status string `json:"status"`
 }
 
-type customToolCallOutputPayload struct {
-	CallID string `json:"call_id"`
-	Output string `json:"output"`
-}
-
 type webSearchCallPayload struct {
 	Status string         `json:"status"`
 	Action map[string]any `json:"action"`
@@ -272,23 +330,20 @@ type webSearchCallPayload struct {
 
 func (p *parser) handleResponseItem(ts time.Time, raw json.RawMessage, lineNum int) {
 	var pt payloadType
-	if err := json.Unmarshal(raw, &pt); err != nil {
-		p.out.ValidationErrors = append(p.out.ValidationErrors, ValidationError{
-			Line: lineNum, Type: "response_item", Reason: "payload.type decode: " + err.Error(),
-		})
+	if !p.decode(raw, &pt, lineNum, "response_item", "payload.type") {
 		return
 	}
 
 	switch pt.Type {
 	case "message":
 		var msg responseMessagePayload
-		if err := json.Unmarshal(raw, &msg); err != nil {
+		if !p.decode(raw, &msg, lineNum, "response_item", pt.Type) {
 			return
 		}
 		p.handleMessage(ts, msg)
 	case "function_call":
 		var fc functionCallPayload
-		if err := json.Unmarshal(raw, &fc); err != nil {
+		if !p.decode(raw, &fc, lineNum, "response_item", pt.Type) {
 			return
 		}
 		// spawn_agent and wait_agent are subagent-management calls, not
@@ -307,22 +362,22 @@ func (p *parser) handleResponseItem(ts time.Time, raw json.RawMessage, lineNum i
 		p.ensureTurn(ts)
 		p.openToolCall(ts, fc.CallID, fc.Name, fc.Arguments)
 	case "function_call_output":
-		var out functionCallOutputPayload
-		if err := json.Unmarshal(raw, &out); err != nil {
+		var out toolCallOutputPayload
+		if !p.decode(raw, &out, lineNum, "response_item", pt.Type) {
 			return
 		}
 		if idx, ok := p.spawnIndex[out.CallID]; ok {
-			p.applySpawnAgentOutput(idx, out.Output)
+			p.applySpawnAgentOutput(idx, string(out.Output))
 			return
 		}
 		if _, ok := p.waitCallIDs[out.CallID]; ok {
-			p.applyWaitAgentOutput(out.Output)
+			p.applyWaitAgentOutput(string(out.Output))
 			return
 		}
-		p.closeToolCallOutput(ts, out.CallID, out.Output)
+		p.closeToolCallOutput(ts, out, pt.Type, lineNum)
 	case "custom_tool_call":
 		var ct customToolCallPayload
-		if err := json.Unmarshal(raw, &ct); err != nil {
+		if !p.decode(raw, &ct, lineNum, "response_item", pt.Type) {
 			return
 		}
 		p.ensureTurn(ts)
@@ -336,11 +391,11 @@ func (p *parser) handleResponseItem(ts time.Time, raw json.RawMessage, lineNum i
 			}
 		}
 	case "custom_tool_call_output":
-		var out customToolCallOutputPayload
-		if err := json.Unmarshal(raw, &out); err != nil {
+		var out toolCallOutputPayload
+		if !p.decode(raw, &out, lineNum, "response_item", pt.Type) {
 			return
 		}
-		p.closeToolCallOutput(ts, out.CallID, out.Output)
+		p.closeToolCallOutput(ts, out, pt.Type, lineNum)
 	case "reasoning":
 		p.ensureTurn(ts)
 		// Encrypted-content reasoning has no displayable text; we only count it.
@@ -348,7 +403,7 @@ func (p *parser) handleResponseItem(ts time.Time, raw json.RawMessage, lineNum i
 		p.active.ReasoningCount++
 	case "web_search_call":
 		var ws webSearchCallPayload
-		if err := json.Unmarshal(raw, &ws); err != nil {
+		if !p.decode(raw, &ws, lineNum, "response_item", pt.Type) {
 			return
 		}
 		p.ensureTurn(ts)
@@ -618,25 +673,26 @@ func (p *parser) openToolCall(ts time.Time, callID, name, args string) {
 // closeToolCallOutput attaches an output to a previously-opened ToolCall.
 // On orphan output (no matching call_id), emits a synthetic "<unknown>"
 // ToolCall so transcript/search still surface the text, and appends a
-// ValidationError so callers can discover the anomaly. The analytics Tools
-// card drops "<unknown>" entries by design (CF-438).
-func (p *parser) closeToolCallOutput(ts time.Time, callID, output string) {
-	if ref, ok := p.callIndex[callID]; ok {
-		tc := p.toolCallAt(ref)
-		applyToolOutput(tc, output)
+// ValidationError (typed by the output's payload type, with its line) so
+// callers can discover the anomaly. The analytics Tools card drops
+// "<unknown>" entries by design (CF-438).
+func (p *parser) closeToolCallOutput(ts time.Time, out toolCallOutputPayload, payloadType string, lineNum int) {
+	if ref, ok := p.callIndex[out.CallID]; ok {
+		applyToolOutput(p.toolCallAt(ref), string(out.Output))
 		return
 	}
 	p.ensureTurn(ts)
 	tc := ToolCall{
-		CallID:    callID,
+		CallID:    out.CallID,
 		Name:      "<unknown>",
 		Timestamp: ts,
 	}
-	applyToolOutput(&tc, output)
+	applyToolOutput(&tc, string(out.Output))
 	p.active.ToolCalls = append(p.active.ToolCalls, tc)
 	p.out.ValidationErrors = append(p.out.ValidationErrors, ValidationError{
-		Type:   "function_call_output",
-		Reason: "orphan output: no matching call_id " + callID,
+		Line:   lineNum,
+		Type:   payloadType,
+		Reason: "orphan output: no matching call_id " + out.CallID,
 	})
 }
 
@@ -651,6 +707,9 @@ func (p *parser) toolCallAt(ref callRef) *ToolCall {
 }
 
 // applyToolOutput populates Output/Status (and exec_command preamble fields).
+// A code-mode exec / wait output that opens with "Script failed" marks the call
+// failed, overriding the "completed" an exec custom_tool_call reports inline;
+// any other output only resolves a pending call.
 func applyToolOutput(tc *ToolCall, raw string) {
 	if tc.Name == "exec_command" {
 		body, exit, wallMs := parseExecOutput(raw)
@@ -665,7 +724,10 @@ func applyToolOutput(tc *ToolCall, raw string) {
 		return
 	}
 	tc.Output = raw
-	if tc.Status == "pending" {
+	switch {
+	case (tc.Name == "exec" || tc.Name == "wait") && strings.HasPrefix(raw, scriptFailedHeader):
+		tc.Status = "failed"
+	case tc.Status == "pending":
 		tc.Status = "completed"
 	}
 }
@@ -800,17 +862,14 @@ type eventPatchApplyEndPayload struct {
 
 func (p *parser) handleEventMsg(ts time.Time, raw json.RawMessage, lineNum int) {
 	var pt payloadType
-	if err := json.Unmarshal(raw, &pt); err != nil {
-		p.out.ValidationErrors = append(p.out.ValidationErrors, ValidationError{
-			Line: lineNum, Type: "event_msg", Reason: "payload.type decode: " + err.Error(),
-		})
+	if !p.decode(raw, &pt, lineNum, "event_msg", "payload.type") {
 		return
 	}
 
 	switch pt.Type {
 	case "task_started":
 		var ts0 eventTaskStartedPayload
-		if err := json.Unmarshal(raw, &ts0); err != nil {
+		if !p.decode(raw, &ts0, lineNum, "event_msg", pt.Type) {
 			return
 		}
 		p.closeOpenTurn()
@@ -822,7 +881,7 @@ func (p *parser) handleEventMsg(ts time.Time, raw json.RawMessage, lineNum int) 
 		}
 	case "task_complete":
 		var tc eventTaskCompletePayload
-		if err := json.Unmarshal(raw, &tc); err != nil {
+		if !p.decode(raw, &tc, lineNum, "event_msg", pt.Type) {
 			return
 		}
 		if p.active == nil {
@@ -844,13 +903,13 @@ func (p *parser) handleEventMsg(ts time.Time, raw json.RawMessage, lineNum int) 
 		p.closeOpenTurn()
 	case "token_count":
 		var tcnt eventTokenCountPayload
-		if err := json.Unmarshal(raw, &tcnt); err != nil {
+		if !p.decode(raw, &tcnt, lineNum, "event_msg", pt.Type) {
 			return
 		}
 		p.addTokenCount(tcnt.Info)
 	case "patch_apply_end":
 		var pae eventPatchApplyEndPayload
-		if err := json.Unmarshal(raw, &pae); err != nil {
+		if !p.decode(raw, &pae, lineNum, "event_msg", pt.Type) {
 			return
 		}
 		if pae.CallID == "" || pae.Success == nil || *pae.Success {
@@ -860,7 +919,7 @@ func (p *parser) handleEventMsg(ts time.Time, raw json.RawMessage, lineNum int) 
 			p.toolCallAt(ref).Status = "failed"
 		}
 	case "item_completed":
-		p.handleItemCompleted(ts, raw)
+		p.handleItemCompleted(ts, raw, lineNum)
 	default:
 		// px58: recognized-and-dropped event_msg types (mirrors the frontend's
 		// KNOWN_EVENT_PAYLOAD_TYPES recognize-but-silent set). Redundant with
@@ -936,9 +995,9 @@ type completedItem struct {
 // read. Items are never recorded as tool calls — modern rollouts already
 // surface `exec` and `wait` through response_item, and the two streams are not
 // 1:1, so counting both would double the Tools card.
-func (p *parser) handleItemCompleted(ts time.Time, raw json.RawMessage) {
+func (p *parser) handleItemCompleted(ts time.Time, raw json.RawMessage, lineNum int) {
 	var ev eventItemCompletedPayload
-	if err := json.Unmarshal(raw, &ev); err != nil || ev.Item == nil {
+	if !p.decode(raw, &ev, lineNum, "event_msg", "item_completed") || ev.Item == nil {
 		return
 	}
 	item := ev.Item
@@ -1020,9 +1079,11 @@ type compactedPayload struct {
 	ReplacementHistory []json.RawMessage `json:"replacement_history"`
 }
 
-func (p *parser) handleCompacted(ts time.Time, raw json.RawMessage) {
+// handleCompacted records the compaction even when its payload fails to decode:
+// the line itself is the event, and ReplacementCount just stays 0.
+func (p *parser) handleCompacted(ts time.Time, raw json.RawMessage, lineNum int) {
 	var c compactedPayload
-	_ = json.Unmarshal(raw, &c)
+	p.decode(raw, &c, lineNum, "compacted", "compacted")
 	p.out.Compactions = append(p.out.Compactions, CompactionEvent{
 		Timestamp:        ts,
 		ReplacementCount: len(c.ReplacementHistory),
