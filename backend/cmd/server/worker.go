@@ -159,12 +159,70 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// runOnce executes a single precomputation cycle.
-// It processes four independent buckets:
-// 1. Sessions with stale regular cards (computes regular cards only)
-// 2. Sessions with stale smart recap but fresh regular cards (computes smart recap only)
-// 3. Sessions with a stale search index
-// 4. Sessions marked for session-title recompute by an admin invalidation (nbrd)
+// bucketSpec is one worker bucket: how to find its stale sessions and how to
+// process each one. Adding a bucket is one row in buckets().
+type bucketSpec struct {
+	bucket    string // analytics.Bucket* constant: failure-tracking key and log-key prefix
+	label     string // per-session log wording, e.g. "precomputed <label>"
+	dryRunMsg string // per-session dry-run log message
+	limit     int
+	find      func(context.Context, int) ([]analytics.StaleSession, error)
+	process   func(context.Context, analytics.StaleSession) error
+	pacing    time.Duration // delay between sessions
+}
+
+// buckets returns the worker's buckets in processing order:
+// 1. stale regular cards (computes regular cards only)
+// 2. stale smart recap with fresh regular cards (computes smart recap only)
+// 3. stale search index
+// 4. session-title recompute marked by an admin invalidation (nbrd)
+func (w *Worker) buckets() []bucketSpec {
+	p := w.precomputer
+	return []bucketSpec{
+		{
+			bucket:    analytics.BucketRegularCards,
+			label:     "session",
+			dryRunMsg: "[DRY-RUN] would precompute session (regular cards)",
+			limit:     w.config.MaxSessions,
+			find:      p.FindStaleSessions,
+			process:   p.PrecomputeRegularCards,
+			pacing:    500 * time.Millisecond,
+		},
+		{
+			bucket:    analytics.BucketSmartRecap,
+			label:     "smart recap",
+			dryRunMsg: "[DRY-RUN] would precompute session (smart recap only)",
+			limit:     w.config.MaxSessions,
+			find:      p.FindStaleSmartRecapSessions,
+			process:   p.PrecomputeSmartRecapOnly,
+			pacing:    500 * time.Millisecond,
+		},
+		{
+			bucket:    analytics.BucketSearchIndex,
+			label:     "search index",
+			dryRunMsg: "[DRY-RUN] would build search index",
+			limit:     w.config.MaxSearchIndexSessions,
+			find:      p.FindStaleSearchIndexSessions,
+			process:   p.BuildSearchIndexOnly,
+			pacing:    50 * time.Millisecond,
+		},
+		{
+			bucket:    analytics.BucketSessionTitle,
+			label:     "session title",
+			dryRunMsg: "[DRY-RUN] would recompute session title",
+			limit:     w.config.MaxSessions,
+			find:      p.FindTitleRecomputeSessions,
+			process:   p.RecomputeSessionTitle,
+			pacing:    50 * time.Millisecond,
+		},
+	}
+}
+
+// runOnce executes a single precomputation cycle over every bucket in
+// buckets(). All Find* queries run first; an error in any of them aborts the
+// cycle before anything is processed. Summary logs use the keys
+// <bucket>_found, <bucket>_processed, <bucket>_errors and, in dry-run,
+// would_process_<bucket>.
 func (w *Worker) runOnce(ctx context.Context) {
 	logger.Info("starting precomputation cycle")
 
@@ -189,133 +247,51 @@ func (w *Worker) runOnce(ctx context.Context) {
 		}
 	}
 
-	// Bucket 1: Find sessions with stale regular cards
-	regularSessions, err := w.precomputer.FindStaleSessions(ctx, w.config.MaxSessions)
-	if err != nil {
-		logger.Error("failed to find stale sessions", "error", err)
-		return
+	buckets := w.buckets()
+	found := make([][]analytics.StaleSession, len(buckets))
+	totalFound := 0
+	var foundLog []any
+	for i, b := range buckets {
+		sessions, err := b.find(ctx, b.limit)
+		if err != nil {
+			logger.Error("failed to find stale sessions", "bucket", b.bucket, "error", err)
+			return
+		}
+		found[i] = sessions
+		totalFound += len(sessions)
+		foundLog = append(foundLog, b.bucket+"_found", len(sessions))
 	}
-
-	// Bucket 2: Find sessions with only stale smart recap (regular cards up-to-date)
-	smartRecapSessions, err := w.precomputer.FindStaleSmartRecapSessions(ctx, w.config.MaxSessions)
-	if err != nil {
-		logger.Error("failed to find stale smart recap sessions", "error", err)
-		return
-	}
-
-	// Bucket 3: Find sessions with stale search index (regular cards up-to-date)
-	searchIndexSessions, err := w.precomputer.FindStaleSearchIndexSessions(ctx, w.config.MaxSearchIndexSessions)
-	if err != nil {
-		logger.Error("failed to find stale search index sessions", "error", err)
-		return
-	}
-
-	// Bucket 4: Find sessions marked for session-title recompute
-	titleSessions, err := w.precomputer.FindTitleRecomputeSessions(ctx, w.config.MaxSessions)
-	if err != nil {
-		logger.Error("failed to find session title recompute sessions", "error", err)
-		return
-	}
-
-	totalFound := len(regularSessions) + len(smartRecapSessions) + len(searchIndexSessions) + len(titleSessions)
 	if totalFound == 0 {
 		logger.Info("no stale sessions found")
 		return
 	}
-
-	logger.Info("found stale sessions",
-		"regular_cards", len(regularSessions),
-		"smart_recap_only", len(smartRecapSessions),
-		"search_index_only", len(searchIndexSessions),
-		"session_title", len(titleSessions),
-	)
+	logger.Info("found stale sessions", foundLog...)
 
 	// In dry-run mode, just log what would be processed and return
 	if w.config.DryRun {
-		for _, session := range regularSessions {
-			logger.Info("[DRY-RUN] would precompute session (regular cards)",
-				"session_id", session.SessionID,
-				"user_id", session.UserID,
-				"external_id", session.ExternalID,
-				"total_lines", session.TotalLines,
-			)
+		var summary []any
+		for i, b := range buckets {
+			for _, session := range found[i] {
+				logger.Info(b.dryRunMsg,
+					"session_id", session.SessionID,
+					"user_id", session.UserID,
+					"external_id", session.ExternalID,
+					"provider", session.Provider,
+					"total_lines", session.TotalLines,
+				)
+			}
+			summary = append(summary, "would_process_"+b.bucket, len(found[i]))
 		}
-		for _, session := range smartRecapSessions {
-			logger.Info("[DRY-RUN] would precompute session (smart recap only)",
-				"session_id", session.SessionID,
-				"user_id", session.UserID,
-				"external_id", session.ExternalID,
-				"total_lines", session.TotalLines,
-			)
-		}
-		for _, session := range searchIndexSessions {
-			logger.Info("[DRY-RUN] would build search index",
-				"session_id", session.SessionID,
-				"user_id", session.UserID,
-				"external_id", session.ExternalID,
-				"total_lines", session.TotalLines,
-			)
-		}
-		for _, session := range titleSessions {
-			logger.Info("[DRY-RUN] would recompute session title",
-				"session_id", session.SessionID,
-				"user_id", session.UserID,
-				"external_id", session.ExternalID,
-				"provider", session.Provider,
-			)
-		}
-		logger.Info("[DRY-RUN] precomputation cycle complete",
-			"would_process_regular", len(regularSessions),
-			"would_process_smart_recap", len(smartRecapSessions),
-			"would_process_search_index", len(searchIndexSessions),
-			"would_process_session_title", len(titleSessions),
-		)
+		logger.Info("[DRY-RUN] precomputation cycle complete", summary...)
 		return
 	}
 
-	// Process Bucket 1: Sessions with stale regular cards
-	regularProcessed, regularErrors := w.processRegularSessions(ctx, regularSessions)
-
-	// Process Bucket 2: Sessions with only stale smart recap
-	smartRecapProcessed, smartRecapErrors := w.processSmartRecapSessions(ctx, smartRecapSessions)
-
-	// Process Bucket 3: Sessions with stale search index
-	searchIndexProcessed, searchIndexErrors := w.processSearchIndexSessions(ctx, searchIndexSessions)
-
-	// Process Bucket 4: Sessions marked for session-title recompute
-	titleProcessed, titleErrors := w.processTitleRecomputeSessions(ctx, titleSessions)
-
-	logger.Info("precomputation cycle complete",
-		"regular_processed", regularProcessed,
-		"regular_errors", regularErrors,
-		"smart_recap_processed", smartRecapProcessed,
-		"smart_recap_errors", smartRecapErrors,
-		"search_index_processed", searchIndexProcessed,
-		"search_index_errors", searchIndexErrors,
-		"session_title_processed", titleProcessed,
-		"session_title_errors", titleErrors,
-	)
-}
-
-// processRegularSessions processes sessions with stale regular cards.
-func (w *Worker) processRegularSessions(ctx context.Context, sessions []analytics.StaleSession) (processed, errors int) {
-	return w.processSessions(ctx, sessions, analytics.BucketRegularCards, "session", w.precomputer.PrecomputeRegularCards, 500*time.Millisecond)
-}
-
-// processSmartRecapSessions processes sessions with only stale smart recap.
-func (w *Worker) processSmartRecapSessions(ctx context.Context, sessions []analytics.StaleSession) (processed, errors int) {
-	return w.processSessions(ctx, sessions, analytics.BucketSmartRecap, "smart recap", w.precomputer.PrecomputeSmartRecapOnly, 500*time.Millisecond)
-}
-
-// processSearchIndexSessions processes sessions with stale search index.
-func (w *Worker) processSearchIndexSessions(ctx context.Context, sessions []analytics.StaleSession) (processed, errors int) {
-	return w.processSessions(ctx, sessions, analytics.BucketSearchIndex, "search index", w.precomputer.BuildSearchIndexOnly, 50*time.Millisecond)
-}
-
-// processTitleRecomputeSessions re-derives first_user_message for sessions marked
-// by a session_title invalidation.
-func (w *Worker) processTitleRecomputeSessions(ctx context.Context, sessions []analytics.StaleSession) (processed, errors int) {
-	return w.processSessions(ctx, sessions, analytics.BucketSessionTitle, "session title", w.precomputer.RecomputeSessionTitle, 50*time.Millisecond)
+	var summary []any
+	for i, b := range buckets {
+		processed, errCount := w.processSessions(ctx, found[i], b.bucket, b.label, b.process, b.pacing)
+		summary = append(summary, b.bucket+"_processed", processed, b.bucket+"_errors", errCount)
+	}
+	logger.Info("precomputation cycle complete", summary...)
 }
 
 // processSessions is a generic loop that processes a list of stale sessions with pacing.
