@@ -43,11 +43,18 @@ func (s *Store) UpdateAPIKeyLastUsed(ctx context.Context, keyID int64) error {
 	return nil
 }
 
-// countAPIKeys returns the number of API keys for a user
-func (s *Store) countAPIKeys(ctx context.Context, userID int64) (int, error) {
+// rowQuerier is the QueryRowContext method shared by *sql.DB and *sql.Tx, so a
+// helper can run either on the plain connection or inside a transaction.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// countAPIKeys returns the number of API keys for a user. q is s.conn() or the
+// caller's transaction.
+func countAPIKeys(ctx context.Context, q rowQuerier, userID int64) (int, error) {
 	query := `SELECT COUNT(*) FROM api_keys WHERE user_id = $1`
 	var count int
-	err := s.conn().QueryRowContext(ctx, query, userID).Scan(&count)
+	err := q.QueryRowContext(ctx, query, userID).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count API keys: %w", err)
 	}
@@ -58,7 +65,7 @@ func (s *Store) countAPIKeys(ctx context.Context, userID int64) (int, error) {
 // Returns db.ErrAPIKeyLimitExceeded if the user already has db.MaxAPIKeysPerUser keys
 func (s *Store) CreateAPIKeyWithReturn(ctx context.Context, userID int64, keyHash, name string) (int64, time.Time, error) {
 	// Check if user has reached the limit
-	count, err := s.countAPIKeys(ctx, userID)
+	count, err := countAPIKeys(ctx, s.conn(), userID)
 	if err != nil {
 		return 0, time.Time{}, err
 	}
@@ -163,12 +170,9 @@ func replaceAPIKeyTx(ctx context.Context, tx *sql.Tx, userID int64, keyHash, nam
 
 	// If no existing key, check the limit
 	if !keyExists {
-		var count int
-		err = tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM api_keys WHERE user_id = $1`,
-			userID).Scan(&count)
+		count, err := countAPIKeys(ctx, tx, userID)
 		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("failed to count API keys: %w", err)
+			return 0, time.Time{}, err
 		}
 		if count >= db.MaxAPIKeysPerUser {
 			return 0, time.Time{}, db.ErrAPIKeyLimitExceeded
