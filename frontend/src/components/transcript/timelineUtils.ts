@@ -107,7 +107,7 @@ function formatTimeSeparator(ms: number): string {
  * y1rn: one virtual-list row. `index` is always the item's position in the
  * array passed to `buildTimeDividedRows` (the pane's filtered list).
  */
-export type TimeDividedRow<T> =
+type TimeDividedRow<T> =
   | { type: 'item'; item: T; index: number }
   | { type: 'separator'; label: string };
 

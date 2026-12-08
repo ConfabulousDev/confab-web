@@ -288,8 +288,9 @@ function ClaudeMessageTimeline({ messages, allMessages, visibleIndices, targetMe
   // allMessages indices.
   const firstVisibleIndex = useFirstVisibleIndex(parentRef, virtualizer, virtualItems, 'item');
   const firstVisibleMessage = messages[firstVisibleIndex];
-  const firstVisibleAllIndex =
-    (firstVisibleMessage && messageToAllIndex.get(firstVisibleMessage)) ?? 0;
+  const firstVisibleAllIndex = firstVisibleMessage
+    ? (messageToAllIndex.get(firstVisibleMessage) ?? 0)
+    : 0;
 
   // CF-361/41a9: bar click → scroll to the first visible message at or after
   // the segment's start (allMessages index), as Codex/Cursor do. The shared

@@ -8,7 +8,7 @@ Utility functions for formatting, computation, and data transformation, with no 
 |------|------|
 | `formatting.ts` | Date/time formatting, duration formatting, model name extraction, repo name formatting, count pluralization |
 | `tokenStats.ts` | Token cost calculation, runtime pricing table (installed via `setPricingTable` from the backend), per-message cost computation |
-| `sessionMeta.ts` | Session duration and date computation from transcript timestamps |
+| `sessionMeta.ts` | Session duration and date computation from transcript timestamps, shared by the Claude, Codex and Cursor adapters |
 | `compactionStats.ts` | Compaction event counting, average compaction time, and response time formatting |
 | `highlightSearch.ts` | Search match highlighting in HTML and plain text |
 | `renderHighlight.tsx` | React-JSX companion to `highlightSearch.ts`: `renderTextWithHighlight(text, query, isActiveMatch) => ReactNode` for text-node surfaces (command lines, file paths, chips, divider labels) where `dangerouslySetInnerHTML` is overkill. Stays in its own `.tsx` file so plain-text utilities can keep React out of their import graph |
@@ -86,7 +86,8 @@ loads, so a change on one side alone fails a test.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `computeSessionMeta` | `(messages, session) => SessionMeta` | Duration and date from message timestamps, falling back to session metadata |
+| `sessionMetaFromEpochs` | `(epochs: Iterable<number>, fallback: SessionMetaFallback) => SessionMetaResult` | y1rn: duration = earliest → latest epoch; with fewer than two distinct epochs, the `firstSeen` → `lastSyncAt` span. Date = earliest epoch, else `firstSeen`. NaN epochs and unparseable bounds count as missing. Used by the Codex (raw-line timestamps) and Cursor (no epochs) adapters |
+| `computeSessionMeta` | `(messages, fallback) => SessionMetaResult` | Claude wrapper: `sessionMetaFromEpochs` over user/assistant message timestamps |
 
 ### highlightSearch.ts
 
@@ -151,7 +152,7 @@ Edit the single source — `backend/internal/pricingsource/pricing.json` — and
 - `formatting.test.ts` -- Date/time formatting, duration formatting, model name extraction
 - `markdown.test.ts` -- `renderLegalMarkdown` heading ids, tables, no `<br>` on single newlines, sanitizing; `renderMarkdownToHtml` unaffected
 - `tokenStats.test.ts` -- Cost calculation, model family extraction, formatting
-- `sessionMeta.test.ts` -- Duration computation from messages, fallback behavior
+- `sessionMeta.test.ts` -- Duration computation from messages and epochs, fallback behavior
 - `compactionStats.test.ts` -- Compaction event counting, average time calculation
 - `highlightSearch.test.ts` -- HTML highlighting, text splitting, edge cases
 - `dateRange.test.ts` -- Date range presets, URL parsing
