@@ -7,7 +7,7 @@ Core database connection, shared types, sentinel errors, and helper functions fo
 | File | Role |
 |------|------|
 | `db.go` | `DB` struct wrapping `*sql.DB`, `Options` (pool tuning resolved by `cmd/server`; the package reads no env), `Connect(dsn, opts)`/`ConnectWithRetry(ctx, dsn, opts)` constructors, connection pool tuning, `Close`, and escape-hatch methods (`Exec`, `QueryRow`, `Conn`) |
-| `types.go` | Shared domain types used across sub-packages: `SessionListItem`, `SessionDetail`, `SyncFileDetail`, `SessionListParams`, `SessionListResult`, `SessionFilterOptions`, `OwnedSessionListParams`/`OwnedSessionListItem`/`OwnedSessionListResult` (API-key owned-session listing, e6e0), `SessionShare`, `ShareWithSessionInfo` (a share plus its session's `SessionTitleExpr` title), `DeviceCode`, `SyncFileState`, `SyncSessionParams`, `SessionEventParams`, `SessionAccessType`/`SessionAccessInfo`, plus constants (`MaxAPIKeysPerUser`, `DefaultPageSize`, `MaxCustomTitleLength`, `OwnedSessionsDefaultLimit`, `OwnedSessionsMaxLimit`) |
+| `types.go` | Shared domain types used across sub-packages: `SessionListItem`, `SessionDetail`, `SyncFileDetail`, `SessionListParams`, `SessionListResult`, `SessionFilterOptions`, `OwnedSessionListParams`/`OwnedSessionListItem`/`OwnedSessionListResult` (API-key owned-session listing, e6e0), `SessionShare`, `ShareWithSessionInfo` (a share plus its session's `SessionTitleExpr` title), `DeviceCode`, `SyncFileState`, `SyncSessionParams`, `SessionAccessType`/`SessionAccessInfo`, plus constants (`MaxAPIKeysPerUser`, `DefaultPageSize`, `MaxCustomTitleLength`, `OwnedSessionsDefaultLimit`, `OwnedSessionsMaxLimit`) |
 | `user_columns.go` | `UserColumns` + `UserScanTargets(*models.User)` — the shared `u.`-qualified column list and matching Scan-target slice for every query that fills a `models.User` (`db/user`, `db/dbauth`, `testutil`; 6njv). Queries alias the table as `u` (`FROM users u`, or `INSERT INTO users AS u … RETURNING`); callers append extra columns and pointers after the shared list. Order must match |
 | `session_detail.go` | `SessionDetailColumns` + `SessionDetailScanTargets(session, &gitInfoBytes)` — the shared column list and matching Scan-target slice used by both `SessionDetail` readers (`db/session.GetSessionDetail`, `db/access.GetSessionDetailWithAccess`). Order must match; callers unmarshal `git_info` and run `models.NormalizeProvider` after Scan |
 | `errors.go` | Sentinel errors for type-safe error checking with `errors.Is()`: session (`ErrSessionNotFound`, `ErrForbidden` from the `db/session` ownership checks), share (`ErrShareNotFound` from `db/access` `RevokeShare`, covering both not-found and not-owner), file (`ErrFileNotFound`), user (`ErrUserNotFound`, `ErrOwnerInactive`), API key (`ErrAPIKeyNotFound`, `ErrAPIKeyLimitExceeded`, `ErrAPIKeyNameExists`), device code (`ErrDeviceCodeNotFound`), GitHub link (`ErrGitHubLinkNotFound`), password auth (`ErrInvalidCredentials`, `ErrAccountLocked`), OAuth account linking (`ErrAutoLinkDisabled`) |
@@ -23,16 +23,13 @@ Core database connection, shared types, sentinel errors, and helper functions fo
 
 | Package | Import Alias | Role |
 |---------|-------------|------|
-| `db/session` | `dbsession` | Session CRUD, list/paginate, sync operations |
+| `db/session` | `dbsession` | Session CRUD, list/paginate, sync operations, and the sync sidecar writes (`session_events`, `codex_rollouts`, `cursor_session_meta`) |
 | `db/access` | `dbaccess` | Session access checks and sharing (create/list/revoke) |
 | `db/dbauth` | (none needed) | OAuth, password auth, web sessions, API keys, device codes |
 | `db/user` | `dbuser` | User CRUD, admin operations |
 | `db/github` | `dbgithub` | GitHub link CRUD |
 | `db/dbadminsettings` | (none needed) | Admin settings key-value store |
 | `db/dbadmincardinvalidations` | (none needed) | Admin card-invalidation audit + smart-recap quota-bypass signal |
-| `db/events` | `dbevents` | Session event insertion |
-| `db/codex` | `dbcodex` | Codex rollout sidecar (parent-child thread tree, recursive CTE) |
-| `db/cursor` | `dbcursor` | Cursor session-metadata sidecar (per-session model name; first-non-empty-wins) |
 
 All sub-packages follow the same `Store` struct pattern:
 
@@ -58,7 +55,7 @@ Each sub-package depends on the root `db` package for the `DB` handle, shared ty
 1. **Adding a new sub-package**: Create `db/newpkg/`, define `Store` with `DB *db.DB`, add a `conn()` helper. Add shared types/errors to this root package.
 2. **Adding a new sentinel error**: Add to `errors.go` and use `errors.Is()` for checking.
 3. **Adding shared helpers**: Put in `helpers.go` with an exported name. Sub-packages import and call them.
-4. **New shared types**: Add to `types.go`. Sub-packages should never define types that are consumed across package boundaries.
+4. **New shared types**: Add a type that more than one sub-package uses to `types.go`. A method's own params struct lives with the method in its sub-package (for example `dbsession.SessionEventParams`, `dbsession.CodexRolloutParams`).
 
 ## Invariants
 

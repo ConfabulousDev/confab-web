@@ -228,14 +228,6 @@ type SyncSessionParams struct {
 	Provider string
 }
 
-// SessionEventParams contains parameters for inserting a session event
-type SessionEventParams struct {
-	SessionID      string
-	EventType      string
-	EventTimestamp time.Time
-	Payload        json.RawMessage
-}
-
 // SessionAccessType represents how a user can access a session
 type SessionAccessType string
 

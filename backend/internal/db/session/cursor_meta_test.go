@@ -1,4 +1,4 @@
-package cursor
+package session
 
 import (
 	"context"
@@ -23,9 +23,9 @@ func setupCursorEnv(t *testing.T) (*Store, string, context.Context) {
 	return &Store{DB: env.DB}, sessionID, context.Background()
 }
 
-// readMeta reads the stored cursor_session_meta row back directly (production
+// readCursorMeta reads the stored cursor_session_meta row back directly (production
 // reads it from analytics via its own query). found is false when no row exists.
-func readMeta(t *testing.T, s *Store, sessionID string) (model string, updatedAt time.Time, found bool) {
+func readCursorMeta(t *testing.T, s *Store, sessionID string) (model string, updatedAt time.Time, found bool) {
 	t.Helper()
 	err := s.conn().QueryRowContext(context.Background(),
 		`SELECT model, updated_at FROM cursor_session_meta WHERE session_id = $1`, sessionID,
@@ -39,21 +39,21 @@ func readMeta(t *testing.T, s *Store, sessionID string) (model string, updatedAt
 	return model, updatedAt, true
 }
 
-func TestUpsertModel_Insert(t *testing.T) {
+func TestUpsertCursorModel_Insert(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, sessionID, ctx := setupCursorEnv(t)
 
-	if _, _, found := readMeta(t, store, sessionID); found {
+	if _, _, found := readCursorMeta(t, store, sessionID); found {
 		t.Fatal("found = true before upsert, want no meta row")
 	}
 
-	if err := store.UpsertModel(ctx, sessionID, "composer-2.5"); err != nil {
-		t.Fatalf("UpsertModel: %v", err)
+	if err := store.UpsertCursorModel(ctx, sessionID, "composer-2.5"); err != nil {
+		t.Fatalf("UpsertCursorModel: %v", err)
 	}
 
-	model, _, found := readMeta(t, store, sessionID)
+	model, _, found := readCursorMeta(t, store, sessionID)
 	if !found {
 		t.Fatal("found = false, want true after upsert")
 	}
@@ -62,57 +62,57 @@ func TestUpsertModel_Insert(t *testing.T) {
 	}
 }
 
-func TestUpsertModel_FirstNonEmptyWins(t *testing.T) {
+func TestUpsertCursorModel_FirstNonEmptyWins(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, sessionID, ctx := setupCursorEnv(t)
 
-	if err := store.UpsertModel(ctx, sessionID, "composer-2.5"); err != nil {
-		t.Fatalf("first UpsertModel: %v", err)
+	if err := store.UpsertCursorModel(ctx, sessionID, "composer-2.5"); err != nil {
+		t.Fatalf("first UpsertCursorModel: %v", err)
 	}
 	// A later, different model must NOT clobber the first one.
-	if err := store.UpsertModel(ctx, sessionID, "gpt-5"); err != nil {
-		t.Fatalf("second UpsertModel: %v", err)
+	if err := store.UpsertCursorModel(ctx, sessionID, "gpt-5"); err != nil {
+		t.Fatalf("second UpsertCursorModel: %v", err)
 	}
 
-	model, _, _ := readMeta(t, store, sessionID)
+	model, _, _ := readCursorMeta(t, store, sessionID)
 	if model != "composer-2.5" {
 		t.Errorf("model = %q, want %q (first write wins)", model, "composer-2.5")
 	}
 }
 
-func TestUpsertModel_UpdatedAtAdvances(t *testing.T) {
+func TestUpsertCursorModel_UpdatedAtAdvances(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, sessionID, ctx := setupCursorEnv(t)
 
-	if err := store.UpsertModel(ctx, sessionID, "composer-2.5"); err != nil {
-		t.Fatalf("first UpsertModel: %v", err)
+	if err := store.UpsertCursorModel(ctx, sessionID, "composer-2.5"); err != nil {
+		t.Fatalf("first UpsertCursorModel: %v", err)
 	}
-	_, first, _ := readMeta(t, store, sessionID)
+	_, first, _ := readCursorMeta(t, store, sessionID)
 
 	time.Sleep(20 * time.Millisecond)
 
-	if err := store.UpsertModel(ctx, sessionID, "composer-2.5"); err != nil {
-		t.Fatalf("second UpsertModel: %v", err)
+	if err := store.UpsertCursorModel(ctx, sessionID, "composer-2.5"); err != nil {
+		t.Fatalf("second UpsertCursorModel: %v", err)
 	}
-	_, second, _ := readMeta(t, store, sessionID)
+	_, second, _ := readCursorMeta(t, store, sessionID)
 	if !second.After(first) {
 		t.Errorf("updated_at did not advance: first=%v second=%v", first, second)
 	}
 }
 
-func TestUpsertModel_RejectsMissingSession(t *testing.T) {
+func TestUpsertCursorModel_RejectsMissingSession(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, _, ctx := setupCursorEnv(t)
 
 	// FK to sessions(id): an unknown session must be rejected, not silently stored.
-	err := store.UpsertModel(ctx, "00000000-0000-0000-0000-000000000000", "composer-2.5")
+	err := store.UpsertCursorModel(ctx, "00000000-0000-0000-0000-000000000000", "composer-2.5")
 	if err == nil {
-		t.Fatal("UpsertModel with unknown session: err = nil, want FK violation")
+		t.Fatal("UpsertCursorModel with unknown session: err = nil, want FK violation")
 	}
 }

@@ -1,4 +1,4 @@
-package codex
+package session
 
 import (
 	"context"
@@ -31,8 +31,8 @@ func setupCodexEnv(t *testing.T) (*Store, int64, string, context.Context) {
 	return &Store{DB: env.DB}, user.ID, sessionID, context.Background()
 }
 
-func makeParams(threadUUID, sessionID, hostedFile string, parent *string) UpsertRolloutParams {
-	return UpsertRolloutParams{
+func makeRolloutParams(threadUUID, sessionID, hostedFile string, parent *string) CodexRolloutParams {
+	return CodexRolloutParams{
 		ThreadUUID:       threadUUID,
 		ParentThreadUUID: parent,
 		HostedSessionID:  sessionID,
@@ -41,19 +41,19 @@ func makeParams(threadUUID, sessionID, hostedFile string, parent *string) Upsert
 	}
 }
 
-func TestUpsertRollout_RootInsert(t *testing.T) {
+func TestUpsertCodexRollout_RootInsert(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
-	if err := store.UpsertRollout(ctx, userID, makeParams(rootUUID, sessionID, "rollout-root.jsonl", nil)); err != nil {
-		t.Fatalf("UpsertRollout: %v", err)
+	if err := store.UpsertCodexRollout(ctx, userID, makeRolloutParams(rootUUID, sessionID, "rollout-root.jsonl", nil)); err != nil {
+		t.Fatalf("UpsertCodexRollout: %v", err)
 	}
 
-	got, err := store.GetRollout(ctx, userID, rootUUID)
+	got, err := store.getCodexRollout(ctx, userID, rootUUID)
 	if err != nil {
-		t.Fatalf("GetRollout: %v", err)
+		t.Fatalf("getCodexRollout: %v", err)
 	}
 	if got.ThreadUUID != rootUUID {
 		t.Errorf("ThreadUUID = %q, want %q", got.ThreadUUID, rootUUID)
@@ -69,38 +69,38 @@ func TestUpsertRollout_RootInsert(t *testing.T) {
 	}
 }
 
-func TestUpsertRollout_ChildWithParent(t *testing.T) {
+func TestUpsertCodexRollout_ChildWithParent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
 	parent := rootUUID
-	if err := store.UpsertRollout(ctx, userID, makeParams(childUUID, sessionID, "child.jsonl", &parent)); err != nil {
-		t.Fatalf("UpsertRollout: %v", err)
+	if err := store.UpsertCodexRollout(ctx, userID, makeRolloutParams(childUUID, sessionID, "child.jsonl", &parent)); err != nil {
+		t.Fatalf("UpsertCodexRollout: %v", err)
 	}
 
-	got, err := store.GetRollout(ctx, userID, childUUID)
+	got, err := store.getCodexRollout(ctx, userID, childUUID)
 	if err != nil {
-		t.Fatalf("GetRollout: %v", err)
+		t.Fatalf("getCodexRollout: %v", err)
 	}
 	if got.ParentThreadUUID == nil || *got.ParentThreadUUID != rootUUID {
 		t.Errorf("ParentThreadUUID = %v, want %q", got.ParentThreadUUID, rootUUID)
 	}
 }
 
-func TestUpsertRollout_IdempotentRepeat(t *testing.T) {
+func TestUpsertCodexRollout_IdempotentRepeat(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
-	p := makeParams(rootUUID, sessionID, "root.jsonl", nil)
-	if err := store.UpsertRollout(ctx, userID, p); err != nil {
-		t.Fatalf("first UpsertRollout: %v", err)
+	p := makeRolloutParams(rootUUID, sessionID, "root.jsonl", nil)
+	if err := store.UpsertCodexRollout(ctx, userID, p); err != nil {
+		t.Fatalf("first UpsertCodexRollout: %v", err)
 	}
-	if err := store.UpsertRollout(ctx, userID, p); err != nil {
-		t.Fatalf("second UpsertRollout: %v", err)
+	if err := store.UpsertCodexRollout(ctx, userID, p); err != nil {
+		t.Fatalf("second UpsertCodexRollout: %v", err)
 	}
 
 	var count int
@@ -115,79 +115,79 @@ func TestUpsertRollout_IdempotentRepeat(t *testing.T) {
 	}
 }
 
-func TestUpsertRollout_FirstWriteWinsOnParent(t *testing.T) {
+func TestUpsertCodexRollout_FirstWriteWinsOnParent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
 	// First write: parent = rootUUID
-	first := makeParams(childUUID, sessionID, "child.jsonl", new(rootUUID))
-	if err := store.UpsertRollout(ctx, userID, first); err != nil {
+	first := makeRolloutParams(childUUID, sessionID, "child.jsonl", new(rootUUID))
+	if err := store.UpsertCodexRollout(ctx, userID, first); err != nil {
 		t.Fatalf("first: %v", err)
 	}
 
 	// Second write: parent = siblingUUID (different). Must be preserved.
-	second := makeParams(childUUID, sessionID, "child.jsonl", new(siblingUUID))
-	if err := store.UpsertRollout(ctx, userID, second); err != nil {
+	second := makeRolloutParams(childUUID, sessionID, "child.jsonl", new(siblingUUID))
+	if err := store.UpsertCodexRollout(ctx, userID, second); err != nil {
 		t.Fatalf("second: %v", err)
 	}
 
-	got, err := store.GetRollout(ctx, userID, childUUID)
+	got, err := store.getCodexRollout(ctx, userID, childUUID)
 	if err != nil {
-		t.Fatalf("GetRollout: %v", err)
+		t.Fatalf("getCodexRollout: %v", err)
 	}
 	if got.ParentThreadUUID == nil || *got.ParentThreadUUID != rootUUID {
 		t.Errorf("ParentThreadUUID = %v, want %q (first-write-wins)", got.ParentThreadUUID, rootUUID)
 	}
 }
 
-func TestUpsertRollout_ParentNilThenSet(t *testing.T) {
+func TestUpsertCodexRollout_ParentNilThenSet(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
 	// First write: parent unknown (nil). Then learn parent on a later chunk.
-	if err := store.UpsertRollout(ctx, userID, makeParams(childUUID, sessionID, "child.jsonl", nil)); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userID, makeRolloutParams(childUUID, sessionID, "child.jsonl", nil)); err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	if err := store.UpsertRollout(ctx, userID, makeParams(childUUID, sessionID, "child.jsonl", new(rootUUID))); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userID, makeRolloutParams(childUUID, sessionID, "child.jsonl", new(rootUUID))); err != nil {
 		t.Fatalf("second: %v", err)
 	}
 
-	got, err := store.GetRollout(ctx, userID, childUUID)
+	got, err := store.getCodexRollout(ctx, userID, childUUID)
 	if err != nil {
-		t.Fatalf("GetRollout: %v", err)
+		t.Fatalf("getCodexRollout: %v", err)
 	}
 	if got.ParentThreadUUID == nil || *got.ParentThreadUUID != rootUUID {
 		t.Errorf("ParentThreadUUID = %v, want %q (nil -> set must succeed)", got.ParentThreadUUID, rootUUID)
 	}
 }
 
-func TestUpsertRollout_NonEmptyPreservedOverEmpty(t *testing.T) {
+func TestUpsertCodexRollout_NonEmptyPreservedOverEmpty(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
 	// First write: model populated.
-	first := makeParams(rootUUID, sessionID, "root.jsonl", nil)
+	first := makeRolloutParams(rootUUID, sessionID, "root.jsonl", nil)
 	first.Model = "gpt-5"
 	first.CWD = "/home/u/project"
-	if err := store.UpsertRollout(ctx, userID, first); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userID, first); err != nil {
 		t.Fatalf("first: %v", err)
 	}
 
 	// Second write: model/cwd empty (CLI may not include them in later chunks).
-	second := makeParams(rootUUID, sessionID, "root.jsonl", nil)
-	if err := store.UpsertRollout(ctx, userID, second); err != nil {
+	second := makeRolloutParams(rootUUID, sessionID, "root.jsonl", nil)
+	if err := store.UpsertCodexRollout(ctx, userID, second); err != nil {
 		t.Fatalf("second: %v", err)
 	}
 
-	got, err := store.GetRollout(ctx, userID, rootUUID)
+	got, err := store.getCodexRollout(ctx, userID, rootUUID)
 	if err != nil {
-		t.Fatalf("GetRollout: %v", err)
+		t.Fatalf("getCodexRollout: %v", err)
 	}
 	if got.Model != "gpt-5" {
 		t.Errorf("Model = %q, want %q (empty must not overwrite non-empty)", got.Model, "gpt-5")
@@ -197,70 +197,70 @@ func TestUpsertRollout_NonEmptyPreservedOverEmpty(t *testing.T) {
 	}
 }
 
-func TestUpsertRollout_EmptyOverwrittenByNonEmpty(t *testing.T) {
+func TestUpsertCodexRollout_EmptyOverwrittenByNonEmpty(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
-	first := makeParams(rootUUID, sessionID, "root.jsonl", nil) // model empty
-	if err := store.UpsertRollout(ctx, userID, first); err != nil {
+	first := makeRolloutParams(rootUUID, sessionID, "root.jsonl", nil) // model empty
+	if err := store.UpsertCodexRollout(ctx, userID, first); err != nil {
 		t.Fatalf("first: %v", err)
 	}
 
 	second := first
 	second.Model = "gpt-5"
-	if err := store.UpsertRollout(ctx, userID, second); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userID, second); err != nil {
 		t.Fatalf("second: %v", err)
 	}
 
-	got, err := store.GetRollout(ctx, userID, rootUUID)
+	got, err := store.getCodexRollout(ctx, userID, rootUUID)
 	if err != nil {
-		t.Fatalf("GetRollout: %v", err)
+		t.Fatalf("getCodexRollout: %v", err)
 	}
 	if got.Model != "gpt-5" {
 		t.Errorf("Model = %q, want %q (non-empty must overwrite empty)", got.Model, "gpt-5")
 	}
 }
 
-func TestUpsertRollout_UpdatedAtAdvances(t *testing.T) {
+func TestUpsertCodexRollout_UpdatedAtAdvances(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
-	p := makeParams(rootUUID, sessionID, "root.jsonl", nil)
-	if err := store.UpsertRollout(ctx, userID, p); err != nil {
+	p := makeRolloutParams(rootUUID, sessionID, "root.jsonl", nil)
+	if err := store.UpsertCodexRollout(ctx, userID, p); err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	r1, _ := store.GetRollout(ctx, userID, rootUUID)
+	r1, _ := store.getCodexRollout(ctx, userID, rootUUID)
 	first := r1.UpdatedAt
 
 	time.Sleep(20 * time.Millisecond) // Postgres NOW() resolution > sub-µs but be safe
 
-	if err := store.UpsertRollout(ctx, userID, p); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userID, p); err != nil {
 		t.Fatalf("second: %v", err)
 	}
-	r2, _ := store.GetRollout(ctx, userID, rootUUID)
+	r2, _ := store.getCodexRollout(ctx, userID, rootUUID)
 	if !r2.UpdatedAt.After(first) {
 		t.Errorf("updated_at did not advance: first=%v second=%v", first, r2.UpdatedAt)
 	}
 }
 
-func TestUpsertRollout_RejectsMissingSession(t *testing.T) {
+func TestUpsertCodexRollout_RejectsMissingSession(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, _, ctx := setupCodexEnv(t)
 
 	bogusSession := "ffffffff-ffff-4fff-8fff-ffffffffffff"
-	err := store.UpsertRollout(ctx, userID, makeParams(rootUUID, bogusSession, "x.jsonl", nil))
+	err := store.UpsertCodexRollout(ctx, userID, makeRolloutParams(rootUUID, bogusSession, "x.jsonl", nil))
 	if err == nil {
 		t.Fatal("expected FK violation when hosted_session_id does not exist, got nil")
 	}
 }
 
-func TestUpsertRollout_CrossUserNamespacing(t *testing.T) {
+func TestUpsertCodexRollout_CrossUserNamespacing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -275,14 +275,14 @@ func TestUpsertRollout_CrossUserNamespacing(t *testing.T) {
 	ctx := context.Background()
 
 	// Same thread UUID for both users.
-	if err := store.UpsertRollout(ctx, userA.ID, makeParams(rootUUID, sessA, "a.jsonl", nil)); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userA.ID, makeRolloutParams(rootUUID, sessA, "a.jsonl", nil)); err != nil {
 		t.Fatalf("A upsert: %v", err)
 	}
-	if err := store.UpsertRollout(ctx, userB.ID, makeParams(rootUUID, sessB, "b.jsonl", nil)); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userB.ID, makeRolloutParams(rootUUID, sessB, "b.jsonl", nil)); err != nil {
 		t.Fatalf("B upsert: %v", err)
 	}
 
-	gotA, err := store.GetRollout(ctx, userA.ID, rootUUID)
+	gotA, err := store.getCodexRollout(ctx, userA.ID, rootUUID)
 	if err != nil {
 		t.Fatalf("A get: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestUpsertRollout_CrossUserNamespacing(t *testing.T) {
 		t.Errorf("A HostedSessionID = %q, want %q", gotA.HostedSessionID, sessA)
 	}
 
-	gotB, err := store.GetRollout(ctx, userB.ID, rootUUID)
+	gotB, err := store.getCodexRollout(ctx, userB.ID, rootUUID)
 	if err != nil {
 		t.Fatalf("B get: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestUpsertRollout_CrossUserNamespacing(t *testing.T) {
 	}
 }
 
-func TestGetRollout_OtherUserHidden(t *testing.T) {
+func TestGetCodexRollout_OtherUserHidden(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -312,24 +312,24 @@ func TestGetRollout_OtherUserHidden(t *testing.T) {
 	store := &Store{DB: env.DB}
 	ctx := context.Background()
 
-	if err := store.UpsertRollout(ctx, userA.ID, makeParams(rootUUID, sessA, "a.jsonl", nil)); err != nil {
+	if err := store.UpsertCodexRollout(ctx, userA.ID, makeRolloutParams(rootUUID, sessA, "a.jsonl", nil)); err != nil {
 		t.Fatalf("A upsert: %v", err)
 	}
 
-	_, err := store.GetRollout(ctx, userB.ID, rootUUID)
-	if !errors.Is(err, errRolloutNotFound) {
-		t.Errorf("user B reading A's row got err=%v, want errRolloutNotFound", err)
+	_, err := store.getCodexRollout(ctx, userB.ID, rootUUID)
+	if !errors.Is(err, errCodexRolloutNotFound) {
+		t.Errorf("user B reading A's row got err=%v, want errCodexRolloutNotFound", err)
 	}
 }
 
-func TestRollouts_CascadeOnSessionDelete(t *testing.T) {
+func TestCodexRollouts_CascadeOnSessionDelete(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	store, userID, sessionID, ctx := setupCodexEnv(t)
 
-	mustUpsert(t, store, userID, makeParams(rootUUID, sessionID, "r.jsonl", nil))
-	mustUpsert(t, store, userID, makeParams(childUUID, sessionID, "c.jsonl", new(rootUUID)))
+	mustUpsertRollout(t, store, userID, makeRolloutParams(rootUUID, sessionID, "r.jsonl", nil))
+	mustUpsertRollout(t, store, userID, makeRolloutParams(childUUID, sessionID, "c.jsonl", new(rootUUID)))
 
 	if _, err := store.conn().ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, sessionID); err != nil {
 		t.Fatalf("delete session: %v", err)
@@ -346,7 +346,7 @@ func TestRollouts_CascadeOnSessionDelete(t *testing.T) {
 	}
 }
 
-func TestRollouts_CascadeOnUserDelete(t *testing.T) {
+func TestCodexRollouts_CascadeOnUserDelete(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -358,7 +358,7 @@ func TestRollouts_CascadeOnUserDelete(t *testing.T) {
 	store := &Store{DB: env.DB}
 	ctx := context.Background()
 
-	mustUpsert(t, store, user.ID, makeParams(rootUUID, sessionID, "r.jsonl", nil))
+	mustUpsertRollout(t, store, user.ID, makeRolloutParams(rootUUID, sessionID, "r.jsonl", nil))
 
 	if _, err := store.conn().ExecContext(ctx, `DELETE FROM users WHERE id = $1`, user.ID); err != nil {
 		t.Fatalf("delete user: %v", err)
@@ -406,9 +406,9 @@ func TestCodexRolloutsTable_SchemaShape(t *testing.T) {
 	}
 }
 
-func mustUpsert(t *testing.T, s *Store, userID int64, p UpsertRolloutParams) {
+func mustUpsertRollout(t *testing.T, s *Store, userID int64, p CodexRolloutParams) {
 	t.Helper()
-	if err := s.UpsertRollout(context.Background(), userID, p); err != nil {
-		t.Fatalf("UpsertRollout(%s): %v", p.ThreadUUID, err)
+	if err := s.UpsertCodexRollout(context.Background(), userID, p); err != nil {
+		t.Fatalf("UpsertCodexRollout(%s): %v", p.ThreadUUID, err)
 	}
 }

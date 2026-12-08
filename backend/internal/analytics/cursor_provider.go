@@ -228,7 +228,7 @@ func loadCursorSessionBounds(ctx context.Context, input ParseInput) (cursorSessi
 // JSONL has none). Returns "" when no row exists — compute then leaves
 // models_used empty rather than inventing a model. Reads input.DB directly,
 // mirroring loadCursorSessionBounds, so the analytics package stays free of a
-// db/cursor import.
+// db/session import.
 func loadCursorSessionMeta(ctx context.Context, input ParseInput) (string, error) {
 	var model string
 	row := input.DB.QueryRowContext(ctx, `

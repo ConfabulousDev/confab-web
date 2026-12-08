@@ -1,11 +1,12 @@
-package cursor
+package session
 
 import (
 	"context"
 	"fmt"
 )
 
-// UpsertModel records the model name for a Cursor session.
+// UpsertCursorModel records the model name for a Cursor session in the
+// cursor_session_meta sidecar table.
 //
 // Semantics (mirrors the codex_rollouts free-form-field rule):
 //   - session_id is the PK; one row per session.
@@ -18,7 +19,7 @@ import (
 // The caller must pass a non-empty model — the sync handler guards on this so
 // an absent/empty metadata.model never reaches the table (the NOT NULL column
 // would reject "" anyway, but the guard keeps the no-op path off the DB).
-func (s *Store) UpsertModel(ctx context.Context, sessionID, model string) error {
+func (s *Store) UpsertCursorModel(ctx context.Context, sessionID, model string) error {
 	const query = `
 		INSERT INTO cursor_session_meta (session_id, model)
 		VALUES ($1, $2)
