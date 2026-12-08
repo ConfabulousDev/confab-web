@@ -1,11 +1,8 @@
 // CF-417 spec: claudeAdapter satisfies the ProviderAdapter contract and
 // delegates to the existing claudeTranscriptService / messageCategories APIs.
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import {
-  fetchParsedClaudeTranscript,
-  fetchNewClaudeTranscriptMessages,
-} from '@/services/claudeTranscriptService';
+import { describe, expect, it } from 'vitest';
+import { claudeTranscriptLoader } from '@/services/claudeTranscriptService';
 import {
   DEFAULT_CLAUDE_FILTER_STATE,
   claudeItemMatchesFilter,
@@ -21,15 +18,6 @@ import {
   syncAgentResult,
   taskNotificationMessage,
 } from '@/test-fixtures/claudeSubagent';
-
-vi.mock('@/services/claudeTranscriptService', () => ({
-  fetchParsedClaudeTranscript: vi.fn(),
-  fetchNewClaudeTranscriptMessages: vi.fn(),
-}));
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
 
 function userMessage(uuid: string, timestamp: string, text = 'hi'): UserMessage {
   return {
@@ -141,41 +129,9 @@ describe('claudeAdapter', () => {
     expect(claudeAdapter.id).toBe('claude-code');
   });
 
-  it('fetchInitial delegates to fetchParsedClaudeTranscript and reshapes the result', async () => {
-    const messages: TranscriptLine[] = [userMessage('u1', '2026-05-13T01:00:00Z')];
-    vi.mocked(fetchParsedClaudeTranscript).mockResolvedValue({
-      sessionId: 's',
-      messages,
-      validationErrors: [],
-      totalLines: 1,
-      metadata: {
-        version: '1.0',
-        messageCount: 1,
-        parseErrorCount: 0,
-      },
-    });
-
-    const result = await claudeAdapter.fetchInitial('s', 'transcript.jsonl', true);
-
-    expect(fetchParsedClaudeTranscript).toHaveBeenCalledWith('s', 'transcript.jsonl', true);
-    expect(result.items).toBe(messages);
-    expect(result.raw).toBe(messages);
-    expect(result.totalLines).toBe(1);
-  });
-
-  it('fetchIncremental delegates to fetchNewClaudeTranscriptMessages', async () => {
-    const newMessages: TranscriptLine[] = [userMessage('u2', '2026-05-13T01:01:00Z')];
-    vi.mocked(fetchNewClaudeTranscriptMessages).mockResolvedValue({
-      newMessages,
-      newTotalLineCount: 5,
-    });
-
-    const result = await claudeAdapter.fetchIncremental('s', 'transcript.jsonl', 3);
-
-    expect(fetchNewClaudeTranscriptMessages).toHaveBeenCalledWith('s', 'transcript.jsonl', 3);
-    expect(result.newItems).toBe(newMessages);
-    expect(result.newRaw).toBe(newMessages);
-    expect(result.newTotalLineCount).toBe(5);
+  it('fetches through the shared Claude JSONL loader (ntb2)', () => {
+    expect(claudeAdapter.fetchInitial).toBe(claudeTranscriptLoader.fetchInitial);
+    expect(claudeAdapter.fetchIncremental).toBe(claudeTranscriptLoader.fetchIncremental);
   });
 
   it('normalize is the identity function', () => {

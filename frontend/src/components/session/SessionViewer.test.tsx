@@ -26,9 +26,8 @@ import type { SessionAnalytics } from '@/schemas/api';
 import { makeSessionDetailFixture, makeTokensV2Fixture } from '@/test-fixtures/session';
 import type { ProviderId } from '@/utils/providers';
 import {
-  fetchParsedCodexTranscript,
+  codexTranscriptLoader,
   parseCodexJSONL,
-  type ParsedCodexTranscript,
 } from '@/services/codexTranscriptService';
 import type { RawCodexLine } from '@/schemas/codexTranscript';
 
@@ -78,9 +77,12 @@ vi.mock('@/services/cursorTranscriptService', async () => {
     );
   return {
     ...actual,
-    fetchParsedCursorTranscript: vi.fn((sessionId: string) =>
-      Promise.resolve({ sessionId, items: [], rawLines: [], totalLines: 0 })
-    ),
+    cursorTranscriptLoader: {
+      fetchInitial: vi.fn(() => Promise.resolve({ raw: [], totalLines: 0 })),
+      fetchIncremental: vi.fn((_s: string, _f: string, currentLineCount: number) =>
+        Promise.resolve({ newRaw: [], newTotalLineCount: currentLineCount })
+      ),
+    },
   };
 });
 vi.mock('@/services/opencodeTranscriptService', async () => {
@@ -111,8 +113,8 @@ vi.mock('./SessionHeader', () => ({
 }));
 
 // CF-386: SessionViewer owns the Codex rollout fetch (lifted from
-// CodexTranscriptPane). Mock `fetchParsedCodexTranscript` so tests can return
-// rawLines with different model configurations and assert what reaches
+// CodexTranscriptPane). Mock the Codex loader (ntb2) so tests can return
+// raw lines with different model configurations and assert what reaches
 // SessionHeader via `extractCodexModel`.
 vi.mock('@/services/codexTranscriptService', async () => {
   const actual =
@@ -121,16 +123,20 @@ vi.mock('@/services/codexTranscriptService', async () => {
     );
   return {
     ...actual,
-    fetchParsedCodexTranscript: vi.fn(() =>
-      Promise.resolve({
-        sessionId: 'codex-session-uuid',
-        items: [],
-        rawLines: [],
-        validationErrors: [],
-        totalLines: 0,
-        metadata: { itemCount: 0, rawLineCount: 0, parseErrorCount: 0 },
-      })
-    ),
+    codexTranscriptLoader: {
+      fetchInitial: vi.fn(
+        (): Promise<{ raw: RawCodexLine[]; totalLines: number }> =>
+          Promise.resolve({ raw: [], totalLines: 0 })
+      ),
+      fetchIncremental: vi.fn(
+        (
+          _s: string,
+          _f: string,
+          currentLineCount: number
+        ): Promise<{ newRaw: RawCodexLine[]; newTotalLineCount: number }> =>
+          Promise.resolve({ newRaw: [], newTotalLineCount: currentLineCount })
+      ),
+    },
   };
 });
 
@@ -201,19 +207,8 @@ describe('SessionViewer / Codex transcript lift', () => {
     return line;
   }
 
-  function parsedResult(rawLines: RawCodexLine[]): ParsedCodexTranscript {
-    return {
-      sessionId: 'codex-session-uuid',
-      items: [],
-      rawLines,
-      validationErrors: [],
-      totalLines: rawLines.length,
-      metadata: {
-        itemCount: 0,
-        rawLineCount: rawLines.length,
-        parseErrorCount: 0,
-      },
-    };
+  function loaded(raw: RawCodexLine[]) {
+    return { raw, totalLines: raw.length };
   }
 
   function renderViewer(session: SessionDetail = makeSession()) {
@@ -230,8 +225,8 @@ describe('SessionViewer / Codex transcript lift', () => {
   }
 
   it('derives Codex model from session_meta and passes it to SessionHeader', async () => {
-    vi.mocked(fetchParsedCodexTranscript).mockResolvedValueOnce(
-      parsedResult([
+    vi.mocked(codexTranscriptLoader.fetchInitial).mockResolvedValueOnce(
+      loaded([
         rawLine(
           '{"timestamp":"2026-05-13T01:00:00Z","type":"session_meta","payload":{"id":"x","model":"gpt-5-codex"}}',
         ),
@@ -243,7 +238,7 @@ describe('SessionViewer / Codex transcript lift', () => {
     await waitFor(() => {
       expect(headerProps.current?.model).toBe('gpt-5-codex');
     });
-    expect(fetchParsedCodexTranscript).toHaveBeenCalledWith(
+    expect(codexTranscriptLoader.fetchInitial).toHaveBeenCalledWith(
       'codex-session-uuid',
       'rollout.jsonl',
       true
@@ -251,8 +246,8 @@ describe('SessionViewer / Codex transcript lift', () => {
   });
 
   it('falls back to turn_context.model when session_meta has no model', async () => {
-    vi.mocked(fetchParsedCodexTranscript).mockResolvedValueOnce(
-      parsedResult([
+    vi.mocked(codexTranscriptLoader.fetchInitial).mockResolvedValueOnce(
+      loaded([
         rawLine(
           '{"timestamp":"2026-05-13T01:00:00Z","type":"session_meta","payload":{"id":"x"}}',
         ),
@@ -270,8 +265,8 @@ describe('SessionViewer / Codex transcript lift', () => {
   });
 
   it('passes undefined model to SessionHeader when no envelope carries model', async () => {
-    vi.mocked(fetchParsedCodexTranscript).mockResolvedValueOnce(
-      parsedResult([
+    vi.mocked(codexTranscriptLoader.fetchInitial).mockResolvedValueOnce(
+      loaded([
         rawLine(
           '{"timestamp":"2026-05-13T01:00:00Z","type":"session_meta","payload":{"id":"x"}}',
         ),
@@ -286,13 +281,13 @@ describe('SessionViewer / Codex transcript lift', () => {
     expect(headerProps.current?.model).toBeUndefined();
   });
 
-  it('does not call fetchParsedCodexTranscript for Claude sessions', async () => {
+  it('does not fetch the Codex transcript for Claude sessions', async () => {
     renderViewer(makeSession({ provider: 'claude-code' }));
 
     await waitFor(() => {
       expect(headerProps.current).toBeDefined();
     });
-    expect(fetchParsedCodexTranscript).not.toHaveBeenCalled();
+    expect(codexTranscriptLoader.fetchInitial).not.toHaveBeenCalled();
   });
 });
 
@@ -685,7 +680,7 @@ describe('SessionViewer / subagent thread tabs', () => {
         />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(fetchParsedCodexTranscript).toHaveBeenCalled());
+    await waitFor(() => expect(codexTranscriptLoader.fetchInitial).toHaveBeenCalled());
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 });

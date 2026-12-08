@@ -9,8 +9,7 @@
 // Session timing falls back to firstSeen/lastSyncAt; cost UI shows "Not available".
 
 import {
-  fetchParsedCursorTranscript,
-  fetchNewCursorLines,
+  cursorTranscriptLoader,
   normalizeCursorLines,
   extractCursorModel,
 } from '@/services/cursorTranscriptService';
@@ -42,23 +41,8 @@ export const cursorAdapter: CursorAdapter = {
   id: 'cursor',
   tokensMeasurable: false,
 
-  async fetchInitial(sessionId, fileName, skipCache) {
-    const parsed = await fetchParsedCursorTranscript(sessionId, fileName, skipCache);
-    return { items: parsed.items, totalLines: parsed.totalLines, raw: parsed.rawLines };
-  },
-
-  async fetchIncremental(sessionId, fileName, currentLineCount) {
-    const { newRawLines, newTotalLineCount } = await fetchNewCursorLines(
-      sessionId,
-      fileName,
-      currentLineCount,
-    );
-    return {
-      newItems: normalizeCursorLines(newRawLines),
-      newRaw: newRawLines,
-      newTotalLineCount,
-    };
-  },
+  fetchInitial: cursorTranscriptLoader.fetchInitial,
+  fetchIncremental: cursorTranscriptLoader.fetchIncremental,
 
   normalize: normalizeCursorLines,
 

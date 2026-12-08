@@ -89,7 +89,6 @@ describe('opencodeAdapter', () => {
     const result = await opencodeAdapter.fetchInitial('s', 'session.jsonl', true);
 
     expect(fetchParsedOpenCodeTranscript).toHaveBeenCalledWith('s', 'session.jsonl', true);
-    expect(result.items).toBe(items);
     expect(result.totalLines).toBe(2);
     expect(result.raw).toBe(raw); // raw === parsed.rawLines
   });
@@ -106,9 +105,6 @@ describe('opencodeAdapter', () => {
     expect(fetchNewOpenCodeLines).toHaveBeenCalledWith('s', 'session.jsonl', 5);
     expect(result.newRaw).toBe(raw);
     expect(result.newTotalLineCount).toBe(7);
-    // newItems is normalize-derived render items, NOT a pass-through of the raw
-    // wire lines — toEqual against the normalizer output proves the derivation.
-    expect(result.newItems).toEqual(normalizeOpenCodeLines(raw));
   });
 
   it('normalize delegates to normalizeOpenCodeLines', () => {

@@ -29,12 +29,9 @@ import {
   type CodexToolOutput,
 } from '@/schemas/codexTranscript';
 import { isRecord } from '@/utils/utils';
-import { syncFilesAPI } from './api';
 import { isCodexContextBlock } from './codexContextBlocks';
+import { createJsonlTranscriptLoader } from './jsonlTranscriptLoader';
 import { reportTranscriptErrors } from './transcriptErrorReporting';
-
-// Dedupe across re-parses: only report each session once per page-load.
-const reportedSessions = new Set<string>();
 
 /**
  * Report Codex transcript validation errors to the backend for observability.
@@ -47,11 +44,6 @@ export function reportCodexTranscriptErrors(
   errors: TranscriptValidationError[],
 ): void {
   reportTranscriptErrors(sessionId, errors, 'codex_transcript_validation');
-}
-
-/** Reset the dedup set (exposed for testing) */
-export function _resetReportedCodexSessions(): void {
-  reportedSessions.clear();
 }
 
 // ============================================================================
@@ -869,117 +861,18 @@ function handleEventMsg(
 // Fetch + cache
 // ============================================================================
 
-interface CacheEntry {
-  rawLines: RawCodexLine[];
-  errors: TranscriptValidationError[];
-  totalLines: number;
-}
-
-const codexCache = new Map<string, CacheEntry>();
-
-async function fetchCodexWithCache(
-  sessionId: string,
-  fileName: string,
-  options: { skipCache?: boolean } = {},
-): Promise<CacheEntry> {
-  const cacheKey = `${sessionId}-${fileName}`;
-  if (!options.skipCache) {
-    const cached = codexCache.get(cacheKey);
-    if (cached) return cached;
-  }
-
-  const content = await syncFilesAPI.getContent(sessionId, fileName);
-  const parseResult = parseCodexJSONL(content);
-
-  const entry: CacheEntry = {
-    rawLines: parseResult.rawLines,
-    errors: parseResult.errors,
-    totalLines: parseResult.totalLines,
-  };
-  codexCache.set(cacheKey, entry);
-  return entry;
-}
-
 /**
- * Parsed Codex transcript with metadata, returned by `fetchParsedCodexTranscript`.
+ * Fetch + cache + incremental loader for Codex rollout files (ntb2). Returns
+ * validated `RawCodexLine`s; `codexAdapter.normalize` derives render items.
+ * Parse errors are reported once per session under `codex_transcript_validation`.
  */
-export interface ParsedCodexTranscript {
-  sessionId: string;
-  items: CodexRenderItem[];
-  rawLines: RawCodexLine[];
-  validationErrors: TranscriptValidationError[];
-  totalLines: number;
-  metadata: {
-    itemCount: number;
-    rawLineCount: number;
-    parseErrorCount: number;
-  };
-}
-
-/**
- * Fetch and parse the Codex transcript for a session.
- */
-export async function fetchParsedCodexTranscript(
-  sessionId: string,
-  fileName: string,
-  skipCache?: boolean,
-): Promise<ParsedCodexTranscript> {
-  const entry = await fetchCodexWithCache(sessionId, fileName, { skipCache });
-
-  if (entry.errors.length > 0 && !reportedSessions.has(sessionId)) {
-    reportedSessions.add(sessionId);
-    reportCodexTranscriptErrors(sessionId, entry.errors);
-  }
-
-  const items = normalizeCodexLines(entry.rawLines);
-
-  return {
-    sessionId,
-    items,
-    rawLines: entry.rawLines,
-    validationErrors: entry.errors,
-    totalLines: entry.totalLines,
-    metadata: {
-      itemCount: items.length,
-      rawLineCount: entry.rawLines.length,
-      parseErrorCount: entry.errors.length,
-    },
-  };
-}
-
-/**
- * Fetch new Codex lines since `currentLineCount`. Mirrors
- * `fetchNewTranscriptMessages` for Claude: the backend serves only lines
- * after `line_offset`, so callers append the returned raw lines to the
- * accumulated `rawLines` state and re-derive items via `useMemo`.
- */
-export async function fetchNewCodexLines(
-  sessionId: string,
-  fileName: string,
-  currentLineCount: number,
-): Promise<{ newRawLines: RawCodexLine[]; newTotalLineCount: number }> {
-  const content = await syncFilesAPI.getContent(sessionId, fileName, currentLineCount);
-
-  if (!content.trim()) {
-    return { newRawLines: [], newTotalLineCount: currentLineCount };
-  }
-
-  const parseResult = parseCodexJSONL(content);
-
-  // Total lines tracks the raw file position, not just successful parses, so
-  // the next incremental fetch stays in sync even when some lines fail.
-  const newTotalLineCount = currentLineCount + parseResult.totalLines;
-
-  if (parseResult.errors.length > 0 && !reportedSessions.has(sessionId)) {
-    reportedSessions.add(sessionId);
-    reportCodexTranscriptErrors(sessionId, parseResult.errors);
-  }
-
-  return {
-    newRawLines: parseResult.rawLines,
-    newTotalLineCount,
-  };
-}
+export const codexTranscriptLoader = createJsonlTranscriptLoader(
+  (content) => {
+    const { rawLines, totalLines, errors } = parseCodexJSONL(content);
+    return { raw: rawLines, totalLines, errors };
+  },
+  { reportErrors: reportCodexTranscriptErrors },
+);
 
 /**
  * Scan a parsed Codex rollout's raw lines for the canonical session model.

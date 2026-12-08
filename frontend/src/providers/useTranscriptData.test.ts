@@ -16,8 +16,8 @@ const POLL_MS = 15_000;
 function makeAdapter(overrides: Partial<OpaqueAdapter> = {}): OpaqueAdapter {
   return {
     ...getAdapter('claude-code'),
-    fetchInitial: vi.fn().mockResolvedValue({ items: ['a'], raw: ['a'], totalLines: 1 }),
-    fetchIncremental: vi.fn().mockResolvedValue({ newItems: [], newRaw: [], newTotalLineCount: 1 }),
+    fetchInitial: vi.fn().mockResolvedValue({ raw: ['a'], totalLines: 1 }),
+    fetchIncremental: vi.fn().mockResolvedValue({ newRaw: [], newTotalLineCount: 1 }),
     ...overrides,
   };
 }
@@ -66,7 +66,7 @@ describe('useTranscriptData', () => {
     const fetchInitial = vi
       .fn()
       .mockRejectedValueOnce(new APIError('File not found', 404, 'Not Found'))
-      .mockResolvedValueOnce({ items: ['x', 'y'], raw: ['x', 'y'], totalLines: 2 });
+      .mockResolvedValueOnce({ raw: ['x', 'y'], totalLines: 2 });
     const adapter = makeAdapter({ fetchInitial });
     const { result } = renderHook(() =>
       useTranscriptData(adapter, 's1', 'agent-a1.jsonl', undefined, { preferCache: true }),
@@ -100,7 +100,7 @@ describe('useTranscriptData', () => {
   it('drops the previous file\'s data immediately when fileName changes', async () => {
     const fetchInitial = vi
       .fn()
-      .mockResolvedValueOnce({ items: ['main'], raw: ['main'], totalLines: 1 })
+      .mockResolvedValueOnce({ raw: ['main'], totalLines: 1 })
       .mockReturnValueOnce(new Promise(() => {}));
     const adapter = makeAdapter({ fetchInitial });
     const { result, rerender } = renderHook(
@@ -121,7 +121,7 @@ describe('useTranscriptData', () => {
   it("never returns the previous file's items, even in the render pass where fileName changes", async () => {
     const fetchInitial = vi
       .fn()
-      .mockResolvedValueOnce({ items: ['a1-line'], raw: ['a1-line'], totalLines: 1 })
+      .mockResolvedValueOnce({ raw: ['a1-line'], totalLines: 1 })
       .mockReturnValueOnce(new Promise(() => {}));
     const adapter = makeAdapter({ fetchInitial });
     const seen: { fileName: string; items: unknown[] }[] = [];
@@ -150,8 +150,8 @@ describe('useTranscriptData', () => {
     );
     const fetchInitial = vi
       .fn()
-      .mockResolvedValueOnce({ items: ['a'], raw: ['a'], totalLines: 1 })
-      .mockResolvedValueOnce({ items: ['b'], raw: ['b'], totalLines: 1 });
+      .mockResolvedValueOnce({ raw: ['a'], totalLines: 1 })
+      .mockResolvedValueOnce({ raw: ['b'], totalLines: 1 });
     const adapter = makeAdapter({ fetchInitial, fetchIncremental });
     const { result, rerender } = renderHook(
       ({ fileName }: { fileName: string }) => useTranscriptData(adapter, 's1', fileName, undefined),
@@ -165,7 +165,7 @@ describe('useTranscriptData', () => {
     rerender({ fileName: 'agent-a2.jsonl' });
     await flush();
     await act(async () => {
-      resolvePoll({ newItems: ['stale'], newRaw: ['stale'], newTotalLineCount: 2 });
+      resolvePoll({ newRaw: ['stale'], newTotalLineCount: 2 });
     });
     await flush();
 

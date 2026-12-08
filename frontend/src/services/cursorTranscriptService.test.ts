@@ -4,8 +4,9 @@
 //   {type:"turn_ended", status:"success"|"error", error?}
 // Cursor records tool INPUTS only (no id, no tool_result), file tools key on `path`.
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  cursorTranscriptLoader,
   parseCursorJSONL,
   normalizeCursorLines,
   extractCursorModel,
@@ -14,6 +15,13 @@ import {
   attachCursorTimestamps,
 } from './cursorTranscriptService';
 import { extractCursorItemText } from '@/components/session/extractCursorItemText';
+import * as api from './api';
+
+vi.mock('./api', () => ({
+  syncFilesAPI: {
+    getContent: vi.fn(),
+  },
+}));
 
 function line(obj: unknown): string {
   return JSON.stringify(obj);
@@ -41,6 +49,35 @@ const turnEndedErr = { type: 'turn_ended', status: 'error', error: 'usage limit'
 function rawOf(...objs: unknown[]) {
   return parseCursorJSONL(objs.map(line).join('\n')).rawLines;
 }
+
+// ntb2: Cursor wiring of the shared JSONL loader — parsed entries become `raw`,
+// and malformed lines still count toward the line offset.
+describe('cursorTranscriptLoader', () => {
+  beforeEach(() => {
+    cursorTranscriptLoader._resetForTest();
+    vi.mocked(api.syncFilesAPI.getContent).mockReset();
+  });
+
+  it('fetchInitial returns the parsed entries and the total line count', async () => {
+    const content = [line(userLine), 'not json'].join('\n');
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(content);
+
+    const result = await cursorTranscriptLoader.fetchInitial('s', 'session.jsonl');
+
+    const parsed = parseCursorJSONL(content);
+    expect(result).toEqual({ raw: parsed.rawLines, totalLines: 2 });
+  });
+
+  it('fetchIncremental returns the new entries and advances the offset', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(line(userLine));
+
+    const result = await cursorTranscriptLoader.fetchIncremental('s', 'session.jsonl', 5);
+
+    expect(api.syncFilesAPI.getContent).toHaveBeenCalledWith('s', 'session.jsonl', 5);
+    expect(result.newRaw).toEqual(parseCursorJSONL(line(userLine)).rawLines);
+    expect(result.newTotalLineCount).toBe(6);
+  });
+});
 
 describe('parseCursorJSONL', () => {
   it('parses both line shapes and counts non-empty lines', () => {
