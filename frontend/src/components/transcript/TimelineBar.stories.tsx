@@ -2,7 +2,10 @@ import { useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import TimelineBar from './TimelineBar';
 import { useCodexSegmentLayout } from './codex/codexTimelineSegments';
+import { useSegmentLayout } from './timelineSegments';
 import type { CodexRenderItem } from '@/types/codexRenderItem';
+import type { TranscriptLine } from '@/types';
+import { claudeAssistantText, claudeUserPrompt } from '@/test-fixtures/claudeLines';
 
 // The shared TimelineBar takes a precomputed layout. Stories drive it via
 // this thin wrapper (using the Codex segment layout) to keep the story
@@ -166,4 +169,40 @@ export const LongUserGap: Story = {
       <Bar items={longUserGap} selectedIndex={0} onSeek={() => undefined} />
     </BarFrame>
   ),
+};
+
+// 41a9: Claude drives the same bar from `TranscriptLine[]` via
+// `useSegmentLayout`. Three turns; the filter hides the turn-2 assistant rows
+// (greyed, non-clickable) and one turn-3 row (tooltip shows "(1 filtered)").
+const claudeTurns: TranscriptLine[] = [
+  claudeUserPrompt('u0', '2026-12-01T10:00:00Z', 'first prompt'),
+  claudeAssistantText('a1', '2026-12-01T10:00:04Z'),
+  claudeAssistantText('a2', '2026-12-01T10:00:09Z'),
+  claudeUserPrompt('u3', '2026-12-01T10:02:00Z', 'second prompt'),
+  claudeAssistantText('a4', '2026-12-01T10:02:20Z'),
+  claudeAssistantText('a5', '2026-12-01T10:02:45Z'),
+  claudeUserPrompt('u6', '2026-12-01T10:03:30Z', 'third prompt'),
+  claudeAssistantText('a7', '2026-12-01T10:03:40Z'),
+  claudeAssistantText('a8', '2026-12-01T10:04:30Z'),
+  claudeAssistantText('a9', '2026-12-01T10:05:00Z'),
+];
+const claudeVisible = new Set([0, 1, 2, 3, 6, 7, 9]);
+
+function ClaudeTurnsDemo() {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const layout = useSegmentLayout(claudeTurns, selectedIndex);
+  return (
+    <BarFrame label="Claude turns with a partial filter — turn 2's assistant segment is greyed out; hover turn 3's for '(1 filtered)'.">
+      <TimelineBar
+        layout={layout}
+        visibleIndices={claudeVisible}
+        onSeek={(idx) => setSelectedIndex(idx)}
+        assistantLabel="Claude"
+      />
+    </BarFrame>
+  );
+}
+
+export const ClaudeTurns: Story = {
+  render: () => <ClaudeTurnsDemo />,
 };

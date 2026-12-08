@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState, useMemo } from 'react';
 import { CostBar } from './CostBar';
-import { TimelineBar } from './claude/TimelineBar';
+import TimelineBar from './TimelineBar';
 import { useSegmentLayout } from './timelineSegments';
 import type { TranscriptLine, UserMessage, AssistantMessage } from '@/types';
 import { isAssistantMessage } from '@/types';
@@ -136,7 +136,7 @@ function buildCostMap(messages: TranscriptLine[]): { messageCosts: Map<number, n
   return { messageCosts, totalCost };
 }
 
-// Mirrors `CostBarSlot` in MessageTimeline.tsx: dedup by message.id so the
+// Mirrors `CostBarSlot` in ClaudeMessageTimeline.tsx: dedup by message.id so the
 // density math reflects unique API calls, not raw row counts.
 function useClaudeSegmentUniqueCounts(
   messages: TranscriptLine[],
@@ -155,7 +155,8 @@ function useClaudeSegmentUniqueCounts(
 }
 
 /**
- * Side-by-side with TimelineBar, showing both bars as they appear in the real UI.
+ * Side-by-side with TimelineBar, showing both bars as they appear in the real
+ * UI. CF-362: one `layout` instance feeds both rails, as in ClaudeMessageTimeline.
  */
 function IntegratedDemo() {
   const messages = useMemo(() => createConversation(), []);
@@ -180,9 +181,9 @@ function IntegratedDemo() {
           onSeek={(startIndex) => setSelectedIndex(startIndex)}
         />
         <TimelineBar
-          messages={messages}
-          selectedIndex={selectedIndex}
+          layout={layout}
           onSeek={(startIndex) => setSelectedIndex(startIndex)}
+          assistantLabel="Claude"
         />
       </div>
 
@@ -314,9 +315,9 @@ function SingleExpensiveDemo() {
           onSeek={(startIndex) => setSelectedIndex(startIndex)}
         />
         <TimelineBar
-          messages={messages}
-          selectedIndex={selectedIndex}
+          layout={layout}
           onSeek={(startIndex) => setSelectedIndex(startIndex)}
+          assistantLabel="Claude"
         />
       </div>
     </div>

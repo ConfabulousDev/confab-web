@@ -11,10 +11,11 @@ import ClaudeTimelineMessage from './ClaudeTimelineMessage';
 import TranscriptSearchBar from '@/components/session/TranscriptSearchBar';
 import { getClaudeRoleLabel } from '@/components/session/claudeCategories';
 import ScrollNavButtons from '@/components/ScrollNavButtons';
-import { TimelineBar } from '@/components/transcript/claude/TimelineBar';
+import TimelineBar from '@/components/transcript/TimelineBar';
 import { CostBar } from '@/components/transcript/CostBar';
 import {
   addCmdFListener,
+  firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
   scrollVirtualizerToEnd,
@@ -60,17 +61,17 @@ function buildToolNameMap(messages: TranscriptLine[]): Map<string, string> {
 
 // CF-362: CostBar moved to a provider-agnostic API. The Claude wrapper here
 // owns the dedup-by-message.id math (multiple JSONL lines per logical call)
-// so CostBar itself stays transcript-shape-free.
+// so CostBar itself stays transcript-shape-free. It takes the caller's layout
+// (shared with the TimelineBar) instead of computing its own.
 interface CostBarSlotProps {
   messages: TranscriptLine[];
+  layout: ReturnType<typeof useSegmentLayout>;
   messageCosts: Map<number, number>;
   totalCost: number;
-  selectedIndex: number;
-  onSeek: (startIndex: number, endIndex: number) => void;
+  onSeek: (startIndex: number) => void;
 }
 
-function CostBarSlot({ messages, messageCosts, totalCost, selectedIndex, onSeek }: CostBarSlotProps) {
-  const layout = useSegmentLayout(messages, selectedIndex);
+function CostBarSlot({ messages, layout, messageCosts, totalCost, onSeek }: CostBarSlotProps) {
   const segmentUniqueCounts = useMemo(() => {
     return layout.segments.map((seg) => {
       const seen = new Set<string>();
@@ -309,19 +310,19 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
   // position indicator
   const firstVisibleIndex = useFirstVisibleIndex(parentRef, virtualizer, virtualItems, 'message');
 
-  // Scroll to a message in the given range (used by TimelineBar)
-  // Tries each index from startIndex to endIndex until finding one in view
-  const scrollToMessage = useCallback((startIndex: number, endIndex: number) => {
-    for (let i = startIndex; i <= endIndex; i++) {
-      const virtualIndex = messageIndexToVirtualIndex.get(i);
-      if (virtualIndex !== undefined) {
-        virtualizer.scrollToIndex(virtualIndex, { align: 'start' });
-        setSelectedIndex(i);
-        return;
-      }
-    }
-    // No messages in range are visible (all filtered out)
-  }, [messageIndexToVirtualIndex, virtualizer]);
+  // CF-361/41a9: bar click → scroll to the first visible message at or after
+  // the segment's start (allMessages index), as Codex/Cursor do. The shared
+  // TimelineBar never fires on fully filtered segments; a CostBar click on one
+  // jumps forward. CostBar.onSeek passes (start, end); the end arg is ignored.
+  const seekFromBar = useCallback((startIndex: number) => {
+    const allIndex = firstIndexAtOrAfter(allMessages, startIndex, (msg) => {
+      const i = messageToAllIndex.get(msg);
+      return i !== undefined && messageIndexToVirtualIndex.has(i) ? i : undefined;
+    });
+    if (allIndex === undefined) return;
+    virtualizer.scrollToIndex(messageIndexToVirtualIndex.get(allIndex)!, { align: 'start' });
+    setSelectedIndex(allIndex);
+  }, [allMessages, messageToAllIndex, messageIndexToVirtualIndex, virtualizer]);
 
   // Handle message hover
   const handleMessageHover = useCallback((messageIndex: number | null) => {
@@ -346,6 +347,11 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
   // Selected message drives the position indicator
   // Falls back to first visible message when nothing is explicitly selected
   const effectiveSelectedIndex = selectedIndex ?? firstVisibleIndex;
+
+  // CF-362: one segment layout instance feeds both the TimelineBar and the
+  // CostBar so the two side-by-side rails line up row-for-row. Computed above
+  // the empty-state return to keep hook order stable.
+  const segmentLayout = useSegmentLayout(allMessages, effectiveSelectedIndex);
 
   const scrollToTop = useCallback(() => {
     scrollVirtualizerToStart(virtualizer);
@@ -439,19 +445,19 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
           {isCostMode && (
             <CostBarSlot
               messages={allMessages}
+              layout={segmentLayout}
               messageCosts={messageCosts}
               totalCost={totalCost}
-              selectedIndex={effectiveSelectedIndex}
-              onSeek={scrollToMessage}
+              onSeek={seekFromBar}
             />
           )}
         </div>
 
         <TimelineBar
-          messages={allMessages}
-          selectedIndex={effectiveSelectedIndex}
+          layout={segmentLayout}
           visibleIndices={visibleIndices}
-          onSeek={scrollToMessage}
+          onSeek={seekFromBar}
+          assistantLabel="Claude"
         />
 
         {search.isOpen && (

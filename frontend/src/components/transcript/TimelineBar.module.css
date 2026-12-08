@@ -1,6 +1,6 @@
 /* Shared timeline bar — vertical turn-based segments. Each turn splits
    into a user thinking-gap stripe and an assistant body stripe (tools fold
-   into the assistant stripe). Used by both Codex and OpenCode. */
+   into the assistant stripe). Used by Claude, Codex, Cursor and OpenCode. */
 
 .timelineBar {
   position: relative;
@@ -35,7 +35,7 @@
 }
 
 /* CF-361: segments whose visible-item count is zero render greyed out and
-   non-interactive. Mirrors the Claude TimelineBar `.filtered` rule. */
+   non-interactive. */
 .segment.filtered {
   background: var(--color-timeline-filtered);
   cursor: default;

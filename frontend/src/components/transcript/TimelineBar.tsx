@@ -1,7 +1,8 @@
 // Shared vertical turn-based navigation bar for transcript panes. Each turn
 // emits up to two clickable segments — a user thinking-gap segment and an
 // assistant body segment (tools fold into the assistant stripe). Consumed by
-// both Codex (`assistantLabel="Codex"`) and OpenCode (`assistantLabel="Assistant"`).
+// Claude (`assistantLabel="Claude"`), Codex (`"Codex"`), and Cursor and
+// OpenCode (`"Assistant"`).
 //
 // CF-361: when `visibleIndices` is supplied, segments whose entire item
 // range is filtered out render greyed-out (`.filtered`) and non-clickable.
