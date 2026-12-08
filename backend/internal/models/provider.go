@@ -100,3 +100,22 @@ func ExpandWithAliases(canonical []string) []string {
 	}
 	return out
 }
+
+// providerDisplayNames maps each canonical provider to its human-facing label
+// (share-invitation wording: "<label> session").
+// TestProviderDisplayNamesCoverCanonicalProviders keeps its keys equal to
+// CanonicalProviders.
+var providerDisplayNames = map[string]string{
+	ProviderClaudeCode: "Claude Code",
+	ProviderCodex:      "Codex",
+	ProviderOpencode:   "OpenCode",
+	ProviderCursor:     "Cursor",
+}
+
+// ProviderDisplayName returns the human-facing label for a provider value,
+// resolving legacy aliases first. ok is false for unknown values (including
+// ""), so callers choose their own fallback wording.
+func ProviderDisplayName(p string) (name string, ok bool) {
+	name, ok = providerDisplayNames[NormalizeProvider(p)]
+	return name, ok
+}

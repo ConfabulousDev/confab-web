@@ -3,6 +3,8 @@ package analytics
 import (
 	"slices"
 	"testing"
+
+	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
 // Unit tests for the store_cards.go SQL generator and JSON column adapters.
@@ -49,8 +51,8 @@ func TestCardBindings_MatchColumns(t *testing.T) {
 		if tc.scan != cols || tc.bind != cols {
 			t.Errorf("%s: %d columns, scan yields %d, bind yields %d", tc.table.name, cols, tc.scan, tc.bind)
 		}
-		if !IsKnownCardTableName(tc.table.name) {
-			t.Errorf("%s is not in AllCardTableNames", tc.table.name)
+		if !db.IsKnownCardTableName(tc.table.name) {
+			t.Errorf("%s is not in db.AllCardTableNames", tc.table.name)
 		}
 	}
 	if len(cases) != len(cardOps) {

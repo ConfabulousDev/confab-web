@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
 
 type claudeProvider struct{}
@@ -97,7 +96,6 @@ func (p *claudeProvider) PrepareTranscript(ctx context.Context, rollout Rollout)
 }
 
 func (p *claudeProvider) ClearMessageIDs() bool { return false }
-func (p *claudeProvider) DisplayName() string   { return "Claude Code" }
 
 // Intake: Claude Code lines carry a top-level ISO-8601 timestamp, and
 // "pr-link" events name the PRs the session opened.
@@ -106,9 +104,9 @@ func (p *claudeProvider) Intake() IntakeSpec {
 }
 
 // agentProvider returns a fresh AgentProvider that streams this rollout's
-// agent files (capped at storage.MaxAgentFiles) one download+parse at a time.
+// agent files (capped at MaxAgentFiles) one download+parse at a time.
 func (r *claudeRollout) agentProvider() AgentProvider {
-	return NewAgentProvider(r.agentInfo, r.downloader, storage.MaxAgentFiles)
+	return NewAgentProvider(r.agentInfo, r.downloader, MaxAgentFiles)
 }
 
 // forEachAgent streams every agent file through fn, one at a time; the
@@ -129,7 +127,7 @@ func (r *claudeRollout) forEachAgent(ctx context.Context, fn func(*TranscriptFil
 // downloadClaudeMainAndListAgents lists a Claude session's sync files in
 // insertion (id) order, like listMainAndAgentSyncFiles: the first transcript
 // row is the main file (downloaded and parsed here), and agents and workflow
-// journals keep id order, so the storage.MaxAgentFiles cap always keeps the
+// journals keep id order, so the MaxAgentFiles cap always keeps the
 // same agents. Returns a nil main when the session has no transcript row yet.
 func downloadClaudeMainAndListAgents(ctx context.Context, input ParseInput) (*TranscriptFile, []AgentFileInfo, []workflowJournalInfo, error) {
 	rows, err := input.DB.QueryContext(ctx, `

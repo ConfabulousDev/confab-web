@@ -9,6 +9,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbadmincardinvalidations"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
@@ -518,7 +519,7 @@ func TestCountAffected_SessionTitleCandidates(t *testing.T) {
 
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
-		CardTypes: []string{analytics.SessionTitleInvalidationTarget},
+		CardTypes: []string{db.SessionTitleInvalidationTarget},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected with session_title only must not reach table interpolation: %v", err)
@@ -526,22 +527,22 @@ func TestCountAffected_SessionTitleCandidates(t *testing.T) {
 	if result.AffectedSessions != 2 {
 		t.Errorf("AffectedSessions = %d, want 2", result.AffectedSessions)
 	}
-	if got := result.AffectedCards[analytics.SessionTitleInvalidationTarget]; got != 2 {
+	if got := result.AffectedCards[db.SessionTitleInvalidationTarget]; got != 2 {
 		t.Errorf("AffectedCards[session_title] = %d, want 2", got)
 	}
 
 	// Provider filter applies to title candidates too.
 	cursorOnly, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
-		CardTypes: []string{analytics.SessionTitleInvalidationTarget},
+		CardTypes: []string{db.SessionTitleInvalidationTarget},
 		Providers: []string{models.ProviderCursor},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected (cursor): %v", err)
 	}
-	if cursorOnly.AffectedSessions != 1 || cursorOnly.AffectedCards[analytics.SessionTitleInvalidationTarget] != 1 {
+	if cursorOnly.AffectedSessions != 1 || cursorOnly.AffectedCards[db.SessionTitleInvalidationTarget] != 1 {
 		t.Errorf("cursor-only = %d sessions / %d titles, want 1 / 1",
-			cursorOnly.AffectedSessions, cursorOnly.AffectedCards[analytics.SessionTitleInvalidationTarget])
+			cursorOnly.AffectedSessions, cursorOnly.AffectedCards[db.SessionTitleInvalidationTarget])
 	}
 }
 
@@ -562,7 +563,7 @@ func TestCountAffected_UnionOfCardAndTitleSessions(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB}
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: time.Now().UTC().Add(-4 * time.Hour),
-		CardTypes: []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
+		CardTypes: []string{"session_card_tokens_v2", db.SessionTitleInvalidationTarget},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected: %v", err)
@@ -573,8 +574,8 @@ func TestCountAffected_UnionOfCardAndTitleSessions(t *testing.T) {
 	if result.AffectedCards["session_card_tokens_v2"] != 2 {
 		t.Errorf("AffectedCards[tokens] = %d, want 2", result.AffectedCards["session_card_tokens_v2"])
 	}
-	if result.AffectedCards[analytics.SessionTitleInvalidationTarget] != 2 {
-		t.Errorf("AffectedCards[session_title] = %d, want 2", result.AffectedCards[analytics.SessionTitleInvalidationTarget])
+	if result.AffectedCards[db.SessionTitleInvalidationTarget] != 2 {
+		t.Errorf("AffectedCards[session_title] = %d, want 2", result.AffectedCards[db.SessionTitleInvalidationTarget])
 	}
 }
 
@@ -596,7 +597,7 @@ func TestExecute_SessionTitleMarksOnlyCandidatesAndAudits(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB, BatchSize: 1}
 	res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   time.Now().UTC().Add(-4 * time.Hour),
-		CardTypes:   []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
+		CardTypes:   []string{"session_card_tokens_v2", db.SessionTitleInvalidationTarget},
 		AdminUserID: admin.ID,
 		Reason:      "codex title repair",
 	})
@@ -606,7 +607,7 @@ func TestExecute_SessionTitleMarksOnlyCandidatesAndAudits(t *testing.T) {
 	if res.Result.AffectedSessions != 2 {
 		t.Errorf("AffectedSessions = %d, want 2", res.Result.AffectedSessions)
 	}
-	if got := res.Result.AffectedCards[analytics.SessionTitleInvalidationTarget]; got != 1 {
+	if got := res.Result.AffectedCards[db.SessionTitleInvalidationTarget]; got != 1 {
 		t.Errorf("AffectedCards[session_title] = %d, want 1", got)
 	}
 	if got := res.Result.AffectedCards["session_card_tokens_v2"]; got != 2 {
@@ -631,7 +632,7 @@ func TestExecute_SessionTitleMarksOnlyCandidatesAndAudits(t *testing.T) {
 		t.Fatalf("audit rows = %d, want 2", len(rows))
 	}
 	for _, r := range rows {
-		if len(r.CardTypes) != 2 || r.CardTypes[0] != "session_card_tokens_v2" || r.CardTypes[1] != analytics.SessionTitleInvalidationTarget {
+		if len(r.CardTypes) != 2 || r.CardTypes[0] != "session_card_tokens_v2" || r.CardTypes[1] != db.SessionTitleInvalidationTarget {
 			t.Errorf("audit card_types = %v, want exactly as submitted", r.CardTypes)
 		}
 	}

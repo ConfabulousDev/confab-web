@@ -43,7 +43,7 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 - **Rate check before send.** `RateLimitedService.SendShareInvitation` checks the limit and records the attempt before calling the inner service. The count is incremented even if the send fails, preventing retries from bypassing the limit.
 - **Wordmark is a hosted image.** The HTML header shows `<FRONTEND_URL>/email-wordmark.png` (the Lobster wordmark, generated from `frontend/scripts/email-wordmark.html` and served from `frontend/public/`) with `alt="Confabulous Code"` styled in Georgia italic, so clients that block remote images (or self-hosters whose `FRONTEND_URL` isn't publicly reachable) still show the name. Both bodies append `/email-wordmark.png` and `/unsubscribe` to `frontendURL` directly: the server's `loadConfig` has already stripped any trailing slash from `FRONTEND_URL`.
 - **Both HTML and plain text.** Every email is sent with both an HTML body (using `html/template`) and a plain text fallback.
-- **Provider-aware wording.** Share invitations identify the agent in the subject and body as `<DisplayName> session` ("Claude Code session" / "Codex session" / "Cursor session" / "OpenCode session"), resolved through `analytics.ProviderFor` so legacy aliases (`"Claude Code"`) resolve too. Unknown or empty `Provider` values fall back to the neutral phrase "session" and emit an `ERROR` log via `logger.Ctx(ctx)` carrying `provider`, `share_id`, `to_email` so on-call notices unrecognised values. Resolution happens once per send (in `SendShareInvitation`) so the log fires exactly once, not once per template render.
+- **Provider-aware wording.** Share invitations identify the agent in the subject and body as `<DisplayName> session` ("Claude Code session" / "Codex session" / "Cursor session" / "OpenCode session"), resolved through `models.ProviderDisplayName` so legacy aliases (`"Claude Code"`) resolve too. Unknown or empty `Provider` values fall back to the neutral phrase "session" and emit an `ERROR` log via `logger.Ctx(ctx)` carrying `provider`, `share_id`, `to_email` so on-call notices unrecognised values. Resolution happens once per send (in `SendShareInvitation`) so the log fires exactly once, not once per template render.
 
 ## Design Decisions
 
@@ -51,7 +51,7 @@ Email sending via the Resend API, with per-user sliding-window rate limiting.
 
 **Resend as the email provider.** The `Service` interface abstracts the provider, so switching from Resend to another API only requires a new implementation.
 
-**`humanProviderLabel` reuses the analytics provider registry.** The phrase is `analytics.ProviderFor(provider).DisplayName() + " session"`, so the registry (canonical names plus legacy aliases such as `"Claude Code"`) is the single source of truth for which providers are known and how they are named; a provider that is not registered there gets the neutral fallback and the ERROR log.
+**`humanProviderLabel` reads the labels from `models`.** The phrase is `models.ProviderDisplayName(provider) + " session"`: `models` owns provider identity (canonical names, legacy aliases such as `"Claude Code"`, and the labels), so email stays a low-level package with no `analytics` import (3pfh). A value with no label gets the neutral fallback and the ERROR log. `models`' tests keep the label map equal to `CanonicalProviders`, and `TestRegistryCoversAllowedProviders` keeps the analytics registry equal to the same list.
 
 ## Testing
 
@@ -63,6 +63,6 @@ Tests exercise the `emailRateLimiter` sliding window, `RateLimitedService`, temp
 
 ## Dependencies
 
-**Uses:** `internal/analytics` (`ProviderFor` / `DisplayName` for provider wording), `internal/logger` (unknown-provider ERROR log), `html/template` (email rendering)
+**Uses:** `internal/models` (`ProviderDisplayName` for provider wording), `internal/logger` (unknown-provider ERROR log), `html/template` (email rendering)
 
 **Used by:** `internal/api` (share invitation sending), `cmd/server/main.go` (service initialization)

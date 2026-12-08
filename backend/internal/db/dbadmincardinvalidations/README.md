@@ -30,7 +30,7 @@ and as a smart-recap quota-bypass signal.
 
 ## Invariants
 
-- **Targets are split by `splitTargets` before any SQL.** Card table names are validated with `analytics.IsKnownCardTableName` (membership in `analytics.AllCardTableNames`) and are the only part of any query not using parameter binding; the allowlist prevents injection. `session_title` never reaches table interpolation — it is handled by the title candidate predicate.
+- **Targets are split by `splitTargets` before any SQL.** Card table names are validated with `db.IsKnownCardTableName` (membership in `db.AllCardTableNames`) and are the only part of any query not using parameter binding; the allowlist prevents injection. `session_title` never reaches table interpolation — it is handled by the title candidate predicate.
 - **One title candidate predicate.** `titleCandidatePredicate` (Codex with `first_user_message IS NULL`, or Cursor whose `first_user_message LIKE '%<user_query>%'`, both matched with legacy aliases) is defined once and reused by the count, the session selection, and the mark `UPDATE`.
 - **One session scope.** `sessionScope` (window on `last_message_at` + `session_type = ANY(providers)`) applies to every target, card tables included.
 - **`admin_user_id` has no FK.** The audit row survives the admin user's deletion; `admin_email` reads as NULL / empty in that case.
@@ -44,7 +44,6 @@ Integration tests use `testutil.SetupTestEnvironment(t)` with containerized Post
 
 ## Dependencies
 
-- `github.com/ConfabulousDev/confab-web/internal/analytics` — `IsKnownCardTableName` / `SessionTitleInvalidationTarget`
 - `github.com/ConfabulousDev/confab-web/internal/db` — Root DB handle
 - `github.com/ConfabulousDev/confab-web/internal/models` — `ExpandWithAliases`, provider constants for the title candidate predicate
 - `github.com/google/uuid` — Correlation IDs

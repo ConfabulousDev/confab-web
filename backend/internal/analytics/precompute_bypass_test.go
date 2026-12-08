@@ -9,6 +9,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -157,7 +158,7 @@ func TestBypass_OverQuota_SessionTitleOnlyInvalidation_NotFound(t *testing.T) {
 	sessionID := seedSessionReadyForSmartRecap(t, env, user.ID, 1000)
 
 	seedFullQuotaForUser(t, env, user.ID, 5)
-	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{analytics.SessionTitleInvalidationTarget}, time.Now().UTC())
+	seedAdminCardInvalidation(t, env, sessionID, admin.ID, []string{db.SessionTitleInvalidationTarget}, time.Now().UTC())
 
 	store := analytics.NewStore(env.DB.Conn())
 	precomputer := analytics.NewPrecomputer(env.DB, env.Storage, store, bypassTestConfig(5))

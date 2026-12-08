@@ -329,7 +329,7 @@ Cursor stores subagent transcripts at
 The CLI uploads each subagent file as `file_type=agent` under the parent
 session's hosted session (confab ticket 2brd). The backend (`cursor_provider.go`)
 lists agent files alongside the main transcript and lazily materializes them on
-first compute (`cursorRollout.materialize`), capped at `storage.MaxAgentFiles`;
+first compute (`cursorRollout.materialize`), capped at `analytics.MaxAgentFiles`;
 a per-file download/parse failure is non-fatal and recorded as a
 `LineValidationError`. This mirrors the OpenCode subagent path (CF-539).
 

@@ -10,7 +10,7 @@ Shared domain types and provider identity used across the backend. This is a lea
 | `github.go` | `ParseGitHubURL` / `ParsedGitHubURL`: owner, repo and ref from a GitHub PR or commit URL (the one copy of the URL patterns, shared by `api/github_links.go` and the Claude PR-link intake hook in `analytics`) |
 | `github_test.go` | Tests for `ParseGitHubURL` |
 | `provider.go` | Session provider identity: canonical provider constants, the permanent legacy-alias layer, and normalization helpers |
-| `provider_test.go` | Tests for `NormalizeProvider`, `ExpandWithAliases`, `DefaultSyncProvider`, and `AllowedProviders` staying in sync with `CanonicalProviders` + `LegacyAliases` |
+| `provider_test.go` | Tests for `NormalizeProvider`, `ExpandWithAliases`, `DefaultSyncProvider`, `ProviderDisplayName`, `AllowedProviders` staying in sync with `CanonicalProviders` + `LegacyAliases`, and the display-name map covering exactly `CanonicalProviders` |
 
 ## Key Types
 
@@ -40,13 +40,14 @@ Shared domain types and provider identity used across the backend. This is a lea
 - **`LegacyAliases`** -- Map from non-canonical `session_type` values to canonical ones. To deprecate a provider name, add an entry here.
 - **`AllowedProviders`** -- Every `session_type` the analytics pipeline accepts (canonical + aliases), passed as `pq.Array(...)` to `session_type = ANY($N)`.
 - **`NormalizeProvider(p string) string`** -- Maps a possibly-legacy value to canonical form at Scan sites. Unknown values pass through unchanged.
+- **`ProviderDisplayName(p string) (string, bool)`** -- The human-facing label ("Claude Code", "Codex", "OpenCode", "Cursor") for a provider value, legacy aliases resolved; `ok` is false for unknown values. Used for share-invitation wording (`email`).
 - **`ExpandWithAliases(canonical []string) []string`** -- Expands canonical values with their legacy aliases for SQL filter parameters. Returns a non-nil empty slice for empty input.
 
 ## How to Extend
 
 ### Adding a new provider
 
-1. Add the canonical constant in `provider.go` and append it to both `CanonicalProviders` and `AllowedProviders`.
+1. Add the canonical constant in `provider.go` and append it to both `CanonicalProviders` and `AllowedProviders`, and give it a label in `providerDisplayNames`.
 2. `TestAllowedProvidersInSyncWithCanonicalAndLegacy` catches a constant missing from `AllowedProviders`; `TestRegistryCoversAllowedProviders` (in `internal/analytics`) catches a provider with no analytics adapter, and the compiler requires its `Intake()` (see `analytics/PROVIDER_EXTENSION.md`).
 
 ### Adding a new domain type

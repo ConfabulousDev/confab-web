@@ -1626,7 +1626,7 @@ Returns up to 500 most recent audit rows (ordered by `invalidated_at DESC`). Pas
 GET /api/v1/admin/cards/types
 ```
 
-Returns the canonical list of invalidation targets — every card table name plus `session_title` — the single source of truth (`analytics.AllInvalidationTargets`) that drives the admin invalidation UI's checkboxes. The frontend renders the list verbatim so it can never drift; `POST /api/v1/admin/cards/invalidate` validates inbound `card_types` against this same list and `400`s unknown values.
+Returns the canonical list of invalidation targets — every card table name plus `session_title` — the single source of truth (`db.AllInvalidationTargets`) that drives the admin invalidation UI's checkboxes. The frontend renders the list verbatim so it can never drift; `POST /api/v1/admin/cards/invalidate` validates inbound `card_types` against this same list and `400`s unknown values.
 
 **Response:**
 ```json

@@ -70,7 +70,7 @@ func TestSessionTitleRecompute_HiddenCodexSessionReappearsInList(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB}
 	if _, err := store.Execute(ctx, dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   time.Now().UTC().Add(-time.Hour),
-		CardTypes:   []string{analytics.SessionTitleInvalidationTarget},
+		CardTypes:   []string{db.SessionTitleInvalidationTarget},
 		Providers:   models.ExpandWithAliases([]string{models.ProviderCodex}),
 		AdminUserID: adminUser.ID,
 		Reason:      "codex 0.149.1 title regression",
