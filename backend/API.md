@@ -565,7 +565,7 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 | `POST` | `/api/v1/keys` | Session | Create an API key from `{"name": "..."}` (default `"API Key"`). The raw `key` appears only in this response. `409` on a duplicate name or the per-user key limit. |
 | `GET` | `/api/v1/keys` | Session | List the caller's API keys (`id`, `user_id`, `name`, `created_at`, `last_used_at`; never the key). |
 | `DELETE` | `/api/v1/keys/{id}` | Session | Delete one of the caller's API keys. `204`; `404` if not found; `500` on a database error. |
-| `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller (owned, recipient-shared, system-shared, or all sessions with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`), plus filter options. Query: `repo`, `branch`, `owner`, `pr`, `provider` (comma-separated), `q`, `cursor`, `scope`. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). Sessions whose owner has been deactivated are omitted from the list and from `filter_options`, except for the owner's own sessions and for an admin's `scope=all` (an admin without `scope=all` doesn't see them either, even with share-all on). Each row's `access_type` is `owner`, `private_share` or `system_share`; see [`access_type` vocabularies](#access_type-vocabularies). A non-admin `scope=all` returns `403`, any other `scope` value `400`. `400` on an invalid `cursor` (one the server did not issue: undecodable, or a non-UUID session id); an empty `cursor` means the first page. With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`, `scope=all` only adds deactivated owners' sessions. |
+| `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller, plus filter options. See [List Sessions](#list-sessions). |
 | `PATCH` | `/api/v1/sessions/{id}/title` | Session, owner | Set `custom_title` (max 255 bytes after trimming surrounding whitespace; over the limit returns `400` `"Custom title exceeds maximum length of 255 bytes"`), or `null` to revert to the derived title. An empty or whitespace-only string also reverts (stored as `NULL`; the response has no `custom_title`). Returns the updated session detail. |
 | `DELETE` | `/api/v1/sessions/{id}` | Session, owner | Delete a session, its stored transcript chunks, and dependent rows (sync files, shares). |
 | `POST` | `/api/v1/sessions/{id}/share` | Session, owner | Create a share from `is_public`, `recipients` (required unless public), `expires_in_days`, `skip_notifications`. Emails recipients unless skipped. `403` when `ENABLE_SHARE_CREATION` is off; `429` on the daily share or email quota. |
@@ -617,6 +617,117 @@ The session list and the session detail report `access_type` in two different vo
 | Admin with no owner or share access | `system_share` (with `scope=all`) | `admin` |
 
 When several apply, the list picks `owner` > `private_share` > `system_share`. The detail checks the owner first, then share-all (which returns `system` even for a named recipient), then recipient > system > public shares, then admin.
+
+### List Sessions
+
+Lists the sessions visible to the caller, newest activity first, plus the values for the web dashboard's filter dropdowns. The confab CLI uses [List Owned Sessions](#list-owned-sessions) instead.
+
+```
+GET /api/v1/sessions?provider=codex&repo=org/repo&cursor=<next_cursor>
+```
+
+**Visibility.** A session is visible when the caller owns it, is a named recipient of an unexpired share, or can see it through an unexpired system share; with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`, every session is visible. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). Sessions whose owner has been deactivated are omitted from the list and from `filter_options`, except for the owner's own sessions and for an admin's `scope=all` (an admin without `scope=all` doesn't see them either, even with share-all on). With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`, `scope=all` only adds deactivated owners' sessions.
+
+Only listable sessions appear, in the list and in `filter_options`: at least one synced line, and a `summary` or `first_user_message`.
+
+**Query Parameters:**
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `repo` | string | No | Comma-separated `org/repo` values. A session in a fork matches its upstream repo when its git info names a tracking remote pointing there. |
+| `branch` | string | No | Comma-separated branch names (exact match). |
+| `owner` | string | No | Comma-separated owner emails (case-insensitive). |
+| `pr` | string | No | Comma-separated pull request numbers. Matches sessions with a linked PR of that number. |
+| `provider` | string | No | Comma-separated canonical providers (case-insensitive, e.g. `claude-code,codex`). Legacy `Claude Code` rows match `claude-code`. |
+| `q` | string | No | Search. Matches the session's search index (titles, summary, first message, Smart Recap, user messages; each word prefix-matched), a linked commit SHA prefix, and, from 4 characters, a prefix of the session `id` or `external_id`. |
+| `cursor` | string | No | Opaque `next_cursor` from the previous page. Empty means the first page. |
+| `scope` | string | No | `all` (admins only; see Visibility above). |
+
+Values within one filter are ORed; different filters are ANDed. Each filter takes at most 50 values of at most 512 bytes each, and `q` at most 1024 bytes.
+
+**Response:**
+```json
+{
+  "sessions": [
+    {
+      "id": "uuid",
+      "external_id": "cli-session-id",
+      "first_seen": "2026-11-20T09:15:00Z",
+      "file_count": 2,
+      "last_sync_time": "2026-11-20T12:00:00Z",
+      "custom_title": "Fix the flaky sync test",
+      "suggested_session_title": "Stabilize sync retry test",
+      "summary": "Fixed the flaky sync test",
+      "first_user_message": "The sync test fails one run in five...",
+      "provider": "claude-code",
+      "total_lines": 1834,
+      "git_repo": "org/repo",
+      "git_repo_url": "https://github.com/org/repo",
+      "git_branch": "fix-sync-test",
+      "github_prs": ["https://github.com/org/repo/pull/123"],
+      "github_commits": ["a1b2c3d"],
+      "is_owner": true,
+      "access_type": "owner",
+      "owner_email": "user@example.com",
+      "estimated_cost_usd": "1.2345"
+    }
+  ],
+  "has_more": true,
+  "next_cursor": "opaque",
+  "page_size": 50,
+  "filter_options": {
+    "repos": ["org/repo"],
+    "branches": ["fix-sync-test", "main"],
+    "owners": ["user@example.com"],
+    "providers": ["claude-code", "codex", "opencode", "cursor"]
+  }
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sessions` | array | This page's sessions (fields below). `[]` when there are none. |
+| `has_more` | bool | More sessions follow this page |
+| `next_cursor` | string | Pass as `cursor` for the next page. Present only when `has_more` is true |
+| `page_size` | int | Always 50; the page size is not configurable |
+| `filter_options.repos` | string[] | Distinct `org/repo` values across the visible listable sessions, forks resolved to their upstream as for the `repo` filter, sorted. Not narrowed by the request's filters. |
+| `filter_options.branches` | string[] | Distinct branch names, sorted, likewise |
+| `filter_options.owners` | string[] | Distinct owner emails, lowercased and sorted, likewise |
+| `filter_options.providers` | string[] | Every canonical provider, whether or not any session uses it |
+
+The `filter_options` arrays are always present, `[]` when empty.
+
+Each item in `sessions`:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Session UUID |
+| `external_id` | string | The agent's session ID |
+| `first_seen` | string | When the backend first saw the session, RFC3339 |
+| `file_count` | int | Number of synced files |
+| `last_sync_time` | string | Timestamp of the newest transcript message (`sessions.last_message_at`), RFC3339. Legacy key name: it is not the time of the last sync. Omitted when the session has no messages yet. |
+| `custom_title` | string | User-set title. Omitted when unset |
+| `suggested_session_title` | string | Smart Recap's suggested title. Omitted when unset |
+| `summary` | string | First summary from the transcript. Omitted when unset |
+| `first_user_message` | string | First user message. Omitted when unset |
+| `provider` | string | Canonical provider (`claude-code`, `codex`, …). Legacy `Claude Code` rows are reported as `claude-code` |
+| `total_lines` | int | Total synced lines across the session's files |
+| `git_repo` | string | `org/repo` parsed from `git_repo_url`: the session's own repo, not resolved to an upstream. Omitted when there is no repo URL |
+| `git_repo_url` | string | Repository URL from the session's git info. Omitted when absent or empty |
+| `git_branch` | string | Branch from the session's git info. Omitted when absent |
+| `github_prs` | string[] | Linked pull request URLs, oldest link first. Omitted when there are none (never `[]`) |
+| `github_commits` | string[] | Linked commit SHAs, newest link first. Omitted when there are none (never `[]`) |
+| `is_owner` | bool | True when `access_type` is `owner` |
+| `access_type` | string | `owner`, `private_share` or `system_share`; see [`access_type` vocabularies](#access_type-vocabularies) |
+| `shared_by_email` | string | The owner's email on `private_share` and `system_share` rows. Omitted on `owner` rows |
+| `owner_email` | string | The session owner's email. Always present |
+| `estimated_cost_usd` | string | Estimated API cost in USD as a decimal string, from the session's token analytics. Omitted until those analytics are computed |
+
+Ordered by `COALESCE(last_message_at, first_seen) DESC, id DESC` (that is, `last_sync_time`, falling back to `first_seen`), with a keyset cursor on that pair, so ties paginate without duplicates or gaps.
+
+**Error responses:**
+- `400` — Invalid `provider`; a filter with more than 50 values or a value over 512 bytes; `q` over 1024 bytes; a `scope` other than `all`; an invalid `cursor` (one the server did not issue: undecodable, or a non-UUID session id)
+- `401` — Missing or invalid session
+- `403` — `scope=all` from a non-admin
 
 ### Trends (Aggregated Analytics)
 
