@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/pricingsource"
 )
 
@@ -663,7 +664,7 @@ func allBucketsFake() *fakePrecomputer {
 // with the analytics.Bucket* constant as the prefix (0dv8 D2).
 func TestWorkerRunOnce_LogsNormalizedPerBucketKeys(t *testing.T) {
 	w := newTestWorker(allBucketsFake(), WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10})
-	logs := captureLogs(t, func() { w.runOnce(context.Background()) })
+	logs := logger.CaptureForTest(func() { w.runOnce(context.Background()) })
 
 	found := logRecord(t, logs, "found stale sessions")
 	wantFound := map[string]float64{
@@ -700,7 +701,7 @@ func TestWorkerRunOnce_LogsNormalizedPerBucketKeys(t *testing.T) {
 func TestWorkerRunOnce_DryRunLogsWouldProcessPerBucketKeys(t *testing.T) {
 	fp := allBucketsFake()
 	w := newTestWorker(fp, WorkerConfig{MaxSessions: 10, MaxSearchIndexSessions: 10, DryRun: true})
-	logs := captureLogs(t, func() { w.runOnce(context.Background()) })
+	logs := logger.CaptureForTest(func() { w.runOnce(context.Background()) })
 
 	rec := logRecord(t, logs, "[DRY-RUN] precomputation cycle complete")
 	want := map[string]float64{
