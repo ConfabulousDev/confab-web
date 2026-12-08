@@ -3,7 +3,7 @@ import { useCardState } from './useCardState';
 import { CodeIcon, SearchIcon, FileIcon } from '@/components/icons';
 import type { CodeActivityCardData } from '@/schemas/api';
 import type { CardProps } from './types';
-import { getProviderMetadataOrFallback } from '@/utils/providers';
+import { getAdapter } from '@/providers/registry';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import styles from './CodeActivityCard.module.css';
 
@@ -77,38 +77,16 @@ const MinusIcon = (
 );
 
 /**
- * Props for CodeActivityCard. `provider` is required so the card can show the
- * provider's tooltips from `PROVIDER_METADATA[id].cardTooltips.codeActivity`
- * (Codex: the Searches web-search exclusion, CF-439, and the pre-0.149.1
- * Files-read caveat, m2ky). Every row renders for every provider. See
- * `CodeActivityCardForRegistry` for the registry call site which defaults
- * `provider` to claude-code.
+ * `provider` selects the adapter's `codeActivityTooltips` (Codex: the Searches
+ * web-search exclusion, CF-439, and the pre-0.149.1 Files-read caveat, m2ky).
+ * Every row renders for every provider. The registry's `shouldRender` hides the
+ * card when there is no file or search activity.
  */
-interface CodeActivityCardProps extends CardProps<CodeActivityCardData> {
-  provider: string;
-}
-
-/**
- * Registry-friendly wrapper. The card registry's generic component type
- * doesn't model `provider`; SessionSummaryPanel injects it at runtime via
- * extraProps. This wrapper defaults provider to "claude-code" if it ever
- * arrives unset. Mirrors `ConversationCardForRegistry` (CF-441).
- */
-export function CodeActivityCardForRegistry(
-  props: Omit<CodeActivityCardProps, 'provider'> & { provider?: string }
-) {
-  return <CodeActivityCard {...props} provider={props.provider ?? 'claude-code'} />;
-}
-
-export function CodeActivityCard({ data, loading, error, provider }: CodeActivityCardProps) {
+export function CodeActivityCard({ data, loading, error, provider }: CardProps<CodeActivityCardData>) {
   const guard = useCardState(data, loading, error, { title: 'Code Activity', icon: CodeIcon });
   if (guard) return guard;
 
   if (!data) return null;
-
-  // Don't render if no file activity
-  const totalFiles = data.files_read + data.files_modified;
-  if (totalFiles === 0 && data.search_count === 0) return null;
 
   const chartData = prepareChartData(data.language_breakdown);
   const hasLanguages = chartData.length > 0;
@@ -120,9 +98,9 @@ export function CodeActivityCard({ data, loading, error, provider }: CodeActivit
   const maxLabelLength = hasLanguages ? Math.max(...chartData.map((d) => d.extension.length)) : 0;
   const yAxisWidth = Math.max(30, maxLabelLength * 8 + 8);
 
-  const providerMeta = getProviderMetadataOrFallback(provider, 'claude');
-  const searchesTooltip = providerMeta.cardTooltips?.codeActivity?.searches;
-  const filesReadTooltip = providerMeta.cardTooltips?.codeActivity?.filesRead;
+  const tooltips = getAdapter(provider).codeActivityTooltips;
+  const searchesTooltip = tooltips?.searches;
+  const filesReadTooltip = tooltips?.filesRead;
 
   return (
     <CardWrapper title="Code Activity" icon={CodeIcon}>

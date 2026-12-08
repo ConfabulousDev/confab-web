@@ -50,27 +50,14 @@ function formatDuration(ms: number): string {
  * stay provider-neutral ("Assistant utilization") to keep stat rows compact.
  */
 interface ConversationCardProps extends CardProps<ConversationCardData> {
-  provider: string;
   /**
    * CF-525: precomputed output-tokens-per-second for the session. Computed by
-   * SessionSummaryPanel (the only place holding both the Tokens and
-   * Conversation card data); `null` when timing/output is unavailable, which
-   * renders as "—". The card stays presentational and does no token math.
+   * the registry's `getExtraProps` from the panel context (the only place
+   * holding both the Tokens and Conversation card data); `null` when
+   * timing/output is unavailable, which renders as "—". The card stays
+   * presentational and does no token math.
    */
   tokenSpeed?: number | null;
-}
-
-/**
- * Registry-friendly wrapper. The card registry's generic component type
- * doesn't model `provider`; SessionSummaryPanel injects it at runtime via
- * extraProps. This wrapper defaults provider to "claude-code" if it ever
- * arrives unset — defensive against a runtime hole. Direct callers of
- * ConversationCard still get the TS-enforced required prop.
- */
-export function ConversationCardForRegistry(
-  props: Omit<ConversationCardProps, 'provider'> & { provider?: string }
-) {
-  return <ConversationCard {...props} provider={props.provider ?? 'claude-code'} />;
 }
 
 export function ConversationCard({ data, loading, error, provider, tokenSpeed }: ConversationCardProps) {

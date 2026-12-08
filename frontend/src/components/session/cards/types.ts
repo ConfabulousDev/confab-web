@@ -1,4 +1,4 @@
-import type { AnalyticsCards } from '@/schemas/api';
+import type { AnalyticsCards, SessionAnalytics } from '@/schemas/api';
 
 /**
  * Props passed to each card component.
@@ -11,6 +11,26 @@ export interface CardProps<T> {
   loading: boolean;
   /** Error message if computation failed for this card (graceful degradation) */
   error?: string;
+  /** Session provider id (e.g. "claude-code" | "codex"). The panel passes it to
+   *  every card; provider-aware cards read their copy from `getAdapter(provider)`. */
+  provider: string;
+}
+
+/**
+ * Panel state a registry entry may read to decide visibility (`shouldRender`)
+ * or derive extra props (`getExtraProps`). Built once per render by
+ * SessionSummaryPanel — the only place holding every card's data.
+ */
+export interface CardRenderContext {
+  provider: string;
+  cards: AnalyticsCards;
+  analytics: SessionAnalytics;
+  sessionId: string;
+  isOwner: boolean;
+  /** True while an owner-triggered Smart Recap regeneration is in flight. */
+  isRegenerating: boolean;
+  /** Owner-only Smart Recap regeneration handler. */
+  onRefresh: () => void;
 }
 
 /**
@@ -33,13 +53,17 @@ export interface CardDefinition {
   /** Height hint for consistent grid alignment (default: 'standard') */
   size?: 'compact' | 'standard' | 'tall';
   /**
-   * Check if the card should render based on its data.
-   * If this returns false, the card wrapper is not rendered at all,
-   * avoiding empty grid cells that disrupt layout. A card error always
-   * renders the wrapper (to show the error state).
-   * Default (omitted): the wrapper always renders, and the card component
-   * handles null / empty data itself.
+   * The single visibility gate (wtg6). When it returns false the card wrapper
+   * is not rendered at all, so no empty grid cell remains. Applied whether or
+   * not a poll is in flight; a card error always renders the wrapper (to show
+   * the error state). Default (omitted): `data != null`.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  shouldRender?: (data: any) => boolean;
+  shouldRender?: (data: any, ctx: CardRenderContext) => boolean;
+  /**
+   * Extra props beyond `CardProps` (e.g. Smart Recap's quota/refresh, the
+   * Conversation card's precomputed token speed). Keeps cards presentational:
+   * they receive derived values instead of reaching into other cards' data.
+   */
+  getExtraProps?: (ctx: CardRenderContext) => Record<string, unknown>;
 }

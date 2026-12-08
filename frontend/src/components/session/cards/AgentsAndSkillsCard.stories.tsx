@@ -148,23 +148,6 @@ export const Loading: Story = {
   },
 };
 
-export const Empty: Story = {
-  args: {
-    data: {
-      agent_invocations: 0,
-      skill_invocations: 0,
-      agent_stats: {},
-      skill_stats: {},
-    },
-    loading: false,
-  },
-};
-
-// Codex provider: spawn_agent calls bucket by agent_role ("default", "explorer")
-// per CF-443. Codex skill names match SKILL.md frontmatter (e.g. "interview").
-// Errors on the agent side come from wait_agent reporting non-"completed" status
-// or orphan spawns; skills always count as Success (Codex emits no per-skill
-// error signal).
 export const CodexProvider: Story = {
   args: {
     data: {

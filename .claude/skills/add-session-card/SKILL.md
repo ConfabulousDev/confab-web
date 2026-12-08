@@ -348,28 +348,22 @@ func (c *<Name>CardRecord) IsValid(currentLineCount int64) bool {
 
 ### Conditional rendering and grid layout
 
-Cards that shouldn't show when empty need **two things**:
+The registry's `shouldRender(data, ctx)` is the **only** visibility gate (wtg6). Omitted, it defaults to `data != null`. Cards that shouldn't show when their data is empty declare it:
 
-1. **Component returns null** when data is empty:
-```typescript
-if (data.total_count === 0) return null;
-```
-
-2. **Registry has `shouldRender`** to prevent empty grid cells:
 ```typescript
 {
   key: 'my_card',
   title: 'My Card',
   component: MyCard,
   order: 5,
-  span: 2,  // Important: cards with span > 1 MUST have shouldRender
+  span: 2,
   shouldRender: (data: MyCardData | null) => !!data && data.total_count > 0,
 }
 ```
 
-**Why both?** The card component is wrapped in a `<div>` with grid span/size classes. If the component returns `null` but the wrapper is still rendered, CSS Grid reserves the columns for the empty div, creating gaps in the layout. The `shouldRender` function prevents the wrapper from rendering at all.
+The panel applies the gate even while a poll refetches (`loading` is true on every poll), so a hidden card never flashes a skeleton or leaves an empty grid cell. Don't add an in-component `if (data.total_count === 0) return null` — keep only `if (!data) return null` for type narrowing. There is no CSS `:empty` fallback.
 
-**Rule of thumb:** Any card that can return `null` based on data content (not just `!data`) should have a matching `shouldRender` function in the registry. This is especially critical for cards with `span: 2` or `span: 3`.
+Every card receives `provider` (`CardProps.provider`); read provider-specific copy from `getAdapter(provider)`, never a provider-id literal. A card that needs panel state or another card's data gets it from `getExtraProps(ctx)` on its registry entry — `SessionSummaryPanel` stays untouched.
 
 ### Processing agent files
 
@@ -400,7 +394,7 @@ toolIDToName := file.BuildToolUseIDToNameMap()
 - [ ] Zod schema validates card data
 - [ ] Frontend component renders correctly
 - [ ] Card is registered in registry
-- [ ] If card can return null when empty, `shouldRender` is defined in registry
+- [ ] If the card should hide when its data is empty, `shouldRender` is defined in the registry (no in-card empty check)
 - [ ] Storybook stories cover key states
 - [ ] All backend tests pass
 - [ ] All frontend tests pass

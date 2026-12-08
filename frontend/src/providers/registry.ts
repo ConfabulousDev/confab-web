@@ -37,20 +37,26 @@ function isProviderId(value: string): value is ProviderId {
 }
 
 export function getAdapter(provider: string): OpaqueAdapter {
-  const normalized = normalizeProviderId(provider);
-  if (!isProviderId(normalized)) {
+  const adapter = findAdapter(provider);
+  if (!adapter) {
     throw new Error(
-      `[providers] no adapter registered for provider '${provider}' (normalized: '${normalized}')`,
+      `[providers] no adapter registered for provider '${provider}' (normalized: '${normalizeProviderId(provider)}')`,
     );
   }
-  return REGISTRY[normalized];
+  return adapter;
+}
+
+/**
+ * Tolerant lookup: the adapter, or `undefined` for an unknown id. For surfaces
+ * that aggregate arbitrary backend provider values (Trends `providers_present`)
+ * and must not throw during a backend-first rollout.
+ */
+export function findAdapter(provider: string): OpaqueAdapter | undefined {
+  const normalized = normalizeProviderId(provider);
+  return isProviderId(normalized) ? REGISTRY[normalized] : undefined;
 }
 
 /** True when synced transcripts include token/cost data (st5f). Unknown ids default true. */
 export function isTokensMeasurable(providerId: string): boolean {
-  const normalized = normalizeProviderId(providerId);
-  if (!isProviderId(normalized)) {
-    return true;
-  }
-  return getAdapter(normalized).tokensMeasurable !== false;
+  return findAdapter(providerId)?.tokensMeasurable !== false;
 }

@@ -20,7 +20,7 @@ function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
 }
 
 function renderCard(data: WorkflowsCardData | null, loading = false) {
-  return render(<WorkflowsCard data={data} loading={loading} />);
+  return render(<WorkflowsCard provider="claude-code" data={data} loading={loading} />);
 }
 
 describe('WorkflowsCard', () => {
@@ -64,11 +64,6 @@ describe('WorkflowsCard', () => {
     const { container } = renderCard({ runs: [makeRun({ duration_ms: 0 })] });
     // Duration is the only place an "m"/"s" duration string would appear.
     expect(container.textContent).not.toMatch(/\d+m\b/);
-  });
-
-  it('renders nothing when there are no runs', () => {
-    const { container } = renderCard({ runs: [] });
-    expect(container).toBeEmptyDOMElement();
   });
 
   it('renders nothing when data is null and not loading', () => {

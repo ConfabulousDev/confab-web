@@ -18,43 +18,10 @@ import {
 } from '@/components/icons';
 import styles from '../SessionSummaryPanel.module.css';
 import type { CardProps } from './types';
-
-type TokensV2Model = {
-  input: number;
-  output: number;
-  cache_read: number;
-  cache_write: number;
-  reasoning: number;
-  cost_usd: string;
-};
-
-export type TokensV2Provider = {
-  cost_usd: string;
-  models: Record<string, TokensV2Model>;
-};
-
-export type TokensV2CardData = {
-  total_cost_usd: string;
-  total_input: number;
-  total_output: number;
-  by_provider: Record<string, TokensV2Provider>;
-};
+import type { TokensV2CardData, TokensV2Model, TokensV2Provider } from '@/schemas/api';
 
 const ZERO_COST_TOOLTIP =
   'Cost unavailable — session may use models not yet in the pricing table';
-
-interface TokensV2CardProps extends CardProps<TokensV2CardData> {
-  provider: string;
-}
-
-/**
- * Registry-friendly wrapper. SessionSummaryPanel injects `provider` at runtime.
- */
-export function TokensV2CardForRegistry(
-  props: Omit<TokensV2CardProps, 'provider'> & { provider?: string },
-) {
-  return <TokensV2Card {...props} provider={props.provider ?? 'claude-code'} />;
-}
 
 /**
  * d3rp: a per-model section that collapses to a headline (model label + cost) and
@@ -107,7 +74,7 @@ function ModelSection({ modelKey, model, defaultExpanded }: ModelSectionProps) {
   );
 }
 
-export function TokensV2Card({ data, loading, error, provider }: TokensV2CardProps) {
+export function TokensV2Card({ data, loading, error, provider }: CardProps<TokensV2CardData>) {
   const guard = useCardState(data, loading, error, { title: 'Tokens', icon: TokenIcon });
   if (guard) return guard;
 

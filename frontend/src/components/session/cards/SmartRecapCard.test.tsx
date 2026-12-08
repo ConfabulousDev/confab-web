@@ -26,7 +26,7 @@ const mockQuota: SmartRecapQuotaInfo = {
 
 describe('SmartRecapCard', () => {
   it('shows the Anthropic vendor icon in the subtitle for anthropic recaps', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     const vendor = screen.getByRole('img', { name: 'Anthropic' });
     expect(vendor).toHaveAttribute('title', 'Anthropic');
@@ -35,7 +35,7 @@ describe('SmartRecapCard', () => {
 
   it('shows the OpenAI vendor icon and model name for openai recaps', () => {
     render(
-      <SmartRecapCard
+      <SmartRecapCard provider="claude-code"
         data={{ ...mockData, llm_provider: 'openai', model_used: 'gpt-6-luna' }}
         loading={false}
         quota={mockQuota}
@@ -50,7 +50,7 @@ describe('SmartRecapCard', () => {
   });
 
   it('renders recap text and subtitle with model name trimmed of date suffix', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.getByText('Smart Recap')).toBeInTheDocument();
     expect(screen.getByText(mockData.recap)).toBeInTheDocument();
@@ -59,38 +59,38 @@ describe('SmartRecapCard', () => {
   });
 
   it('subtitle includes quota info when quota prop provided', () => {
-    render(<SmartRecapCard data={mockData} loading={false} quota={mockQuota} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} quota={mockQuota} />);
 
     expect(screen.getByText(/3\/10 this month/)).toBeInTheDocument();
   });
 
   it('subtitle excludes quota info when no quota', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.queryByText(/this month$/)).not.toBeInTheDocument();
   });
 
   it('loading state shows "Loading..."', () => {
-    render(<SmartRecapCard data={null} loading={true} />);
+    render(<SmartRecapCard provider="claude-code" data={null} loading={true} />);
 
     expect(screen.getByText('Loading...')).toBeInTheDocument();
   });
 
   it('refreshing state shows "Generating AI recap..."', () => {
-    render(<SmartRecapCard data={null} loading={false} isRefreshing={true} />);
+    render(<SmartRecapCard provider="claude-code" data={null} loading={false} isRefreshing={true} />);
 
     expect(screen.getByText('Generating AI recap...')).toBeInTheDocument();
   });
 
   it('error state shows CardError', () => {
-    render(<SmartRecapCard data={null} loading={false} error="compute failed" />);
+    render(<SmartRecapCard provider="claude-code" data={null} loading={false} error="compute failed" />);
 
     expect(screen.getByText(/Failed to compute: compute failed/)).toBeInTheDocument();
   });
 
   it('missingReason=quota_exceeded shows quota placeholder with limit text', () => {
     render(
-      <SmartRecapCard
+      <SmartRecapCard provider="claude-code"
         data={null}
         loading={false}
         missingReason="quota_exceeded"
@@ -105,22 +105,41 @@ describe('SmartRecapCard', () => {
 
   it('missingReason=unavailable shows unavailable placeholder', () => {
     render(
-      <SmartRecapCard data={null} loading={false} missingReason="unavailable" />
+      <SmartRecapCard provider="claude-code" data={null} loading={false} missingReason="unavailable" />
     );
 
     expect(screen.getByText('No smart recap available for this session.')).toBeInTheDocument();
   });
 
+  // wtg6: polling flips loading=true on every refetch; a known missing reason
+  // keeps its placeholder instead of flashing the Loading spinner.
+  it('keeps the missing-reason placeholder while a background poll is loading', () => {
+    render(
+      <SmartRecapCard provider="claude-code" data={null} loading={true} missingReason="unavailable" />
+    );
+
+    expect(screen.getByText('No smart recap available for this session.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+  });
+
+  it('still shows the generating spinner while an owner regenerates, even with a missing reason', () => {
+    render(
+      <SmartRecapCard provider="claude-code" data={null} loading={true} isRefreshing={true} missingReason="quota_exceeded" />
+    );
+
+    expect(screen.getByText('Generating AI recap...')).toBeInTheDocument();
+  });
+
   it('no data and no missingReason returns null', () => {
     const { container } = render(
-      <SmartRecapCard data={null} loading={false} />
+      <SmartRecapCard provider="claude-code" data={null} loading={false} />
     );
 
     expect(container).toBeEmptyDOMElement();
   });
 
   it('renders went_well items', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.getByText('Went Well')).toBeInTheDocument();
     expect(screen.getByText('Clean separation of concerns')).toBeInTheDocument();
@@ -128,14 +147,14 @@ describe('SmartRecapCard', () => {
   });
 
   it('renders went_bad items', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.getByText('Needs Improvement')).toBeInTheDocument();
     expect(screen.getByText('Missed edge case in token refresh')).toBeInTheDocument();
   });
 
   it('renders suggestion items from all three categories', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.getByText('Suggestions')).toBeInTheDocument();
     expect(screen.getByText('Add retry logic for network failures')).toBeInTheDocument();
@@ -152,7 +171,7 @@ describe('SmartRecapCard', () => {
       environment_suggestions: [],
       default_context_suggestions: [],
     };
-    render(<SmartRecapCard data={minimalData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={minimalData} loading={false} />);
 
     expect(screen.getByText(mockData.recap)).toBeInTheDocument();
     expect(screen.queryByText('Went Well')).not.toBeInTheDocument();
@@ -162,7 +181,7 @@ describe('SmartRecapCard', () => {
 
   it('shows refresh button when onRefresh provided', () => {
     const onRefresh = vi.fn();
-    render(<SmartRecapCard data={mockData} loading={false} onRefresh={onRefresh} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} onRefresh={onRefresh} />);
 
     const button = screen.getByRole('button', { name: 'Regenerate recap' });
     expect(button).toBeInTheDocument();
@@ -175,7 +194,7 @@ describe('SmartRecapCard', () => {
   it('refresh button disabled when quota.exceeded is true', () => {
     const exceededQuota: SmartRecapQuotaInfo = { used: 10, limit: 10, exceeded: true };
     render(
-      <SmartRecapCard
+      <SmartRecapCard provider="claude-code"
         data={mockData}
         loading={false}
         quota={exceededQuota}
@@ -189,7 +208,7 @@ describe('SmartRecapCard', () => {
   });
 
   it('no refresh button when onRefresh not provided', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.queryByRole('button', { name: 'Regenerate recap' })).not.toBeInTheDocument();
   });
@@ -199,7 +218,7 @@ describe('SmartRecapCard', () => {
   // =========================================================================
 
   it('renders message link for items with message_id when sessionId provided', () => {
-    render(<SmartRecapCard data={mockData} loading={false} sessionId="sess-123" />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} sessionId="sess-123" />);
 
     // Items with message_id should have links
     const links = screen.getAllByRole('link', { name: 'View in transcript' });
@@ -212,7 +231,7 @@ describe('SmartRecapCard', () => {
   });
 
   it('does not render message links when sessionId is not provided', () => {
-    render(<SmartRecapCard data={mockData} loading={false} />);
+    render(<SmartRecapCard provider="claude-code" data={mockData} loading={false} />);
 
     expect(screen.queryByRole('link', { name: 'View in transcript' })).not.toBeInTheDocument();
   });
@@ -223,7 +242,7 @@ describe('SmartRecapCard', () => {
       went_well: [a('No ref item 1'), a('No ref item 2')],
       went_bad: [],
     };
-    render(<SmartRecapCard data={dataWithNoRefs} loading={false} sessionId="sess-123" />);
+    render(<SmartRecapCard provider="claude-code" data={dataWithNoRefs} loading={false} sessionId="sess-123" />);
 
     expect(screen.queryByRole('link', { name: 'View in transcript' })).not.toBeInTheDocument();
   });

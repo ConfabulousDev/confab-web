@@ -125,24 +125,6 @@ export const AllErrors: Story = {
   },
 };
 
-export const NoTools: Story = {
-  args: {
-    data: {
-      total_calls: 0,
-      tool_stats: {},
-      error_count: 0,
-    },
-    loading: false,
-  },
-  parameters: {
-    docs: {
-      description: {
-        story: 'When no tools are used, the card is not rendered (returns null)',
-      },
-    },
-  },
-};
-
 export const Loading: Story = {
   args: {
     data: undefined,

@@ -5,17 +5,14 @@ import type { RedactionsCardData } from '@/schemas/api';
 import type { CardProps } from './types';
 
 /**
- * Displays counts of redacted secrets by type.
- * Hidden entirely if no redactions were found.
+ * Displays counts of redacted secrets by type. The registry's `shouldRender`
+ * hides the card when no redactions were found.
  */
 export function RedactionsCard({ data, loading, error }: CardProps<RedactionsCardData>) {
   const guard = useCardState(data, loading, error, { title: 'Redactions', icon: ShieldIcon });
   if (guard) return guard;
 
   if (!data) return null;
-
-  // Don't render the card if no redactions were found
-  if (data.total_redactions === 0) return null;
 
   // Sort by count descending
   const sortedEntries = Object.entries(data.redaction_counts).sort(

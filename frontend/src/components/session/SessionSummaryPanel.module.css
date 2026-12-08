@@ -168,15 +168,6 @@
   min-height: 280px;
 }
 
-/* Collapse empty grid cells (e.g., SmartRecapCard returns null when disabled) */
-.spanFull:empty,
-.sizeCompact:empty,
-.sizeStandard:empty,
-.sizeTall:empty {
-  min-height: 0;
-  display: none;
-}
-
 /* Responsive span collapse — grid columns are defined in CardGrid */
 @media (max-width: 1099px) {
   .span3 {

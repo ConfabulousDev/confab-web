@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { TrendsActivityCard } from './TrendsActivityCard';
 import type { TrendsActivityCard as TrendsActivityCardData } from '@/schemas/api';
+import { codexAdapter } from '@/providers/codexAdapter';
 
 // Files Read row has three-state behavior based on providersPresent:
 //   - empty or no codex          → row renders, no caveat
@@ -68,6 +69,30 @@ describe('TrendsActivityCard Files Read row — providersPresent branches', () =
     expect(container.querySelector('[title*="0.149.1"]')).not.toBeNull();
     // The old copy claimed Codex has no Read tool at all; that is now false.
     expect(container.querySelector('[title*="no Read tool"]')).toBeNull();
+  });
+});
+
+// wtg6: the caveat copy lives on the adapter (trendsFilesReadCaveat); the card
+// shows it when any present provider's adapter defines one.
+describe('TrendsActivityCard Files Read caveat is adapter-driven (wtg6)', () => {
+  it('uses the codex adapter caveat text verbatim', () => {
+    const { container } = render(<TrendsActivityCard data={makeData()} providersPresent={['codex']} />);
+    expect(container.querySelector(`[title="${codexAdapter.trendsFilesReadCaveat}"]`)).not.toBeNull();
+  });
+
+  it('shows no caveat for providers without one (opencode, cursor)', () => {
+    const { container } = render(
+      <TrendsActivityCard data={makeData()} providersPresent={['opencode', 'cursor']} />,
+    );
+    expect(container.querySelector('[title*="0.149.1"]')).toBeNull();
+  });
+
+  it('tolerates an unknown provider id from a backend-first rollout', () => {
+    const { container } = render(
+      <TrendsActivityCard data={makeData()} providersPresent={['windsurf', 'codex']} />,
+    );
+    expect(screen.getByText('Files Read')).toBeInTheDocument();
+    expect(container.querySelector('[title*="0.149.1"]')).not.toBeNull();
   });
 });
 

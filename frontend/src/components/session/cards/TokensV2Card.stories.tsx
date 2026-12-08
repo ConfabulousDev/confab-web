@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { TokensV2Card, type TokensV2CardData } from './TokensV2Card';
+import { TokensV2Card } from './TokensV2Card';
+import type { TokensV2CardData } from '@/schemas/api';
 
 const meta: Meta<typeof TokensV2Card> = {
   title: 'Session/Cards/TokensV2Card',
