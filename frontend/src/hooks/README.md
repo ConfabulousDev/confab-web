@@ -7,7 +7,8 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | File | Role |
 |------|------|
 | `useAuth.ts` | Authentication state via React Query (`/me` endpoint) |
-| `useSessionsFetch.ts` | Paginated session list with server-side filtering and debounced search |
+| `useSessionsFetch.ts` | Paginated session list with server-side filtering and debounced search (React Query) |
+| `useDebouncedValue.ts` | A value that updates only after it has been stable for a delay (the session list's 300ms search debounce). Imported by path |
 | `useURLFilters.ts` | Generic URL-synced filter state hook (string, string[], boolean, dateRange fields) |
 | `useURLFilters.test.ts` | Tests for `useURLFilters` |
 | `useSessionFilters.ts` | URL-synced session filter state (repos, branches, owners, providers, query, admin `scope`) via `useURLFilters` |
@@ -18,14 +19,13 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | `useCursorTranscriptFilters.ts` | URL-synced Cursor transcript category filters (18n2, flat: `user`/`assistant`/`tool`). All visible by default (empty `?hide=`); shares the `?hide=` slot with the other providers; foreign tokens are no-ops on read. Consumed by `cursorAdapter` |
 | `useCodexTranscriptFilters.test.ts` | Tests for the Codex transcript filter hook (default state, round-trip, toggles, foreign-token tolerance) |
 | `useClaudeTranscriptFilters.test.ts` / `useOpenCodeTranscriptFilters.test.tsx` / `useCursorTranscriptFilters.test.tsx` | Round-trip, default-hidden, foreign-token, and URL-sync toggle tests |
-| `useLoadSession.ts` | Single session loading with typed error categories |
+| `useSessionDetail.ts` | One session (React Query, key `['session', id]`) with typed error categories; `setSession` patches the cache |
 | `useAnalyticsPolling.ts` | Session analytics polling with conditional 304 support |
 | `useSmartPolling.ts` | Generic smart polling with visibility/activity awareness |
-| `useApiData.ts` | Generic data-fetching state machine (loading/error/data + manual `refetch`, single fetch on mount). Backs `useTrends`/`useOrgAnalytics` (73q9) |
-| `useTrends.ts` | Trends data fetching with filter parameters (thin `useApiData` wrapper) |
-| `useOrgAnalytics.ts` | Organization analytics data fetching (thin `useApiData` wrapper) |
+| `useTrends.ts` | Trends for a params object (React Query, params in the key) |
+| `useOrgAnalytics.ts` | Organization analytics for a params object (React Query, params in the key) |
 | `useTranscriptSearch.ts` | Generic transcript search with debounced query and match navigation (parameterized over item type via an injected text extractor). Consumed by the Claude, Codex, OpenCode, and Cursor transcript panes |
-| `useShareDialog.ts` | Share dialog form state and API interactions |
+| `useShareDialog.ts` | Share dialog form state, the session's shares (React Query) and create/revoke |
 | `useAppConfig.ts` | App configuration context accessor |
 | `useTheme.ts` | Theme state (light/dark) with toggle |
 | `useDocumentTitle.ts` | Sets document title as `<Page> \| Confabulous Code` (home page: bare "Confabulous Code") |
@@ -33,7 +33,7 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | `useOpenOnRisingEdge.ts` | Controlled `<details>` open state that auto-opens on the rising edge of a boolean trigger (e.g. active search match) and stays user-toggleable. Shared by `UnknownRawDetails`, Claude's `UnknownRawJson`, and `SubagentCard`. Imported by path (not in the barrel) |
 | `useSuccessMessage.ts` | Auto-dismissing success messages (optional URL param support) |
 | `useDropdown.ts` | Dropdown state with click-outside and Escape key handling |
-| `useVisibility.ts` | Tracks document/tab visibility via `visibilitychange` |
+| `useVisibility.ts` | Tracks document/tab visibility via `visibilitychange`. Imported by path (`useSmartPolling`, `useRelativeTime`, `useTranscriptData`) |
 | `useUserActivity.ts` | Tracks user idle state via DOM events |
 | `useRelativeTime.ts` | Auto-updating relative time string with adaptive intervals |
 | `useAutoRetry.ts` | Exponential backoff auto-retry with countdown |
@@ -47,13 +47,12 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | Hook | Signature | Description |
 |------|-----------|-------------|
 | `useAuth` | `() => UseAuthReturn` | Auth state via React Query. Retries 5xx errors twice, never retries 401. |
-| `useSessionsFetch` | `(filters: SessionFilters) => UseSessionsFetchReturn` | Cursor-based paginated list. Debounces search query by 300ms. Calls `sessionsAPI.list(filters, cursor, {signal})` (the wire serialization lives there) and aborts the in-flight request when a newer one starts. A scope change resets the cursor like any filter change. |
-| `useLoadSession` | `({ fetchSession, deps }) => UseLoadSessionResult` | Loads a single session with typed error states (`not_found`, `expired`, `forbidden`, `auth_required`, `general`). |
+| `useSessionsFetch` | `(filters: SessionFilters) => UseSessionsFetchReturn` | `useQuery` keyed `['sessions', 'list', filterKey, cursor]`, where `filterKey` serializes the filters with the search debounced by 300ms. Passes React Query's `signal` to `sessionsAPI.list(filters, cursor, {signal})` (the wire serialization lives there), so a superseded request is aborted. The cursor stack is local state; it resets (adjusted during render, not in an effect) whenever `filterKey` changes, so a cursor never carries across filters and a scope change resets it like any filter. `keepPreviousData` keeps the current page visible while the next loads; `goNext`/`goPrev` are no-ops while that placeholder shows. `loading` is `isFetching`. |
+| `useSessionDetail` | `(sessionId) => UseSessionDetailResult` | `useQuery` keyed `['session', id]` (deliberately not under `['sessions']`, so list invalidation never refetches the open session). Errors map via `toSessionError` (`utils/sessionErrors.ts`) to `not_found`, `expired`, `forbidden`, `auth_required`, `general`. A new id has no placeholder, so the previous session or error never shows for it. `setSession` is `setQueryData` (title edits, smart-recap suggested titles). |
 | `useAnalyticsPolling` | `(sessionId, enabled?) => UseAnalyticsPollingReturn` | Polls session analytics. Sends `as_of_line` for 304 Not Modified support. |
 | `useSmartPolling` | `(fetchFn, options?) => UseSmartPollingReturn<T>` | Generic polling: suspended (tab hidden), passive (idle, 60s), active (30s). |
-| `useApiData` | `(fetchFn, initialParams, errorMessage) => UseApiDataReturn<T, P>` | Generic loading/error/data + `refetch`. Single fetch on mount with `initialParams`; no auto-refetch when `initialParams` changes (refresh is always explicit via `refetch`, which with no args re-uses the last params). `fetchFn` is read via a ref so a fresh closure each render doesn't destabilize `refetch`. |
-| `useTrends` | `(initialParams?) => UseApiDataReturn<TrendsResponse, TrendsParams>` | `useApiData` wrapper for aggregated trends. `TrendsParams.providers` (CF-424) serializes to singular `?provider=`; `TrendsParams.owners` (CF-495) serializes to singular `?owner=`. |
-| `useOrgAnalytics` | `(initialParams) => UseApiDataReturn<OrgAnalyticsResponse, OrgAnalyticsParams>` | `useApiData` wrapper for org-level analytics. |
+| `useTrends` | `(params?) => { data, loading, error }` | `useQuery` keyed `['trends', params]` with `keepPreviousData`, so a URL filter change (incl. browser back/forward) refetches on its own. `TrendsParams.providers` (CF-424) serializes to singular `?provider=`; `TrendsParams.owners` (CF-495) serializes to singular `?owner=`. |
+| `useOrgAnalytics` | `(params) => { data, loading, error }` | `useQuery` keyed `['org', 'analytics', params]` with `keepPreviousData`. |
 
 ### UI State
 
@@ -67,7 +66,7 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | `useOpenCodeTranscriptFilters` | `() => { filterState, setFilterState, toggleCategory }` | x5w2 — OpenCode parallel (flat categories: `user`/`assistant`/`tool`/`unknown`). All visible by default; shares the `?hide=` slot. Consumed by `opencodeAdapter.useFilters`. |
 | `useCursorTranscriptFilters` | `() => { filterState, setFilterState, toggleCategory }` | 18n2 — Cursor parallel (flat categories: `user`/`assistant`/`tool`). All visible by default; shares the `?hide=` slot. Consumed by `cursorAdapter.useFilters`. |
 | `useTranscriptSearch` | `<T>(items, extractText) => TranscriptSearchResult` | Generic over item type. Builds a lowercased search index via `extractText`, debounces query (150ms search, 300ms highlight), provides match navigation. Shared by the Claude (`extractClaudeMessageText` from `services/claudeMessageParser`), Codex (`extractCodexItemText` from `components/transcript/codex`), OpenCode (`extractOpenCodeItemText`), and Cursor (`extractCursorItemText`) timelines. |
-| `useShareDialog` | `({ sessionId, userEmail?, onShareCreated? }) => UseShareDialogReturn` | Full share dialog state: form fields, email validation (Zod), create/revoke API calls. |
+| `useShareDialog` | `({ sessionId, userEmail?, enabled, onShareCreated? }) => UseShareDialogReturn` | Share dialog state: form fields, email validation (Zod), create/revoke. The session's shares are a `useQuery` (`['shares', 'session', id]`) that runs only while `enabled` (the dialog is open) and refetches each time it opens; create/revoke invalidate every `['shares']` list. |
 | `useDropdown` | `<T extends HTMLElement>(initialOpen?: boolean) => UseDropdownReturn<T>` | Open/close state with click-outside detection and Escape key. `initialOpen` defaults to `false`; pass `true` in stories/tests to render open. |
 | `useSuccessMessage` | `(options?) => UseSuccessMessageReturn` | Auto-fading success message with optional URL param extraction. |
 | `useCopyToClipboard` | `(options?) => UseCopyToClipboardReturn` | Clipboard write with configurable success duration. |
@@ -89,10 +88,10 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 ## How to Extend
 
 ### Adding a new data fetching hook
-1. Create `useNewThing.ts` following the patterns in `useTrends.ts` (simple) or `useSmartPolling.ts` (with polling)
-2. Return `{ data, loading, error, refetch }` at minimum
+1. Create `useNewThing.ts` with `useQuery` (see `useTrends.ts`): put every input in the key (`['thing', params]`), call a `services/api.ts` method in `queryFn`, and set `staleTime` explicitly from `STALE` (`src/queryClient.ts`). Add `placeholderData: keepPreviousData` when the old data should stay up while new params load; `refetchInterval` for a plain poll.
+2. After a write, `invalidateQueries` (or `setQueryData`/`removeQueries`) on the affected keys.
 3. Add to `index.ts` barrel export if it will be imported from multiple files
-4. Add a `.test.ts` file
+4. Add a test that renders with `withQueryClient()` from `src/test/queryClient.tsx`
 
 ### Using smart polling for a new resource
 Wrap `useSmartPolling` like `useAnalyticsPolling` does:
@@ -110,12 +109,16 @@ const { data, state, refetch, loading, error } = useSmartPolling(fetchFn, {
 - Filter state is URL-synced via `useSearchParams` -- refreshing the page preserves filters
 - Polling hooks respect tab visibility: no network requests when the tab is hidden
 - `useSmartPolling` uses refs extensively to avoid stale closures in timeouts
-- Refs are never read or written during render (enforced by `eslint-plugin-react-hooks` 7.1+): latest-value refs (`useApiData`'s `fetchFnRef`, `useURLFilters`' `configRef`, `useSmartPolling`'s `scheduleNextRef`) are assigned in `useLayoutEffect`, so callbacks and effects see the committed value. `useSmartPolling`'s `fetchFnRef` is the exception: it is assigned in a plain `useEffect`
-- State that must reset when an input changes (`useLoadSession` deps, `useAutoRetry` `enabled`) uses React's "adjust state while rendering" pattern — the previous input is held in `useState` and compared during render — rather than a ref or a synchronous `setState` in an effect
+- Refs are never read or written during render (enforced by `eslint-plugin-react-hooks` 7.1+): latest-value refs (`useURLFilters`' `configRef`, `useSmartPolling`'s `scheduleNextRef`) are assigned in `useLayoutEffect`, so callbacks and effects see the committed value. `useSmartPolling`'s `fetchFnRef` is the exception: it is assigned in a plain `useEffect`
+- State that must reset when an input changes (`useSessionsFetch`'s cursor stack on a filter change, `useAutoRetry` `enabled`) uses React's "adjust state while rendering" pattern — the previous input is held in `useState` and compared during render — rather than a ref or a synchronous `setState` in an effect
 
 ## Design Decisions
 
-- **React Query for auth only**: `useAuth` uses `@tanstack/react-query` for its caching and retry semantics. Other hooks use manual state management because they need custom polling behavior (visibility-aware, conditional 304) that doesn't fit React Query's model well.
+- **React Query for every server read** (897f): reads are `useQuery`, including a plain poll (`refetchInterval`, e.g. `GitHubLinksCard`; React Query pauses it while the tab is hidden). Writes call the `services/api.ts` method (or `useMutation`) and then invalidate or patch the affected keys. Every `useQuery` sets `staleTime` explicitly from `STALE` in `src/queryClient.ts`; the global default is 0 (refetch on mount/key change, with the cached data painted at once). Two documented exceptions stay hand-rolled:
+  1. `useSmartPolling` / `useAnalyticsPolling`: a 304-aware, activity-adaptive analytics poll (ticket 0023 tracks moving it).
+  2. `providers/useTranscriptData`: an incremental `line_offset` append to the transcript.
+- **Retry rule** (`shouldRetry` in `src/queryClient.ts`, global): at most one retry, only for a `NetworkError` or a 5xx `APIError`. Never a 4xx (incl. `AuthenticationError`) or an `APIValidationError`. `useAuth` keeps its own rule (two retries, never a 401).
+- **Query keys**: `['sessions', 'list', filterKey, cursor]`; `['session', id]` (outside `['sessions']` on purpose); `['shares', 'mine']`, `['shares', 'session', id]`; `['trends', params]`; `['org', 'analytics', params]`, `['org', 'repos', range]`; `['github-links', id]`; `['auth', 'me']`. After a session delete, `SessionDetailPage` removes `['sessions']` (so the deleted row can't flash) and the detail; after a title edit it patches `['session', id]` and invalidates `['sessions']`.
 - **URL-synced filters**: `useURLFilters` is the generic engine for URL filter persistence. `useSessionFilters` and `useClaudeTranscriptFilters` are thin wrappers that define field configs. Pages like `TrendsPage` and `OrgPage` use `useURLFilters` directly.
 - **Adaptive relative time intervals**: `useRelativeTime` adjusts its update frequency based on timestamp age to avoid unnecessary renders for old timestamps while keeping recent ones fresh.
 
@@ -123,7 +126,7 @@ const { data, state, refetch, loading, error } = useSmartPolling(fetchFn, {
 
 Most hooks have co-located test files:
 - `useAuth.test.tsx`, `useAutoRetry.test.ts`, `useDropdown.test.ts`
-- `useLoadSession.test.ts`, `useSessionFilters.test.ts`, `useSessionsFetch.test.ts`
+- `useSessionDetail.test.ts`, `useSessionFilters.test.ts`, `useSessionsFetch.test.ts`
 - `useOrgAnalytics.test.tsx`
 - `useShareDialog.test.ts`, `useSmartPolling.test.ts`
 - `useSuccessMessage.test.tsx`
@@ -137,7 +140,8 @@ Most hooks have co-located test files:
 
 - `react` (hooks API)
 - `react-router-dom` (`useSearchParams` in `useURLFilters`, `useSuccessMessage`)
-- `@tanstack/react-query` (`useAuth`, `useServerRecovery`)
+- `@tanstack/react-query` (`useAuth`, `useServerRecovery`, `useSessionsFetch`, `useSessionDetail`, `useTrends`, `useOrgAnalytics`, `useShareDialog`)
+- `@/queryClient` (`STALE`)
 - `@/services/api` (API client methods)
 - `@/schemas/api` (response types)
 - `@/schemas/validation` (Zod schemas for form validation in `useShareDialog`)

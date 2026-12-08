@@ -1,14 +1,25 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { orgAnalyticsAPI, type OrgAnalyticsParams } from '@/services/api';
+import { STALE } from '@/queryClient';
 import type { OrgAnalyticsResponse } from '@/schemas/api';
-import { useApiData, type UseApiDataReturn } from './useApiData';
+
+interface UseOrgAnalyticsReturn {
+  /** Latest data for `params`, or the previous params' data while they load. */
+  data: OrgAnalyticsResponse | null;
+  loading: boolean;
+  error: Error | null;
+}
 
 /**
- * Hook for fetching organization-level analytics with filter parameters.
- *
- * @param initialParams - Initial filter parameters
+ * Organization analytics for `params`. The params are the query key, so a
+ * filter change (including browser back/forward) refetches on its own.
  */
-export function useOrgAnalytics(
-  initialParams: OrgAnalyticsParams,
-): UseApiDataReturn<OrgAnalyticsResponse, OrgAnalyticsParams> {
-  return useApiData(orgAnalyticsAPI.get, initialParams, 'Failed to fetch org analytics');
+export function useOrgAnalytics(params: OrgAnalyticsParams): UseOrgAnalyticsReturn {
+  const query = useQuery({
+    queryKey: ['org', 'analytics', params],
+    queryFn: () => orgAnalyticsAPI.get(params),
+    placeholderData: keepPreviousData,
+    staleTime: STALE.ALWAYS,
+  });
+  return { data: query.data ?? null, loading: query.isFetching, error: query.error };
 }

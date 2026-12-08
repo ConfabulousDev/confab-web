@@ -1,14 +1,25 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { trendsAPI, type TrendsParams } from '@/services/api';
+import { STALE } from '@/queryClient';
 import type { TrendsResponse } from '@/schemas/api';
-import { useApiData, type UseApiDataReturn } from './useApiData';
+
+interface UseTrendsReturn {
+  /** Latest data for `params`, or the previous params' data while they load. */
+  data: TrendsResponse | null;
+  loading: boolean;
+  error: Error | null;
+}
 
 /**
- * Hook for fetching trends data with filter parameters.
- *
- * @param initialParams - Initial filter parameters
+ * Trends for `params`. The params are the query key, so a filter change
+ * (including browser back/forward on the URL filters) refetches on its own.
  */
-export function useTrends(
-  initialParams: TrendsParams = {},
-): UseApiDataReturn<TrendsResponse, TrendsParams> {
-  return useApiData(trendsAPI.get, initialParams, 'Failed to fetch trends');
+export function useTrends(params: TrendsParams = {}): UseTrendsReturn {
+  const query = useQuery({
+    queryKey: ['trends', params],
+    queryFn: () => trendsAPI.get(params),
+    placeholderData: keepPreviousData,
+    staleTime: STALE.ALWAYS,
+  });
+  return { data: query.data ?? null, loading: query.isFetching, error: query.error };
 }

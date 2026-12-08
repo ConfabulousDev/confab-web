@@ -9,10 +9,10 @@ Page-level components corresponding to routes. All pages are lazy-loaded for cod
 | `HomePage.tsx` | Landing page with hero, quickstart CTA, and feature overview. Auto-redirects authenticated users to `/sessions?owner=<your email>` (or plain `/sessions` for the demo identity, which owns nothing). |
 | `SessionsPage.tsx` | Paginated session list with server-side filtering (repos, branches, owners, search) |
 | `SessionDetailPage.tsx` | Session detail view wrapping `SessionViewer` with share/delete modals. Delete calls `sessionsAPI.delete` and shows `apiErrorMessage` inline on failure |
-| `TrendsPage.tsx` | Trends analytics dashboard with date range, repo, provider, and owner (CF-495) filters. Document title + heading "Trends" (was "Personal Trends"). Owner + repo dropdown options come from `data.filter_options` — no side-call to `/api/sessions`. Owner-narrowed empty state offers a one-click clear-filter CTA. The Costliest Sessions card's 10/25/50 top-N selector (h7xe) is URL-synced page state (`?topN=`, sent to the backend as `?top_n=`), kept separate from the filter-bar value but committed through the same refetch path. |
-| `OrgPage.tsx` | Organization-level analytics with per-user table |
+| `TrendsPage.tsx` | Trends analytics dashboard with date range, repo, provider, and owner (CF-495) filters. Document title + heading "Trends" (was "Personal Trends"). Owner + repo dropdown options come from `data.filter_options` — no side-call to `/api/sessions`. Owner-narrowed empty state offers a one-click clear-filter CTA. The Costliest Sessions card's 10/25/50 top-N selector (h7xe) is URL-synced page state (`?topN=`, sent to the backend as `?top_n=`), kept separate from the filter-bar value but written to the URL the same way. The URL filters are the `useTrends` query key, so browser back/forward updates the data. |
+| `OrgPage.tsx` | Organization-level analytics with per-user table. Analytics and the repo dropdown options are `useQuery`s keyed on the URL filters (back/forward updates them) |
 | `APIKeysPage.tsx` | API key management (create, list, delete) |
-| `ShareLinksPage.tsx` | The user's share links (`/shares`): sortable list with copy-link and revoke; each row is named by the server-computed `session_title` |
+| `ShareLinksPage.tsx` | The user's share links (`/shares`): sortable list with copy-link and revoke; each row is named by the server-computed `session_title`. `useQuery(['shares', 'mine'])`; redirects to `/sessions` only once the app config has loaded and shares are disabled |
 | `admin/AdminPage.tsx` | Admin console shell (`/admin/*`, admins only via `AdminRoute`): sidebar plus nested routes for the pages below |
 | `admin/Admin*Page.tsx` | One page per admin tab: `AdminUsersPage` (`users`), `AdminSystemSharesPage` (`system-shares`), `AdminSettingsPage` (`smart-recap` prompt), `AdminCardInvalidationsPage` (`cards`), `AdminUnpricedModelsPage` (`unpriced-models`), `AdminPrecomputeFailuresPage` (`precompute-failures`), `AdminSessionInsightsPage` (`session-insights`) |
 | `admin/invalidateCardsRequest.ts`, `admin/sessionInsights.ts`, `admin/sessionInsightsFixtures.ts`, `admin/adminShared.module.css` | Helpers for the admin pages: the card-invalidation request builder, the Session Insights pure chart-data helpers and their shared test/story fixtures, and shared admin styles |
@@ -69,7 +69,7 @@ The legal routes are generated from `LEGAL_DOCS` (`legal/docs.ts`), so adding a 
 ### SessionDetailPage
 
 The most complex page. It:
-- Loads session data via `useLoadSession`
+- Loads session data via `useSessionDetail`; after a delete it removes the cached `['sessions']` list and the detail, after a title edit it patches the detail and invalidates `['sessions']`
 - Manages `ShareDialog` and delete confirmation
 - Handles deep-linking to specific messages via `?msg=UUID` query param
 - Switches to transcript tab automatically when a deep link is present
@@ -124,7 +124,7 @@ The most complex page. It:
 ## Dependencies
 
 - `react-router-dom` (routing, `useParams`, `useSearchParams`, `useNavigate`)
-- `@/hooks/` (useAuth, useSessionsFetch, useSessionFilters, useLoadSession, useTrends, useOrgAnalytics, useDocumentTitle, etc.)
+- `@/hooks/` (useAuth, useSessionsFetch, useSessionFilters, useSessionDetail, useTrends, useOrgAnalytics, useDocumentTitle, etc.)
 - `@/services/api` (API client for direct calls in some pages)
 - `@/legal/` (legal document registry and Markdown, for `PoliciesPage` / `LegalDocPage`)
 - `@/components/` (UI components)

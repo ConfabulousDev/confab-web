@@ -45,7 +45,6 @@ function mockShareDialog(overrides: Record<string, unknown> = {}): void {
     createShare: vi.fn(),
     revokeShare: vi.fn(),
     resetForm: vi.fn(),
-    fetchShares: vi.fn(),
     ...overrides,
   });
 }
@@ -89,5 +88,25 @@ describe('ShareDialog', () => {
 
     renderDialog();
     expect(screen.queryByText('No recipients')).not.toBeInTheDocument();
+  });
+
+  // 897f: the shares query runs only while the dialog is open.
+  it('enables the shares fetch only while open', () => {
+    mockShareDialog();
+    const { rerender } = render(<ShareDialog sessionId="session-1" isOpen={false} onClose={vi.fn()} />);
+    expect(useShareDialog).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'session-1', enabled: false }));
+
+    rerender(<ShareDialog sessionId="session-1" isOpen onClose={vi.fn()} />);
+    expect(useShareDialog).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+  });
+
+  it('resets the form each time the dialog opens', () => {
+    const resetForm = vi.fn();
+    mockShareDialog({ resetForm });
+    const { rerender } = render(<ShareDialog sessionId="session-1" isOpen={false} onClose={vi.fn()} />);
+    expect(resetForm).not.toHaveBeenCalled();
+
+    rerender(<ShareDialog sessionId="session-1" isOpen onClose={vi.fn()} />);
+    expect(resetForm).toHaveBeenCalledTimes(1);
   });
 });

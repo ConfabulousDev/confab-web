@@ -1,12 +1,18 @@
 import { useState, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionShare } from '@/types';
 import { sessionsAPI } from '@/services/api';
+import { STALE } from '@/queryClient';
 import { shareFormSchema, emailSchema, validateForm } from '@/schemas/validation';
 import type { ShareFormData } from '@/schemas/validation';
+
+const NO_SHARES: SessionShare[] = [];
 
 interface UseShareDialogOptions {
   sessionId: string;
   userEmail?: string;
+  /** Fetch the session's shares only while true (the dialog is open). */
+  enabled: boolean;
   onShareCreated?: (shareUrl: string) => void;
 }
 
@@ -36,31 +42,40 @@ interface UseShareDialogReturn {
   createShare: () => Promise<void>;
   revokeShare: (shareId: number) => Promise<void>;
   resetForm: () => void;
-  fetchShares: () => Promise<void>;
 }
 
 /**
- * Hook to manage share dialog form state and API interactions
+ * Share dialog form state plus the session's shares (React Query, key
+ * `['shares', 'session', id]`, refetched each time `enabled` turns on).
+ * Creating or revoking a share invalidates every `['shares']` list.
  */
 export function useShareDialog({
   sessionId,
   userEmail,
+  enabled,
   onShareCreated,
 }: UseShareDialogOptions): UseShareDialogReturn {
+  const queryClient = useQueryClient();
+  const sharesQuery = useQuery({
+    queryKey: ['shares', 'session', sessionId],
+    queryFn: () => sessionsAPI.getShares(sessionId),
+    enabled,
+    staleTime: STALE.ALWAYS,
+  });
+
   // Form state
   const [isPublic, setIsPublic] = useState<boolean>(true);
   const [recipients, setRecipients] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState('');
   const [expiresInDays, setExpiresInDays] = useState<number | null>(7);
 
-  // Share state
   const [createdShareURL, setCreatedShareURL] = useState('');
-  const [shares, setShares] = useState<SessionShare[]>([]);
 
-  // Loading/error state
+  // Loading/error state. `error` is the form/action error; a failed shares
+  // load shows only when there is none.
   const [loading, setLoading] = useState(false);
-  const [loadingShares, setLoadingShares] = useState(false);
-  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const error = formError || (sharesQuery.isError ? 'Failed to load existing shares' : '');
   const [validationErrors, setValidationErrors] = useState<Record<string, string[]>>();
 
   const resetForm = useCallback(() => {
@@ -69,23 +84,14 @@ export function useShareDialog({
     setNewEmail('');
     setExpiresInDays(7);
     setCreatedShareURL('');
-    setError('');
+    setFormError('');
     setValidationErrors(undefined);
   }, []);
 
-  const fetchShares = useCallback(async () => {
-    setLoadingShares(true);
-    setError('');
-    try {
-      const data = await sessionsAPI.getShares(sessionId);
-      setShares(data);
-    } catch (err) {
-      console.error('Failed to load shares:', err);
-      setError('Failed to load existing shares');
-    } finally {
-      setLoadingShares(false);
-    }
-  }, [sessionId]);
+  const refreshShares = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['shares'] }),
+    [queryClient],
+  );
 
   const addEmail = useCallback(() => {
     const email = newEmail.trim().toLowerCase();
@@ -95,24 +101,24 @@ export function useShareDialog({
     // Validate email with Zod
     const result = emailSchema.safeParse(email);
     if (!result.success) {
-      setError(result.error.issues[0]?.message ?? 'Invalid email');
+      setFormError(result.error.issues[0]?.message ?? 'Invalid email');
       return;
     }
 
     // Prevent self-invite
     if (userEmail && email === userEmail.toLowerCase()) {
-      setError('You cannot invite yourself');
+      setFormError('You cannot invite yourself');
       return;
     }
 
     if (recipients.some((e) => e.toLowerCase() === email)) {
-      setError('Email already added');
+      setFormError('Email already added');
       return;
     }
 
     setRecipients((prev) => [...prev, email]);
     setNewEmail('');
-    setError('');
+    setFormError('');
     setValidationErrors(undefined);
   }, [newEmail, userEmail, recipients]);
 
@@ -122,7 +128,7 @@ export function useShareDialog({
 
   const createShare = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setFormError('');
     setValidationErrors(undefined);
 
     // Validate form data with Zod
@@ -144,13 +150,13 @@ export function useShareDialog({
       const result = await sessionsAPI.createShare(sessionId, validation.data);
       setCreatedShareURL(result.share_url);
       onShareCreated?.(result.share_url);
-      await fetchShares();
+      await refreshShares();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create share');
+      setFormError(err instanceof Error ? err.message : 'Failed to create share');
     } finally {
       setLoading(false);
     }
-  }, [sessionId, isPublic, recipients, expiresInDays, fetchShares, onShareCreated]);
+  }, [sessionId, isPublic, recipients, expiresInDays, refreshShares, onShareCreated]);
 
   const revokeShare = useCallback(
     async (shareId: number) => {
@@ -158,15 +164,15 @@ export function useShareDialog({
         return;
       }
 
-      setError('');
+      setFormError('');
       try {
         await sessionsAPI.revokeShare(shareId);
-        await fetchShares();
+        await refreshShares();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to revoke share');
+        setFormError(err instanceof Error ? err.message : 'Failed to revoke share');
       }
     },
-    [fetchShares]
+    [refreshShares]
   );
 
   return {
@@ -181,11 +187,11 @@ export function useShareDialog({
 
     // Share state
     createdShareURL,
-    shares,
+    shares: sharesQuery.data ?? NO_SHARES,
 
     // Loading/error state
     loading,
-    loadingShares,
+    loadingShares: sharesQuery.isLoading,
     error,
     validationErrors,
 
@@ -195,6 +201,5 @@ export function useShareDialog({
     createShare,
     revokeShare,
     resetForm,
-    fetchShares,
   };
 }

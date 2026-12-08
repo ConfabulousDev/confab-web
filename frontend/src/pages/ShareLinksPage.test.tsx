@@ -1,19 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { withQueryClient } from '@/test/queryClient';
 import type { SessionShare } from '@/types';
 import ShareLinksPage from './ShareLinksPage';
 
 const listShares = vi.hoisted(() => vi.fn());
+const revokeShare = vi.hoisted(() => vi.fn());
+const appConfig = vi.hoisted(() => ({ sharesEnabled: true, loaded: true }));
 
 vi.mock('@/services/api', () => ({
   sharesAPI: { list: listShares },
-  sessionsAPI: { revokeShare: vi.fn() },
+  sessionsAPI: { revokeShare },
   AuthenticationError: class AuthenticationError extends Error {},
 }));
 
 vi.mock('@/hooks', () => ({
-  useAppConfig: () => ({ sharesEnabled: true }),
+  useAppConfig: () => appConfig,
   useDocumentTitle: vi.fn(),
   useCopyToClipboard: () => ({ copy: vi.fn(), message: null }),
   useSuccessMessage: () => ({ message: null, setMessage: vi.fn() }),
@@ -31,10 +34,17 @@ function makeShare(id: number, sessionTitle: string | undefined, createdAt: stri
 }
 
 function renderPage() {
+  const Wrapper = withQueryClient();
   return render(
-    <MemoryRouter>
-      <ShareLinksPage />
-    </MemoryRouter>,
+    <Wrapper>
+      <MemoryRouter initialEntries={['/shares']}>
+        <Routes>
+          <Route path="/shares" element={<ShareLinksPage />} />
+          <Route path="/" element={<div data-testid="home" />} />
+          <Route path="/sessions" element={<div data-testid="sessions" />} />
+        </Routes>
+      </MemoryRouter>
+    </Wrapper>,
   );
 }
 
@@ -48,6 +58,7 @@ function sessionLinkTexts(): string[] {
 describe('ShareLinksPage session title (d9ks)', () => {
   beforeEach(() => {
     listShares.mockReset();
+    Object.assign(appConfig, { sharesEnabled: true, loaded: true });
   });
 
   it('labels each share with the server-computed session_title', async () => {
@@ -85,5 +96,66 @@ describe('ShareLinksPage session title (d9ks)', () => {
 
     fireEvent.click(screen.getByText('Session'));
     expect(sessionLinkTexts()).toEqual(['Charlie', 'Bravo', 'Alpha']);
+  });
+});
+
+describe('ShareLinksPage data (897f)', () => {
+  beforeEach(() => {
+    listShares.mockReset();
+    revokeShare.mockReset();
+    Object.assign(appConfig, { sharesEnabled: true, loaded: true });
+  });
+
+  // The API client already redirects on 401; a page-level navigate('/') is
+  // the redirect-loop pattern fixed in 3bd863ed.
+  it('does not navigate home on an authentication error', async () => {
+    const { AuthenticationError } = await import('@/services/api');
+    listShares.mockRejectedValue(new AuthenticationError('Authentication required'));
+
+    renderPage();
+
+    expect(await screen.findByText('Authentication required')).toBeInTheDocument();
+    expect(screen.queryByTestId('home')).not.toBeInTheDocument();
+  });
+
+  it('shows a load error', async () => {
+    listShares.mockRejectedValue(new Error('Failed to load shares'));
+
+    renderPage();
+
+    expect(await screen.findByText('Failed to load shares')).toBeInTheDocument();
+  });
+
+  it('refetches the list after revoking a share', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    listShares.mockResolvedValue([makeShare(7, 'Alpha', '2026-01-01T00:00:00Z')]);
+    revokeShare.mockResolvedValue(undefined);
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+
+    await waitFor(() => expect(listShares).toHaveBeenCalledTimes(2));
+    expect(revokeShare).toHaveBeenCalledWith(7);
+  });
+
+  it('does not fetch or redirect before the app config has loaded', async () => {
+    Object.assign(appConfig, { sharesEnabled: false, loaded: false });
+    listShares.mockResolvedValue([]);
+
+    renderPage();
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('sessions')).not.toBeInTheDocument();
+    expect(listShares).not.toHaveBeenCalled();
+  });
+
+  it('redirects to the session list once the config says shares are disabled', async () => {
+    Object.assign(appConfig, { sharesEnabled: false, loaded: true });
+
+    renderPage();
+
+    expect(await screen.findByTestId('sessions')).toBeInTheDocument();
+    expect(listShares).not.toHaveBeenCalled();
   });
 });

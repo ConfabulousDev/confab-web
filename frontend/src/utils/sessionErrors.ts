@@ -43,7 +43,7 @@ const SESSION_ERROR_CONFIG: Record<NonNullable<SessionErrorType>, SessionErrorCo
 };
 
 /** Get the display message for an error type */
-export function getErrorMessage(type: SessionErrorType): string {
+function getErrorMessage(type: SessionErrorType): string {
   if (!type) return SESSION_ERROR_CONFIG.general.message;
   return SESSION_ERROR_CONFIG[type].message;
 }
@@ -61,7 +61,7 @@ export function getErrorDescription(type: SessionErrorType): string | undefined 
 }
 
 /** Map HTTP status code to error type */
-export function statusToErrorType(status: number): NonNullable<SessionErrorType> {
+function statusToErrorType(status: number): NonNullable<SessionErrorType> {
   switch (status) {
     case 404:
       return 'not_found';
@@ -74,6 +74,26 @@ export function statusToErrorType(status: number): NonNullable<SessionErrorType>
     default:
       return 'general';
   }
+}
+
+/** Type guard for errors carrying an HTTP status (APIError and subclasses). */
+function hasStatus(err: unknown): err is { status: number } {
+  return err !== null && typeof err === 'object' && 'status' in err && typeof err.status === 'number';
+}
+
+/**
+ * The message and category to show for a failed session-detail load: a typed
+ * category for an HTTP status, else the error's own message as 'general'.
+ */
+export function toSessionError(err: unknown): { error: string; errorType: NonNullable<SessionErrorType> } {
+  if (hasStatus(err)) {
+    const errorType = statusToErrorType(err.status);
+    return { error: getErrorMessage(errorType), errorType };
+  }
+  return {
+    error: err instanceof Error ? err.message : getErrorMessage('general'),
+    errorType: 'general',
+  };
 }
 
 /**

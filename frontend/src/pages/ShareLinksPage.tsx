@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { sharesAPI, sessionsAPI, AuthenticationError } from '@/services/api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { sharesAPI, sessionsAPI } from '@/services/api';
+import { STALE } from '@/queryClient';
 import { useAppConfig, useDocumentTitle, useCopyToClipboard, useSuccessMessage } from '@/hooks';
 import type { SessionShare } from '@/types';
 import { formatRelativeTime, sortData, type SortDirection } from '@/utils';
@@ -15,13 +17,24 @@ import styles from './ShareLinksPage.module.css';
 type SortColumn = 'session_title' | 'is_public' | 'created_at' | 'expires_at';
 type FilterType = 'all' | 'public' | 'private' | 'expired' | 'active';
 
+const NO_SHARES: SessionShare[] = [];
+
 function ShareLinksPage() {
   useDocumentTitle('Shares');
   const navigate = useNavigate();
-  const { sharesEnabled } = useAppConfig();
-  const [shares, setShares] = useState<SessionShare[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { sharesEnabled, loaded: configLoaded } = useAppConfig();
+  const queryClient = useQueryClient();
+  // A 401 here is handled by the API client's redirect; no page-level navigate.
+  const sharesQuery = useQuery({
+    queryKey: ['shares', 'mine'],
+    queryFn: sharesAPI.list,
+    enabled: sharesEnabled,
+    staleTime: STALE.ALWAYS,
+  });
+  const shares = sharesQuery.data ?? NO_SHARES;
+  const loading = sharesQuery.isPending;
+  const [revokeError, setRevokeError] = useState('');
+  const error = revokeError || sharesQuery.error?.message || '';
   const { message: successMessage, setMessage: setSuccessMessage } = useSuccessMessage({
     skipUrlParams: true,
   });
@@ -75,46 +88,26 @@ function ShareLinksPage() {
     });
   }, [shares, filter, sortColumn, sortDirection]);
 
+  // Wait for the config: before it loads, sharesEnabled is the default false,
+  // and a hard load of /shares would bounce to /sessions.
   useEffect(() => {
-    if (!sharesEnabled) {
+    if (configLoaded && !sharesEnabled) {
       navigate('/sessions', { replace: true });
     }
-  }, [sharesEnabled, navigate]);
-
-  useEffect(() => {
-    fetchShares();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchShares is intentionally omitted; we only want to fetch on mount
-  }, []);
-
-  async function fetchShares() {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await sharesAPI.list();
-      setShares(data);
-    } catch (err) {
-      if (err instanceof AuthenticationError) {
-        navigate('/');
-        return;
-      }
-      setError(err instanceof Error ? err.message : 'Failed to load shares');
-    } finally {
-      setLoading(false);
-    }
-  }
+  }, [configLoaded, sharesEnabled, navigate]);
 
   async function handleRevoke(shareId: number) {
     if (!confirm('Are you sure you want to revoke this share?')) {
       return;
     }
 
-    setError('');
+    setRevokeError('');
     try {
       await sessionsAPI.revokeShare(shareId);
       setSuccessMessage('Share revoked successfully');
-      await fetchShares();
+      await queryClient.invalidateQueries({ queryKey: ['shares'] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke share');
+      setRevokeError(err instanceof Error ? err.message : 'Failed to revoke share');
     }
   }
 

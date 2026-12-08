@@ -4,6 +4,7 @@ import { useSessionsFetch } from './useSessionsFetch';
 import type { SessionFilters } from './useSessionFilters';
 import type { SessionListResponse } from '@/schemas/api';
 import { makeSessionFixture } from '@/test-fixtures/session';
+import { withQueryClient } from '@/test/queryClient';
 
 // Mock the API
 vi.mock('@/services/api', () => ({
@@ -52,6 +53,13 @@ const mockResponse: SessionListResponse = {
   },
 };
 
+function renderSessionsFetch(initial: SessionFilters = defaultFilters) {
+  return renderHook(
+    ({ filters }: { filters: SessionFilters }) => useSessionsFetch(filters),
+    { initialProps: { filters: initial }, wrapper: withQueryClient() },
+  );
+}
+
 const emptyResponse: SessionListResponse = {
   sessions: [],
   has_more: false,
@@ -71,7 +79,7 @@ describe('useSessionsFetch', () => {
   });
 
   it('fetches sessions on mount with default filters', async () => {
-    const { result } = renderHook(() => useSessionsFetch(defaultFilters));
+    const { result } = renderSessionsFetch();
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -86,7 +94,7 @@ describe('useSessionsFetch', () => {
   it('returns empty results', async () => {
     vi.mocked(sessionsAPI.list).mockResolvedValue(emptyResponse);
 
-    const { result } = renderHook(() => useSessionsFetch(defaultFilters));
+    const { result } = renderSessionsFetch();
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -105,7 +113,7 @@ describe('useSessionsFetch', () => {
       query: '',
     };
 
-    const { result } = renderHook(() => useSessionsFetch(filters));
+    const { result } = renderSessionsFetch(filters);
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -118,7 +126,7 @@ describe('useSessionsFetch', () => {
 
   // xtrf: admin "All sessions" toggle
   it('adds scope=all to the request when the scope is all', async () => {
-    const { result } = renderHook(() => useSessionsFetch({ ...defaultFilters, scope: 'all' }));
+    const { result } = renderSessionsFetch({ ...defaultFilters, scope: 'all' });
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -132,10 +140,7 @@ describe('useSessionsFetch', () => {
   });
 
   it('refetches with scope=all when the scope toggles on', async () => {
-    const { result, rerender } = renderHook(
-      ({ filters }: { filters: SessionFilters }) => useSessionsFetch(filters),
-      { initialProps: { filters: defaultFilters } },
-    );
+    const { result, rerender } = renderSessionsFetch();
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
@@ -155,7 +160,7 @@ describe('useSessionsFetch', () => {
     const error = new Error('Network error');
     vi.mocked(sessionsAPI.list).mockRejectedValue(error);
 
-    const { result } = renderHook(() => useSessionsFetch(defaultFilters));
+    const { result } = renderSessionsFetch();
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -166,7 +171,7 @@ describe('useSessionsFetch', () => {
   });
 
   it('refetch fetches sessions again', async () => {
-    const { result } = renderHook(() => useSessionsFetch(defaultFilters));
+    const { result } = renderSessionsFetch();
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -184,7 +189,7 @@ describe('useSessionsFetch', () => {
   it('clears error on successful refetch', async () => {
     vi.mocked(sessionsAPI.list).mockRejectedValueOnce(new Error('fail'));
 
-    const { result } = renderHook(() => useSessionsFetch(defaultFilters));
+    const { result } = renderSessionsFetch();
 
     await waitFor(() => {
       expect(result.current.error).not.toBeNull();
@@ -196,12 +201,12 @@ describe('useSessionsFetch', () => {
       await result.current.refetch();
     });
 
-    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(result.current.error).toBeNull());
     expect(result.current.sessions).toEqual(mockResponse.sessions);
   });
 
   it('exposes cursor navigation state', async () => {
-    const { result } = renderHook(() => useSessionsFetch(defaultFilters));
+    const { result } = renderSessionsFetch();
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
@@ -212,15 +217,14 @@ describe('useSessionsFetch', () => {
     expect(result.current.canGoPrev).toBe(false);
   });
 
-  it('aborts the in-flight request when a newer fetch starts', async () => {
-    const { result, rerender } = renderHook(
-      ({ filters }: { filters: SessionFilters }) => useSessionsFetch(filters),
-      { initialProps: { filters: defaultFilters } },
-    );
+  it('aborts the in-flight request when the filters change', async () => {
+    vi.mocked(sessionsAPI.list).mockReturnValueOnce(new Promise(() => {}));
+    const { rerender } = renderSessionsFetch();
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(sessionsAPI.list).toHaveBeenCalledTimes(1);
     });
     const firstSignal = vi.mocked(sessionsAPI.list).mock.calls[0]?.[2]?.signal;
+    expect(firstSignal?.aborted).toBe(false);
 
     rerender({ filters: { ...defaultFilters, repos: ['a/b'] } });
     await waitFor(() => {
@@ -228,5 +232,139 @@ describe('useSessionsFetch', () => {
     });
 
     expect(firstSignal?.aborted).toBe(true);
+  });
+});
+
+// 897f: React Query pagination — cursor stack in local state, reset derived
+// from the (debounced) filter key, previous page kept while the next loads.
+describe('useSessionsFetch pagination', () => {
+  const page1: SessionListResponse = { ...mockResponse, has_more: true, next_cursor: 'c2' };
+  const page2: SessionListResponse = {
+    ...mockResponse,
+    sessions: [makeSessionFixture('claude-code', { id: '2', external_id: 'ext-2' })],
+    has_more: false,
+    next_cursor: '',
+  };
+
+  function cursorsRequested(): string[] {
+    return vi.mocked(sessionsAPI.list).mock.calls.map((c) => c[1] ?? '');
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(sessionsAPI.list).mockImplementation((_filters, cursor) =>
+      Promise.resolve(cursor === 'c2' ? page2 : page1),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function onPage2() {
+    const hook = renderSessionsFetch();
+    await waitFor(() => expect(hook.result.current.hasMore).toBe(true));
+    act(() => hook.result.current.goNext());
+    await waitFor(() => expect(hook.result.current.sessions).toEqual(page2.sessions));
+    return hook;
+  }
+
+  it('goNext fetches the next cursor and goPrev returns to the first page', async () => {
+    const { result } = await onPage2();
+    expect(cursorsRequested()).toEqual(['', 'c2']);
+    expect(result.current.canGoPrev).toBe(true);
+
+    act(() => result.current.goPrev());
+    await waitFor(() => expect(result.current.sessions).toEqual(page1.sessions));
+    expect(result.current.canGoPrev).toBe(false);
+  });
+
+  it('never carries a cursor across a filter change', async () => {
+    const { result, rerender } = await onPage2();
+
+    rerender({ filters: { ...defaultFilters, repos: ['a/b'] } });
+    await waitFor(() => expect(sessionsAPI.list).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(sessionsAPI.list).mock.calls[2]).toEqual([
+      { ...defaultFilters, repos: ['a/b'] },
+      '',
+      { signal: expect.any(AbortSignal) },
+    ]);
+    expect(result.current.canGoPrev).toBe(false);
+  });
+
+  it('does not restore the old cursor when the filters change back', async () => {
+    const { result, rerender } = await onPage2();
+
+    rerender({ filters: { ...defaultFilters, repos: ['a/b'] } });
+    await waitFor(() => expect(result.current.canGoPrev).toBe(false));
+    rerender({ filters: defaultFilters });
+
+    await waitFor(() => expect(result.current.sessions).toEqual(page1.sessions));
+    expect(result.current.canGoPrev).toBe(false);
+    expect(cursorsRequested().every((c, i) => i === 1 || c === '')).toBe(true);
+  });
+
+  it('keeps the previous page on screen while the next page loads', async () => {
+    const { result } = renderSessionsFetch();
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    vi.mocked(sessionsAPI.list).mockReturnValueOnce(new Promise(() => {}));
+
+    act(() => result.current.goNext());
+
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.sessions).toEqual(page1.sessions);
+  });
+
+  it('ignores goNext while the previous page is a placeholder', async () => {
+    const { result } = renderSessionsFetch();
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    vi.mocked(sessionsAPI.list).mockReturnValueOnce(new Promise(() => {}));
+
+    act(() => result.current.goNext());
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    act(() => result.current.goNext());
+    act(() => result.current.goNext());
+
+    expect(cursorsRequested()).toEqual(['', 'c2']);
+  });
+
+  it('typing a search fires one request after 300ms, not one per keystroke', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { rerender } = renderSessionsFetch();
+    await waitFor(() => expect(sessionsAPI.list).toHaveBeenCalledTimes(1));
+
+    rerender({ filters: { ...defaultFilters, query: 'h' } });
+    rerender({ filters: { ...defaultFilters, query: 'he' } });
+    rerender({ filters: { ...defaultFilters, query: 'hel' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(sessionsAPI.list).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    await waitFor(() => expect(sessionsAPI.list).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(sessionsAPI.list).mock.calls[1]?.[0]).toEqual({ ...defaultFilters, query: 'hel' });
+  });
+
+  it('resets the cursor on the debounced search change, without an extra page-1 fetch for the old search', async () => {
+    const { result, rerender } = await onPage2();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    rerender({ filters: { ...defaultFilters, query: 'x' } });
+    // Still on page 2 until the debounce settles: no request with the old search.
+    expect(result.current.canGoPrev).toBe(true);
+    expect(sessionsAPI.list).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    await waitFor(() => expect(sessionsAPI.list).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(sessionsAPI.list).mock.calls[2]?.slice(0, 2)).toEqual([
+      { ...defaultFilters, query: 'x' },
+      '',
+    ]);
+    expect(result.current.canGoPrev).toBe(false);
   });
 });

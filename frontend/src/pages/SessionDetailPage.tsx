@@ -1,7 +1,8 @@
 import { useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage, sessionsAPI } from '@/services/api';
-import { useAppConfig, useAuth, useDocumentTitle, useSuccessMessage, useLoadSession } from '@/hooks';
+import { useAppConfig, useAuth, useDocumentTitle, useSuccessMessage, useSessionDetail } from '@/hooks';
 import type { SessionDetail } from '@/types';
 import { getErrorIcon, getErrorDescription } from '@/utils/sessionErrors';
 import { getSessionTitle } from '@/utils/sessionTitle';
@@ -94,16 +95,15 @@ function SessionDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  // Fetch session using the shared hook (canonical endpoint supports all access types)
-  const fetchSession = useCallback(async (): Promise<SessionDetail> => {
-    if (!sessionId) throw new Error('No session ID');
-    return sessionsAPI.get(sessionId);
-  }, [sessionId]);
+  const queryClient = useQueryClient();
+  const { session, setSession, loading, error, errorType } = useSessionDetail(sessionId);
 
-  const { session, setSession, loading, error, errorType } = useLoadSession({
-    fetchSession,
-    deps: [sessionId],
-  });
+  // A title edit (manual or smart-recap suggested) patches the cached detail
+  // and marks the list stale so it shows the new title on return.
+  const handleSessionUpdate = useCallback((updated: SessionDetail) => {
+    setSession(updated);
+    void queryClient.invalidateQueries({ queryKey: ['sessions'] });
+  }, [setSession, queryClient]);
 
   // Determine if viewer is owner (from backend response, defaults to false for non-owners)
   const isOwner = session?.is_owner ?? false;
@@ -127,6 +127,10 @@ function SessionDetailPage() {
 
     try {
       await sessionsAPI.delete(sessionId);
+      // Drop (not just invalidate) the list cache so the deleted row never
+      // flashes on the list page; the list loads fresh.
+      queryClient.removeQueries({ queryKey: ['sessions'] });
+      queryClient.removeQueries({ queryKey: ['session', sessionId] });
       navigate('/sessions?success=Session deleted successfully');
     } catch (err) {
       setDeleteError(apiErrorMessage(err, 'Failed to delete'));
@@ -217,7 +221,7 @@ function SessionDetailPage() {
         session={session}
         onShare={isOwner && sharesEnabled ? () => setShowShareDialog(true) : undefined}
         onDelete={isOwner ? openDeleteDialog : undefined}
-        onSessionUpdate={isOwner ? setSession : undefined}
+        onSessionUpdate={isOwner ? handleSessionUpdate : undefined}
         isOwner={isOwner}
         isShared={!isOwner}
         activeTab={activeTab}

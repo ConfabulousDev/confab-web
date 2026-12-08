@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/queryClient';
 import type { SessionDetail } from '@/types';
 import SessionDetailPage from './SessionDetailPage';
 import { useDocumentTitle } from '@/hooks';
@@ -10,11 +11,12 @@ import { sessionsAPI, APIError } from '@/services/api';
 
 // CF-367: parameterized over both providers via `describe.each` to prove the
 // shell forwards `?msg=` opaquely. `vi.hoisted` shares a mutable ref with the
-// `useLoadSession` mock factory so each iteration can swap the session in
+// `useSessionDetail` mock factory so each iteration can swap the session in
 // before render.
 const sessionRef: { current: SessionDetail | null } = vi.hoisted(() => ({
   current: null,
 }));
+const setSessionMock = vi.hoisted(() => vi.fn());
 
 // Mock hooks
 vi.mock('@/hooks', () => ({
@@ -22,9 +24,9 @@ vi.mock('@/hooks', () => ({
   useAuth: () => ({ isAuthenticated: true }),
   useDocumentTitle: vi.fn(),
   useSuccessMessage: () => ({ message: null, fading: false }),
-  useLoadSession: () => ({
+  useSessionDetail: () => ({
     session: sessionRef.current,
-    setSession: vi.fn(),
+    setSession: setSessionMock,
     loading: false,
     error: null,
     errorType: null,
@@ -47,10 +49,7 @@ vi.mock('@/components/ShareDialog', () => ({
   default: () => null,
 }));
 
-function renderWithRouter(initialEntry: string) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderWithRouter(initialEntry: string, queryClient: QueryClient = createTestQueryClient()) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
@@ -244,8 +243,8 @@ describe('SessionDetailPage delete', () => {
     vi.restoreAllMocks();
   });
 
-  function openDialogAndConfirm() {
-    renderWithRouter('/sessions/test-session-uuid');
+  function openDialogAndConfirm(queryClient?: QueryClient) {
+    renderWithRouter('/sessions/test-session-uuid', queryClient);
     const call = sessionViewerCalls[sessionViewerCalls.length - 1];
     act(() => {
       call?.[0].onDelete();
@@ -283,5 +282,69 @@ describe('SessionDetailPage delete', () => {
     openDialogAndConfirm();
 
     expect(await screen.findByText('Failed to delete')).toBeInTheDocument();
+  });
+
+  // 897f D3: the list cache is dropped (not just invalidated) so the deleted
+  // row can never flash on /sessions?success=…; the detail entry goes too.
+  it('removes the cached session list and detail before navigating', async () => {
+    vi.spyOn(sessionsAPI, 'delete').mockResolvedValue(undefined);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['sessions', 'list', '{}', ''], { sessions: [] });
+    queryClient.setQueryData(['session', 'test-session-uuid'], sessionRef.current);
+    queryClient.setQueryData(['session', 'other'], { id: 'other' });
+
+    openDialogAndConfirm(queryClient);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sessions-list')).toBeInTheDocument();
+    });
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['sessions'] })).toHaveLength(0);
+    expect(queryClient.getQueryData(['session', 'test-session-uuid'])).toBeUndefined();
+    expect(queryClient.getQueryData(['session', 'other'])).toEqual({ id: 'other' });
+  });
+
+  it('keeps the cached list when the delete fails', async () => {
+    vi.spyOn(sessionsAPI, 'delete').mockRejectedValue(new TypeError('boom'));
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['sessions', 'list', '{}', ''], { sessions: [] });
+
+    openDialogAndConfirm(queryClient);
+
+    expect(await screen.findByText('Failed to delete')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['sessions', 'list', '{}', ''])).toEqual({ sessions: [] });
+  });
+});
+
+// 897f D3/D5: a title edit (manual or smart-recap suggested) patches the
+// detail cache via setSession and marks the session list stale.
+describe('SessionDetailPage title update', () => {
+  beforeEach(() => {
+    sessionViewerCalls.length = 0;
+    setSessionMock.mockClear();
+    sessionRef.current = makeSessionDetailFixture('claude-code', { id: 'test-session-uuid', is_owner: true });
+  });
+
+  it('patches the session and invalidates the cached list', () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['sessions', 'list', '{}', ''], { sessions: [] });
+    queryClient.setQueryData(['session', 'test-session-uuid'], sessionRef.current);
+    renderWithRouter('/sessions/test-session-uuid', queryClient);
+
+    const renamed = { ...sessionRef.current!, custom_title: 'Renamed' };
+    act(() => {
+      sessionViewerCalls[sessionViewerCalls.length - 1]?.[0].onSessionUpdate(renamed);
+    });
+
+    expect(setSessionMock).toHaveBeenCalledWith(renamed);
+    expect(queryClient.getQueryState(['sessions', 'list', '{}', ''])?.isInvalidated).toBe(true);
+    // The open detail is deliberately outside ['sessions']: not invalidated.
+    expect(queryClient.getQueryState(['session', 'test-session-uuid'])?.isInvalidated).toBe(false);
+  });
+
+  it('offers no title update to a non-owner', () => {
+    sessionRef.current = makeSessionDetailFixture('claude-code', { id: 'test-session-uuid', is_owner: false });
+    renderWithRouter('/sessions/test-session-uuid');
+
+    expect(sessionViewerCalls[sessionViewerCalls.length - 1]?.[0].onSessionUpdate).toBeUndefined();
   });
 });

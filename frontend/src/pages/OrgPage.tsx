@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useDocumentTitle, useOrgAnalytics, useURLFilters } from '@/hooks';
 import type { URLFiltersConfig } from '@/hooks';
 import { orgReposAPI } from '@/services/api';
+import { STALE } from '@/queryClient';
 import { getDefaultDateRange } from '@/utils';
 import { PROVIDER_VALUES } from '@/utils/providers';
 import PageHeader from '@/components/PageHeader';
@@ -9,6 +11,8 @@ import OrgFilters, { type OrgFiltersValue } from '@/components/org/OrgFilters';
 import OrgTable from '@/components/org/OrgTable';
 import Alert from '@/components/Alert';
 import styles from './OrgPage.module.css';
+
+const NO_REPOS: string[] = [];
 
 function OrgPage() {
   useDocumentTitle('Organization');
@@ -22,28 +26,17 @@ function OrgPage() {
 
   const { filters, setAll } = useURLFilters<OrgFiltersValue>(config);
 
-  const [availableRepos, setAvailableRepos] = useState<string[]>([]);
-  const [reposError, setReposError] = useState<Error | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    orgReposAPI
-      .get({ startDate: filters.dateRange.startDate, endDate: filters.dateRange.endDate })
-      .then((result) => {
-        if (cancelled) return;
-        setAvailableRepos(result.repos);
-        setReposError(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setAvailableRepos([]);
-        setReposError(err instanceof Error ? err : new Error('Failed to load org repos'));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [filters.dateRange.startDate, filters.dateRange.endDate]);
+  const range = { startDate: filters.dateRange.startDate, endDate: filters.dateRange.endDate };
+  const reposQuery = useQuery({
+    queryKey: ['org', 'repos', range],
+    queryFn: () => orgReposAPI.get(range),
+    placeholderData: keepPreviousData,
+    staleTime: STALE.ALWAYS,
+  });
+  const availableRepos = reposQuery.data?.repos ?? NO_REPOS;
 
-  const { data, loading, error, refetch } = useOrgAnalytics({
+  // The params are the query key: the URL filters alone drive the data.
+  const { data, loading, error } = useOrgAnalytics({
     startDate: filters.dateRange.startDate,
     endDate: filters.dateRange.endDate,
     providers: filters.providers,
@@ -59,20 +52,11 @@ function OrgPage() {
     return [...PROVIDER_VALUES];
   }, [data]);
 
-  const handleFilterChange = useCallback((newFilters: OrgFiltersValue) => {
-    setAll(newFilters);
-    refetch({
-      startDate: newFilters.dateRange.startDate,
-      endDate: newFilters.dateRange.endDate,
-      providers: newFilters.providers,
-      repos: newFilters.repos,
-      includeNoRepo: newFilters.includeNoRepo,
-    });
-  }, [setAll, refetch]);
-
   const isInitialLoading = !data && !error && loading;
-  const showEmpty = !loading && data && data.users.every(u => u.session_count === 0);
-  const hasData = !loading && data && data.users.length > 0 && !showEmpty;
+  const allEmpty = data !== null && data.users.every(u => u.session_count === 0);
+  const showEmpty = !loading && allEmpty;
+  // The table stays up (previous or cached data) while a refetch runs.
+  const hasData = data !== null && data.users.length > 0 && !allEmpty;
 
   return (
     <div className={styles.pageWrapper}>
@@ -84,13 +68,13 @@ function OrgPage() {
               availableProviders={availableProviders}
               availableRepos={availableRepos}
               value={filters}
-              onChange={handleFilterChange}
+              onChange={setAll}
             />
           }
         />
 
         <div className={styles.container}>
-          {reposError && <Alert variant="error">{reposError.message}</Alert>}
+          {reposQuery.error && <Alert variant="error">{reposQuery.error.message}</Alert>}
           {error && <Alert variant="error">{error.message}</Alert>}
 
           {isInitialLoading && (

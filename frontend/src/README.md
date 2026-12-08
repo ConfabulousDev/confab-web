@@ -16,16 +16,17 @@ with Storybook.
 | `components/transcript/codex/` | Codex transcript rendering: virtualized timeline + per-item renderers (user, assistant, tool call, turn separator, reasoning placeholder, compaction divider, unknown fallback) with `isSelected` / `isNewSpeaker` hover/selection state; consumes the shared `TimelineBar` via `useCodexSegmentLayout` | Changing how Codex transcript items are displayed |
 | `config/` | App configuration constants (polling intervals) | Changing polling behavior, adding feature flags |
 | `contexts/` | React contexts: ThemeContext, AppConfigContext | Adding app-wide state, changing context providers |
-| `hooks/` | Custom React hooks: data fetching, polling, auth, UI state | Adding data-fetching logic, changing state management |
+| `hooks/` | Custom React hooks: data fetching (React Query for every server read; two hand-rolled polls are the documented exceptions, see `hooks/README.md`), polling, auth, UI state | Adding data-fetching logic, changing state management |
 | `legal/` | The SaaS legal documents as Markdown (`terms`, `privacy`, `cookies`, `disclaimer`, `acceptable-use`), the `docs.ts` registry (slug, title, description, `lastUpdated`) and `content.ts` (Markdown map, lazy-loaded). See `legal/README.md` | Editing a policy; adding a cookie or storage key (update `cookies.md`); adding a policy |
 | `pages/` | Route-level page components (SessionsPage, TrendsPage, LoginPage, etc.) | Adding new pages/routes, changing page layout |
 | `providers/` | Per-provider transcript adapters: `ProviderAdapter` interface, `getAdapter()` registry, `useTranscriptData` shared hooks, per-provider `calculateMessageCost` / `extendCostTooltip` (CF-418). SessionViewer dispatches through this layer instead of branching on `session.provider` (CF-417) | Adding a new provider's transcript pipeline; changing how SessionViewer fetches / filters / renders per provider |
 | `schemas/` | Zod schemas for API response validation and transcript parsing | Changing API contracts, adding new response types |
 | `services/` | API client (fetch wrapper + Zod validation), transcript/message parsing. Both transcript services stamp canonical `TokenUsage` (`input`/`output`/`cacheWrite`/`cacheWrite1h`/`cacheRead`) on assistant messages at parse time (CF-418) | Changing API calls, adding new endpoints |
 | `styles/` | CSS variables for theme support (light/dark), shared CSS module base styles | Changing theme colors, adding design tokens, extracting shared component styles |
-| `test/` | Test setup (Vitest configuration) | Changing test infrastructure |
+| `test/` | Test setup (Vitest configuration) and `queryClient.tsx` (`createTestQueryClient`, `withQueryClient` wrapper: a fresh no-retry client per test, also used by the Storybook decorator) | Changing test infrastructure |
 | `test-fixtures/` | Shared per-provider fixtures: `codex-rollout.jsonl`, `makeSessionFixture(provider, overrides)` / `makeSessionDetailFixture(provider, overrides)` (`session.ts`, CF-420), `makeTokensV2Fixture` (a single-model `tokens_v2` analytics card, `session.ts`), `makeOrgUserFixture` (`org.ts`), the Claude subagent wire-shape builders (`claudeSubagent.ts`, et0r), and the minimal Claude prompt/assistant line builders `claudeUserPrompt` / `claudeAssistantText` (`claudeLines.ts`, 41a9) | Adding per-provider default test data; reducing fixture churn when a new provider lands |
 | `types/` | Shared TypeScript type definitions | Adding cross-module types |
+| `queryClient.ts` (file) | The app's React Query client factory (`createQueryClient`), the global retry rule (`shouldRetry`) and `STALE` constants every `useQuery` sets `staleTime` from | Changing cache or retry defaults |
 | `utils/` | Pure utility functions: formatting, date ranges, canonical `TokenUsage` + provider-keyed pricing (CF-418), sorting | Adding helper functions, changing display formatting |
 
 ## Data Flow
@@ -59,7 +60,7 @@ Backend API (/api/v1/...)
 │  hooks/                                      │
 │  Custom hooks own all data-fetching logic    │
 │  - useSessionsFetch: session list + filters  │
-│  - useLoadSession: session detail loading     │
+│  - useSessionDetail: session detail          │
 │  - useAnalyticsPolling: analytics cards      │
 │  - useTrends: trends aggregation             │
 │  - useAuth: login state                      │

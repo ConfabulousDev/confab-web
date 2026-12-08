@@ -3,6 +3,7 @@ import { withThemeByDataAttribute } from '@storybook/addon-themes'
 import { ThemeProvider } from '../src/contexts/ThemeContext'
 import { setPricingTable } from '../src/utils/tokenStats'
 import { PRICING_FIXTURE } from '../src/test/pricingFixture'
+import { StoryQueryClient } from './StoryQueryClient'
 
 // Import global styles so components render correctly
 import '../src/styles/variables.css'
@@ -33,6 +34,11 @@ const preview: Preview = {
       defaultTheme: 'light',
       attributeName: 'data-theme',
     }),
+    (Story) => (
+      <StoryQueryClient>
+        <Story />
+      </StoryQueryClient>
+    ),
     // Wrapper to apply themed background and provide ThemeContext
     (Story) => (
       <ThemeProvider>
