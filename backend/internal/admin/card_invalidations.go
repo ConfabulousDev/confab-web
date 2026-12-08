@@ -245,7 +245,7 @@ func (h *Handlers) respondExecute(
 	})
 
 	if res != nil {
-		auditLog(r, h.db, ActionCardInvalidate, map[string]any{
+		auditLog(r, ActionCardInvalidate, map[string]any{
 			"correlation_id":    res.CorrelationID.String(),
 			"card_types":        countReq.CardTypes,
 			"providers":         countReq.Providers,

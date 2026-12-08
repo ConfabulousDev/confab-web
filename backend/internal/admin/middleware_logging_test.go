@@ -108,8 +108,14 @@ func TestAdminMiddlewareGrantLogsInfoLine(t *testing.T) {
 	user := testutil.CreateTestUser(t, env, "admin@example.com", "Admin User")
 
 	var nextRan bool
+	var ctxAdminEmail string
 	handler := admin.Middleware(env.DB)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		nextRan = true
+		// Middleware hands the admin it loaded to the handler, so the audit
+		// log does not re-read it.
+		if u, ok := admin.AdminUserFromContextForTest(r.Context()); ok {
+			ctxAdminEmail = u.Email
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -122,6 +128,9 @@ func TestAdminMiddlewareGrantLogsInfoLine(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if ctxAdminEmail != "admin@example.com" {
+		t.Errorf("admin user in handler context = %q, want admin@example.com", ctxAdminEmail)
 	}
 
 	lines := decodeAdminLogLines(t, buf)

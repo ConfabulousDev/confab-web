@@ -1075,6 +1075,9 @@ func TestAdminSystemSharesAPI(t *testing.T) {
 		if entry["provider"] != "codex" {
 			t.Errorf("audit log: provider = %v, want %q (entry=%v)", entry["provider"], "codex", entry)
 		}
+		if entry["admin_email"] != "admin@example.com" {
+			t.Errorf("audit log: admin_email = %v, want admin@example.com (entry=%v)", entry["admin_email"], entry)
+		}
 	})
 }
 

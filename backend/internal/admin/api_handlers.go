@@ -231,7 +231,7 @@ func (h *Handlers) HandleCreateUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditLog(r, h.db, ActionUserCreate, map[string]any{
+	auditLog(r, ActionUserCreate, map[string]any{
 		"created_user_id":    user.ID,
 		"created_user_email": email,
 	})
@@ -244,36 +244,27 @@ func (h *Handlers) HandleCreateUserAPI(w http.ResponseWriter, r *http.Request) {
 
 // HandleDeactivateUserAPI sets a user's status to inactive
 func (h *Handlers) HandleDeactivateUserAPI(w http.ResponseWriter, r *http.Request) {
-	h.setUserStatusAPI(w, r, "inactive", ActionUserDeactivate)
+	h.setUserStatusAPI(w, r, models.UserStatusInactive, ActionUserDeactivate)
 }
 
 // HandleActivateUserAPI sets a user's status to active
 func (h *Handlers) HandleActivateUserAPI(w http.ResponseWriter, r *http.Request) {
-	h.setUserStatusAPI(w, r, "active", ActionUserActivate)
+	h.setUserStatusAPI(w, r, models.UserStatusActive, ActionUserActivate)
 }
 
-func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, status string, action AdminAction) {
+func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, status models.UserStatus, action AdminAction) {
 	log := logger.Ctx(r.Context())
 
-	userID, err := parseUserID(r)
-	if err != nil {
-		httputil.RespondError(w, http.StatusBadRequest, "Invalid user ID")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
+	t, cancel, ok := h.loadUserTarget(w, r, databaseTimeout)
 	defer cancel()
-
-	userStore := &dbuser.Store{DB: h.db}
-
-	targetUser, ok := loadTargetUser(w, r, ctx, userStore, userID)
 	if !ok {
 		return
 	}
+	ctx, userStore, userID, targetUser := t.ctx, t.store, t.id, t.user
 
 	// Deactivating a user removes them from the effective-admin set; refuse if it
 	// would leave zero admins (g0bq). Activation is always safe.
-	if status == "inactive" {
+	if status == models.UserStatusInactive {
 		if h.guardLastAdmin(w, r, ctx, userStore, userID, false) {
 			return
 		}
@@ -290,9 +281,8 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 		}
 	}
 
-	modelStatus := models.UserStatus(status)
-	if err := userStore.UpdateUserStatus(ctx, userID, modelStatus); err != nil {
-		if errors.Is(err, db.ErrUserNotFound) { // deleted since loadTargetUser
+	if err := userStore.UpdateUserStatus(ctx, userID, status); err != nil {
+		if errors.Is(err, db.ErrUserNotFound) { // deleted since loadUserTarget
 			httputil.RespondError(w, http.StatusNotFound, "User not found")
 			return
 		}
@@ -301,14 +291,14 @@ func (h *Handlers) setUserStatusAPI(w http.ResponseWriter, r *http.Request, stat
 		return
 	}
 
-	auditLog(r, h.db, action, map[string]any{
+	auditLog(r, action, map[string]any{
 		"target_user_id":    userID,
 		"target_user_email": targetUser.Email,
 	})
 
 	httputil.RespondJSON(w, http.StatusOK, StatusChangeResponse{
 		ID:     userID,
-		Status: status,
+		Status: string(status),
 	})
 }
 
@@ -338,21 +328,12 @@ func (h *Handlers) HandleRevokeAdminAPI(w http.ResponseWriter, r *http.Request) 
 func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdmin bool, action AdminAction) {
 	log := logger.Ctx(r.Context())
 
-	userID, err := parseUserID(r)
-	if err != nil {
-		httputil.RespondError(w, http.StatusBadRequest, "Invalid user ID")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), databaseTimeout)
+	t, cancel, ok := h.loadUserTarget(w, r, databaseTimeout)
 	defer cancel()
-
-	userStore := &dbuser.Store{DB: h.db}
-
-	targetUser, ok := loadTargetUser(w, r, ctx, userStore, userID)
 	if !ok {
 		return
 	}
+	ctx, userStore, userID, targetUser := t.ctx, t.store, t.id, t.user
 
 	// D-S2: never grant admin to a read-only (e.g. demo) user.
 	if isAdmin && targetUser.ReadOnly {
@@ -375,7 +356,7 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 		return
 	}
 
-	auditLog(r, h.db, action, map[string]any{
+	auditLog(r, action, map[string]any{
 		"target_user_id":    userID,
 		"target_user_email": targetUser.Email,
 	})
@@ -386,22 +367,41 @@ func (h *Handlers) setUserAdminAPI(w http.ResponseWriter, r *http.Request, isAdm
 	})
 }
 
-// loadTargetUser fetches the user a /users/{id} action targets, answering 404
-// "User not found" for an unknown id and 500 "Failed to load user" for any
-// other database error. Returns false when the request has been answered and
-// the caller must return.
-func loadTargetUser(w http.ResponseWriter, r *http.Request, ctx context.Context, userStore *dbuser.Store, userID int64) (*models.User, bool) {
-	user, err := userStore.GetUserByID(ctx, userID)
-	if err == nil {
-		return user, true
+// userTarget is the user a /users/{id} action targets, with the store and the
+// timeout-bounded context the handler uses for the rest of the request.
+type userTarget struct {
+	ctx   context.Context
+	store *dbuser.Store
+	id    int64
+	user  *models.User
+}
+
+// loadUserTarget is the shared setup of the /users/{id} mutation handlers: it
+// bounds the request with timeout, parses {id} and loads that user. It answers
+// 400 "Invalid user ID", 404 "User not found" or 500 "Failed to load user"
+// itself and returns false; the caller must then return. The caller must always
+// defer cancel, which is non-nil on every path.
+func (h *Handlers) loadUserTarget(w http.ResponseWriter, r *http.Request, timeout time.Duration) (userTarget, context.CancelFunc, bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+
+	userID, err := parseUserID(r)
+	if err != nil {
+		httputil.RespondError(w, http.StatusBadRequest, "Invalid user ID")
+		return userTarget{}, cancel, false
 	}
-	if errors.Is(err, db.ErrUserNotFound) {
+
+	store := &dbuser.Store{DB: h.db}
+	user, err := store.GetUserByID(ctx, userID)
+	switch {
+	case err == nil:
+		return userTarget{ctx: ctx, store: store, id: userID, user: user}, cancel, true
+	case errors.Is(err, db.ErrUserNotFound):
 		httputil.RespondError(w, http.StatusNotFound, "User not found")
-		return nil, false
+	default:
+		logger.Ctx(r.Context()).Error("Failed to load target user", "error", err, "user_id", userID)
+		httputil.RespondError(w, http.StatusInternalServerError, "Failed to load user")
 	}
-	logger.Ctx(r.Context()).Error("Failed to load target user", "error", err, "user_id", userID)
-	httputil.RespondError(w, http.StatusInternalServerError, "Failed to load user")
-	return nil, false
+	return userTarget{}, cancel, false
 }
 
 // guardLastAdmin blocks (409 Conflict) an action that would leave the system
@@ -433,27 +433,18 @@ const userDeleteTimeout = 60 * time.Second
 func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 	log := logger.Ctx(r.Context())
 
-	userID, err := parseUserID(r)
-	if err != nil {
-		httputil.RespondError(w, http.StatusBadRequest, "Invalid user ID")
-		return
-	}
-
 	// Longer timeout for S3 cleanup. k98m: extend the response write deadline
 	// to match, or HTTP_WRITE_TIMEOUT (30s default) cuts the budget short: a
 	// long S3 wipe completes but the client never gets the response.
-	ctx, cancel := context.WithTimeout(r.Context(), userDeleteTimeout)
-	defer cancel()
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(userDeleteTimeout)); err != nil {
 		log.Warn("Failed to extend write deadline", "error", err)
 	}
-
-	userStore := &dbuser.Store{DB: h.db}
-
-	targetUser, ok := loadTargetUser(w, r, ctx, userStore, userID)
+	t, cancel, ok := h.loadUserTarget(w, r, userDeleteTimeout)
+	defer cancel()
 	if !ok {
 		return
 	}
+	ctx, userStore, userID, targetUser := t.ctx, t.store, t.id, t.user
 
 	// Last-admin guard MUST run before the irreversible S3 wipe + DB delete
 	// (g0bq). Deleting a user removes them from the effective-admin set.
@@ -478,7 +469,7 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := userStore.DeleteUser(ctx, userID); err != nil {
-		if errors.Is(err, db.ErrUserNotFound) { // deleted since loadTargetUser
+		if errors.Is(err, db.ErrUserNotFound) { // deleted since loadUserTarget
 			httputil.RespondError(w, http.StatusNotFound, "User not found")
 			return
 		}
@@ -487,7 +478,7 @@ func (h *Handlers) HandleDeleteUserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditLog(r, h.db, ActionUserDelete, map[string]any{
+	auditLog(r, ActionUserDelete, map[string]any{
 		"target_user_id":    userID,
 		"target_user_email": targetUser.Email,
 	})
@@ -564,7 +555,7 @@ func (h *Handlers) HandleCreateSystemShareAPI(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	auditLog(r, h.db, ActionSystemShareCreate, map[string]any{
+	auditLog(r, ActionSystemShareCreate, map[string]any{
 		"session_id":  req.SessionID,
 		"share_id":    share.ID,
 		"external_id": share.ExternalID,
@@ -696,7 +687,7 @@ func (h *Handlers) HandleSetSmartRecapPrompt(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	auditLog(r, h.db, ActionSettingUpdate, map[string]any{
+	auditLog(r, ActionSettingUpdate, map[string]any{
 		"key":        analytics.SmartRecapPromptSettingKey,
 		"char_count": len(req.Instructions),
 	})
@@ -725,7 +716,7 @@ func (h *Handlers) HandleDeleteSmartRecapPrompt(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	auditLog(r, h.db, ActionSettingReset, map[string]any{
+	auditLog(r, ActionSettingReset, map[string]any{
 		"key": analytics.SmartRecapPromptSettingKey,
 	})
 
@@ -768,7 +759,7 @@ func (h *Handlers) HandleRegenerateAllSmartRecaps(w http.ResponseWriter, r *http
 		return
 	}
 
-	auditLog(r, h.db, ActionSmartRecapRegenerateAll, map[string]any{
+	auditLog(r, ActionSmartRecapRegenerateAll, map[string]any{
 		"sessions_queued": count,
 	})
 
