@@ -11,6 +11,7 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/admin"
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -617,7 +618,7 @@ func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 	request := func(dryRun bool, confirm string) admin.InvalidateCardsRequest {
 		return admin.InvalidateCardsRequest{
 			StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
-			CardTypes: []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
+			CardTypes: []string{"session_card_tokens_v2", db.SessionTitleInvalidationTarget},
 			Providers: []string{"codex"},
 			Reason:    "codex title repair",
 			DryRun:    &dryRun,
@@ -635,7 +636,7 @@ func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 	if preview.AffectedSessions != 1 {
 		t.Errorf("dry-run AffectedSessions = %d, want 1 (codex only)", preview.AffectedSessions)
 	}
-	if preview.AffectedCards[analytics.SessionTitleInvalidationTarget] != 1 || preview.AffectedCards["session_card_tokens_v2"] != 1 {
+	if preview.AffectedCards[db.SessionTitleInvalidationTarget] != 1 || preview.AffectedCards["session_card_tokens_v2"] != 1 {
 		t.Errorf("dry-run AffectedCards = %v, want session_title=1 tokens=1", preview.AffectedCards)
 	}
 
@@ -710,10 +711,10 @@ func TestGetCardTypes_ReturnsAllCardTableNames(t *testing.T) {
 		}
 		testutil.ParseJSON(t, resp, &body)
 
-		if !reflect.DeepEqual(body.CardTypes, analytics.AllInvalidationTargets) {
-			t.Errorf("card_types = %v, want %v", body.CardTypes, analytics.AllInvalidationTargets)
+		if !reflect.DeepEqual(body.CardTypes, db.AllInvalidationTargets) {
+			t.Errorf("card_types = %v, want %v", body.CardTypes, db.AllInvalidationTargets)
 		}
-		for _, want := range []string{"session_card_tokens_v2", "session_card_workflows", analytics.SessionTitleInvalidationTarget} {
+		for _, want := range []string{"session_card_tokens_v2", "session_card_workflows", db.SessionTitleInvalidationTarget} {
 			found := false
 			for _, ct := range body.CardTypes {
 				if ct == want {

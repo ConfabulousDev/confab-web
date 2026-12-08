@@ -97,7 +97,6 @@ func (p *claudeProvider) PrepareTranscript(ctx context.Context, rollout Rollout)
 }
 
 func (p *claudeProvider) ClearMessageIDs() bool { return false }
-func (p *claudeProvider) DisplayName() string   { return "Claude Code" }
 
 // Intake: Claude Code lines carry a top-level ISO-8601 timestamp, and
 // "pr-link" events name the PRs the session opened.

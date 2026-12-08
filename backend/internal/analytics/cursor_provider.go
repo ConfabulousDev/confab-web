@@ -154,8 +154,6 @@ func (r *cursorRollout) loadSubagent(ctx context.Context, fileName string) ([]*C
 // so smart-recap items cannot deep-link to a frontend anchor (Codex precedent).
 func (p *cursorProvider) ClearMessageIDs() bool { return true }
 
-func (p *cursorProvider) DisplayName() string { return "Cursor" }
-
 // Intake: Cursor JSONL lines carry no timestamp (the CLI sends
 // metadata.latest_message_at) and no model (the CLI sends metadata.model,
 // kept in the cursor_session_meta sidecar). The CLI-sent first_user_message

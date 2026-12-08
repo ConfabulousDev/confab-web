@@ -33,17 +33,6 @@ func TestCursorProviderClearsMessageIDs(t *testing.T) {
 	}
 }
 
-// TestCursorProviderDisplayName locks the human-facing label.
-func TestCursorProviderDisplayName(t *testing.T) {
-	p, err := ProviderFor(models.ProviderCursor)
-	if err != nil {
-		t.Fatalf("ProviderFor(%q): %v", models.ProviderCursor, err)
-	}
-	if p.DisplayName() != "Cursor" {
-		t.Errorf("DisplayName() = %q, want %q", p.DisplayName(), "Cursor")
-	}
-}
-
 // TestExtractCursorSearchText verifies the search index folds in user and
 // assistant text (Cursor records no tool outputs, so there is nothing else to
 // index) and includes at least one distinctive phrase from the fixture.

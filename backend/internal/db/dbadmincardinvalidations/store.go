@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
-	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 )
@@ -47,7 +46,7 @@ type CountRequest struct {
 	StartDate time.Time
 	EndDate   *time.Time // nil means open-ended (no upper bound)
 	// CardTypes are invalidation targets: card table names and/or
-	// analytics.SessionTitleInvalidationTarget.
+	// db.SessionTitleInvalidationTarget.
 	CardTypes []string
 	// Providers restricts every selected target to sessions whose session_type is
 	// in this list. Callers pass alias-expanded values (models.ExpandWithAliases).
@@ -112,9 +111,9 @@ func splitTargets(cardTypes []string) (targets, error) {
 	}
 	for _, ct := range cardTypes {
 		switch {
-		case ct == analytics.SessionTitleInvalidationTarget:
+		case ct == db.SessionTitleInvalidationTarget:
 			t.titles = true
-		case analytics.IsKnownCardTableName(ct):
+		case db.IsKnownCardTableName(ct):
 			t.cardTables = append(t.cardTables, ct)
 		default:
 			return t, fmt.Errorf("unknown card_type: %s", ct)
@@ -234,7 +233,7 @@ func (s *Store) CountAffected(ctx context.Context, req CountRequest) (*CountResu
 		if err := s.conn().QueryRowContext(ctx, q, append(scopeArgs(req), titleCandidateArgs()...)...).Scan(&n); err != nil {
 			return nil, fmt.Errorf("count session_title candidates: %w", err)
 		}
-		result.AffectedCards[analytics.SessionTitleInvalidationTarget] = n
+		result.AffectedCards[db.SessionTitleInvalidationTarget] = n
 	}
 
 	return result, nil
@@ -337,7 +336,7 @@ func (s *Store) executeBatch(ctx context.Context, req ExecuteRequest, t targets,
 			return nil, fmt.Errorf("mark session_title candidates: %w", err)
 		}
 		n, _ := result.RowsAffected()
-		perTarget[analytics.SessionTitleInvalidationTarget] = int(n)
+		perTarget[db.SessionTitleInvalidationTarget] = int(n)
 	}
 
 	for _, sid := range batch {

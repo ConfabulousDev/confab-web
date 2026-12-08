@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
 // TestTokensV2Data_CacheScalarsRoundTrip is the pjnz contract: TokensV2Data must
@@ -296,30 +298,6 @@ func TestCards_AllValid(t *testing.T) {
 	})
 }
 
-// TestIsKnownCardTableName pins the SQL-interpolation gate: every card table is
-// accepted, while the non-table session_title target, near-misses, and SQL
-// payloads are rejected.
-func TestIsKnownCardTableName(t *testing.T) {
-	for _, name := range AllCardTableNames {
-		if !IsKnownCardTableName(name) {
-			t.Errorf("IsKnownCardTableName(%q) = false, want true", name)
-		}
-	}
-	for _, name := range []string{
-		SessionTitleInvalidationTarget,
-		"",
-		"session_card_",
-		"SESSION_CARD_TOKENS",
-		"session_card_tokens", // the retired v1 tokens table (x7tv)
-		"session_card_tokens; DROP TABLE sessions",
-		"sessions",
-	} {
-		if IsKnownCardTableName(name) {
-			t.Errorf("IsKnownCardTableName(%q) = true, want false", name)
-		}
-	}
-}
-
 // TestAllCardTableNames_MatchesCardOps pins the admin invalidation list to the
 // tables the store actually reads and writes: one session_card_<name> table per
 // cardOps entry, plus smart_recap (stored outside the cardOps fan-out). A
@@ -329,28 +307,10 @@ func TestAllCardTableNames_MatchesCardOps(t *testing.T) {
 	for _, op := range cardOps {
 		want = append(want, "session_card_"+op.name)
 	}
-	got := slices.Clone(AllCardTableNames)
+	got := slices.Clone(db.AllCardTableNames)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("AllCardTableNames = %v, want cardOps tables + smart_recap = %v", got, want)
-	}
-}
-
-// TestIsKnownInvalidationTarget: the invalidation allowlist is exactly the card
-// tables plus session_title.
-func TestIsKnownInvalidationTarget(t *testing.T) {
-	if got, want := len(AllInvalidationTargets), len(AllCardTableNames)+1; got != want {
-		t.Fatalf("len(AllInvalidationTargets) = %d, want %d", got, want)
-	}
-	for _, name := range append(slices.Clone(AllCardTableNames), SessionTitleInvalidationTarget) {
-		if !IsKnownInvalidationTarget(name) {
-			t.Errorf("IsKnownInvalidationTarget(%q) = false, want true", name)
-		}
-	}
-	for _, name := range []string{"", "session_titles", "sessions"} {
-		if IsKnownInvalidationTarget(name) {
-			t.Errorf("IsKnownInvalidationTarget(%q) = true, want false", name)
-		}
+		t.Errorf("db.AllCardTableNames = %v, want cardOps tables + smart_recap = %v", got, want)
 	}
 }

@@ -60,7 +60,6 @@ func (p *codexProvider) PrepareTranscript(ctx context.Context, rollout Rollout) 
 }
 
 func (p *codexProvider) ClearMessageIDs() bool { return true }
-func (p *codexProvider) DisplayName() string   { return "Codex" }
 
 // Intake: Codex rollout lines carry a top-level ISO-8601 timestamp. Codex
 // sessions never carry a summary, so their list visibility rests entirely on

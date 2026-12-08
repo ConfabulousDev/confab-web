@@ -537,7 +537,7 @@ func (s *Server) SetupRoutes() http.Handler {
 				r.Post("/cards/invalidate", withMaxBody(MaxBodyS, adminHandlers.HandleInvalidateCards))
 				r.Get("/cards/invalidations", adminHandlers.HandleListCardInvalidations)
 				// vd31: serve the canonical card table names so the admin UI's
-				// checkboxes can't drift from analytics.AllCardTableNames.
+				// checkboxes can't drift from db.AllCardTableNames.
 				r.Get("/cards/types", adminHandlers.HandleGetCardTypes)
 
 				// axk2: model families seen in session data but absent from the

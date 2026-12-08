@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/auth"
+	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/db/dbadmincardinvalidations"
 	"github.com/ConfabulousDev/confab-web/internal/httputil"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
@@ -36,7 +36,7 @@ type InvalidateCardsRequest struct {
 	StartDate string `json:"start_date"`
 	EndDate   string `json:"end_date,omitempty"`
 	// CardTypes are invalidation targets: card table names and/or "session_title"
-	// (analytics.AllInvalidationTargets).
+	// (db.AllInvalidationTargets).
 	CardTypes []string `json:"card_types"`
 	// Providers optionally restricts every target to sessions of these canonical
 	// providers (models.CanonicalProviders). Empty means all providers.
@@ -87,13 +87,13 @@ type CardTypesResponse struct {
 	CardTypes []string `json:"card_types"`
 }
 
-// HandleGetCardTypes serves analytics.AllInvalidationTargets (every card table plus
+// HandleGetCardTypes serves db.AllInvalidationTargets (every card table plus
 // session_title) so the admin UI's invalidation checkboxes are sourced from the
 // backend source of truth and can't drift from a hand-maintained frontend copy
 // (vd31). Inbound invalidation requests are validated against the same list in
 // parseInvalidateCardsRequest.
 func (h *Handlers) HandleGetCardTypes(w http.ResponseWriter, _ *http.Request) {
-	httputil.RespondJSON(w, http.StatusOK, CardTypesResponse{CardTypes: analytics.AllInvalidationTargets})
+	httputil.RespondJSON(w, http.StatusOK, CardTypesResponse{CardTypes: db.AllInvalidationTargets})
 }
 
 // parseInvalidateCardsRequest validates the request body and produces the
@@ -126,7 +126,7 @@ func parseInvalidateCardsRequest(req *InvalidateCardsRequest) (dbadmincardinvali
 		return out, false, "", errors.New("card_types must be non-empty")
 	}
 	for _, ct := range req.CardTypes {
-		if !analytics.IsKnownInvalidationTarget(ct) {
+		if !db.IsKnownInvalidationTarget(ct) {
 			return out, false, "", errors.New("unknown card_type: " + ct)
 		}
 	}

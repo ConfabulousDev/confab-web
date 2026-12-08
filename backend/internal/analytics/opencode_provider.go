@@ -72,10 +72,6 @@ func (p *opencodeProvider) ClearMessageIDs() bool {
 	return false
 }
 
-func (p *opencodeProvider) DisplayName() string {
-	return "OpenCode"
-}
-
 // Intake: OpenCode messages carry their time as info.time.created (epoch ms),
 // not a top-level ISO "timestamp".
 func (p *opencodeProvider) Intake() IntakeSpec {

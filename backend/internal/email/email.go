@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ConfabulousDev/confab-web/internal/analytics"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
+	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
 // ShareInvitationParams contains the parameters for a share invitation email
@@ -171,11 +171,11 @@ type resendRequest struct {
 // humanProviderLabel returns the phrase the recipient sees identifying the
 // provider ("Claude Code session" / "Codex session"). Unknown values fall
 // back to a neutral "session" and emit an ERROR log so on-call notices
-// ungrounded values. Resolution goes through analytics.ProviderFor so the
-// alias map is the single source of truth.
+// ungrounded values. Resolution goes through models.ProviderDisplayName, which
+// resolves legacy aliases and owns the labels.
 func humanProviderLabel(ctx context.Context, provider, shareID, toEmail string) string {
-	sp, err := analytics.ProviderFor(provider)
-	if err != nil {
+	name, ok := models.ProviderDisplayName(provider)
+	if !ok {
 		logger.Ctx(ctx).Error("email: unknown provider, using neutral wording",
 			"provider", provider,
 			"share_id", shareID,
@@ -183,7 +183,7 @@ func humanProviderLabel(ctx context.Context, provider, shareID, toEmail string) 
 		)
 		return "session"
 	}
-	return sp.DisplayName() + " session"
+	return name + " session"
 }
 
 // subjectFor formats the Subject header from a sharer name and pre-resolved

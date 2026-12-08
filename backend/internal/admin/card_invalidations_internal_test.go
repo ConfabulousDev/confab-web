@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
@@ -20,7 +20,7 @@ func TestParseInvalidateCardsRequest_Success(t *testing.T) {
 	req := &InvalidateCardsRequest{
 		StartDate: "2026-04-01T00:00:00+02:00",
 		EndDate:   "2026-04-10T00:00:00Z",
-		CardTypes: []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
+		CardTypes: []string{"session_card_tokens_v2", db.SessionTitleInvalidationTarget},
 		Providers: []string{models.ProviderClaudeCode},
 		Reason:    "  pricing fix  ",
 		DryRun:    &falseVal,

@@ -148,3 +148,44 @@ func TestDefaultSyncProvider(t *testing.T) {
 		t.Errorf("DefaultSyncProvider = %q, want %q", DefaultSyncProvider, ProviderClaudeCode)
 	}
 }
+
+// TestProviderDisplayName pins the human-facing provider labels used in
+// share-invitation emails (3pfh): every canonical provider has one, the legacy
+// alias resolves to its canonical label, and anything else misses.
+func TestProviderDisplayName(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		want     string
+	}{
+		{ProviderClaudeCode, "Claude Code"},
+		{ProviderCodex, "Codex"},
+		{ProviderOpencode, "OpenCode"},
+		{ProviderCursor, "Cursor"},
+		{ProviderClaudeCodeLegacy, "Claude Code"},
+	} {
+		got, ok := ProviderDisplayName(tc.provider)
+		if !ok || got != tc.want {
+			t.Errorf("ProviderDisplayName(%q) = (%q, %v), want (%q, true)", tc.provider, got, ok, tc.want)
+		}
+	}
+	for _, unknown := range []string{"", "windsurf", "Codex", "CLAUDE-CODE"} {
+		if got, ok := ProviderDisplayName(unknown); ok || got != "" {
+			t.Errorf("ProviderDisplayName(%q) = (%q, %v), want (\"\", false)", unknown, got, ok)
+		}
+	}
+}
+
+// TestProviderDisplayNamesCoverCanonicalProviders: the label map has exactly
+// one entry per canonical provider, so adding a provider without a label fails.
+func TestProviderDisplayNamesCoverCanonicalProviders(t *testing.T) {
+	got := make([]string, 0, len(providerDisplayNames))
+	for p := range providerDisplayNames {
+		got = append(got, p)
+	}
+	want := append([]string{}, CanonicalProviders...)
+	sort.Strings(got)
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("providerDisplayNames keys = %v, want CanonicalProviders %v", got, want)
+	}
+}
