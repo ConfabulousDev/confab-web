@@ -166,7 +166,9 @@ describe('SessionHeader', () => {
       );
       const meta = within(screen.getByTestId('session-meta'));
       expect(meta.getByTestId('icon-codex')).toBeInTheDocument();
-      expect(meta.getByText('gpt-5-codex')).toBeInTheDocument();
+      // kqta: the header uses the same friendly label as the analytics cards.
+      expect(meta.getByText('GPT-5 Codex')).toBeInTheDocument();
+      expect(meta.queryByText('gpt-5-codex')).not.toBeInTheDocument();
       expect(meta.queryByText('Codex')).not.toBeInTheDocument();
     });
 
@@ -176,7 +178,24 @@ describe('SessionHeader', () => {
       );
       const meta = within(screen.getByTestId('session-meta'));
       expect(meta.getByTestId('icon-claude')).toBeInTheDocument();
+      expect(meta.getByText('Opus 4.7')).toBeInTheDocument();
       expect(meta.queryByText('Claude Code')).not.toBeInTheDocument();
+    });
+
+    it('shows the friendly label for legacy Claude model ids', () => {
+      renderWithRouter(
+        <SessionHeader {...defaultProps} provider="claude-code" model="claude-3-5-sonnet-20241022" />
+      );
+      const meta = within(screen.getByTestId('session-meta'));
+      expect(meta.getByText('Sonnet 3.5')).toBeInTheDocument();
+    });
+
+    it('falls back to the brand name when the model is an empty string', () => {
+      renderWithRouter(
+        <SessionHeader {...defaultProps} provider="claude-code" model="" />
+      );
+      const meta = within(screen.getByTestId('session-meta'));
+      expect(meta.getByText('Claude Code')).toBeInTheDocument();
     });
   });
 });

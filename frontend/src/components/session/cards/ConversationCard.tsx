@@ -11,37 +11,15 @@ import type { ConversationCardData } from '@/schemas/api';
 import type { CardProps } from './types';
 import { providerLabel } from '@/utils/providers';
 import { formatTokenSpeed } from '@/utils/tokenStats';
+import { formatDuration } from '@/utils/formatting';
 import { getAdapter, isTokensMeasurable } from '@/providers/registry';
 import styles from '../SessionSummaryPanel.module.css';
 
 const TOKEN_SPEED_TOOLTIP = 'Output tokens generated per second (output ÷ assistant time)';
 
-/**
- * Format duration for conversation timing display.
- *
- * NOTE: This variant differs from utils/formatting.ts and SessionCard:
- * - Shows "5m 30s" (includes seconds for timing precision)
- * - Shows "500ms" for sub-second durations (useful for response times)
- *
- * Used for assistant/user turn times where precision matters.
- */
-function formatDuration(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-
-  if (hours > 0) {
-    const remainingMinutes = minutes % 60;
-    return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
-  }
-  if (minutes > 0) {
-    const remainingSeconds = seconds % 60;
-    return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
-  }
-  if (seconds > 0) {
-    return `${seconds}s`;
-  }
-  return `${ms}ms`;
+// Turn times need sub-second detail ("500ms", "5m 30s").
+function formatTurnDuration(ms: number): string {
+  return formatDuration(ms, { precision: 'ms' });
 }
 
 /**
@@ -101,7 +79,7 @@ export function ConversationCard({ data, loading, error, provider, tokenSpeed }:
       {data.total_assistant_duration_ms != null && (
         <StatRow
           label="Total assistant time"
-          value={formatDuration(data.total_assistant_duration_ms)}
+          value={formatTurnDuration(data.total_assistant_duration_ms)}
           icon={DurationIcon}
           tooltip={tooltips.totalAssistantTime}
         />
@@ -115,7 +93,7 @@ export function ConversationCard({ data, loading, error, provider, tokenSpeed }:
       {data.total_user_duration_ms != null && (
         <StatRow
           label="Total user time"
-          value={formatDuration(data.total_user_duration_ms)}
+          value={formatTurnDuration(data.total_user_duration_ms)}
           icon={UserIcon}
           tooltip={tooltips.totalUserTime}
         />
@@ -129,7 +107,7 @@ export function ConversationCard({ data, loading, error, provider, tokenSpeed }:
       {data.avg_assistant_turn_ms != null && (
         <StatRow
           label="Avg assistant time"
-          value={formatDuration(data.avg_assistant_turn_ms)}
+          value={formatTurnDuration(data.avg_assistant_turn_ms)}
           icon={DurationIcon}
           tooltip={tooltips.avgAssistantTime}
         />
@@ -137,7 +115,7 @@ export function ConversationCard({ data, loading, error, provider, tokenSpeed }:
       {data.avg_user_thinking_ms != null && (
         <StatRow
           label="Avg user time"
-          value={formatDuration(data.avg_user_thinking_ms)}
+          value={formatTurnDuration(data.avg_user_thinking_ms)}
           icon={UserIcon}
           tooltip={tooltips.avgUserTime}
         />

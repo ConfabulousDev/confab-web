@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDuration, formatRelativeTime, formatModelName, formatModelDisplayName, formatRepoName, formatDateString, formatDateTime, formatCalendarDate, plural } from './formatting';
+import { formatDuration, formatRelativeTime, formatModelDisplayName, formatRepoName, formatDateString, formatDateTime, formatCalendarDate, plural } from './formatting';
 
 describe('formatDuration', () => {
   describe('without decimalSeconds option', () => {
@@ -79,6 +79,59 @@ describe('formatDuration', () => {
   });
 });
 
+// kqta: one formatDuration, three precisions. 'ms' must stay byte-identical to
+// the transcript tooltip formatter it replaced (shared TimelineBar, thread tabs,
+// subagent cards, ConversationCard); 'minutes' to the old SessionCard copy.
+// Golden values were captured from those copies before they were deleted.
+describe('formatDuration precision', () => {
+  const GOLDEN: Array<[number, string, string]> = [
+    // [ms, precision 'ms', precision 'minutes']
+    [0, '0ms', '0s'],
+    [1, '1ms', '0s'],
+    [499, '499ms', '0s'],
+    [500, '500ms', '0s'],
+    [999, '999ms', '0s'],
+    [1000, '1s', '1s'],
+    [1499, '1s', '1s'],
+    [59_999, '59s', '59s'],
+    [60_000, '1m', '1m'],
+    [90_500, '1m 30s', '1m'],
+    [119_700, '1m 59s', '1m'],
+    [3_599_999, '59m 59s', '59m'],
+    [3_600_000, '1h', '1h'],
+    [3_700_000, '1h 1m', '1h 1m'],
+    [86_400_000, '24h', '24h'],
+    [90_000_000, '25h', '25h'],
+    [-1, '-1ms', '-1s'],
+    [-500, '-500ms', '-1s'],
+    [-90_000, '-90000ms', '-90s'],
+  ];
+
+  it.each(GOLDEN)("precision 'ms' must match the timeline tooltip format for %d", (ms, expected) => {
+    expect(formatDuration(ms, { precision: 'ms' })).toBe(expected);
+  });
+
+  it.each(GOLDEN)("precision 'minutes' must match the session-card format for %d", (ms, _, expected) => {
+    expect(formatDuration(ms, { precision: 'minutes' })).toBe(expected);
+  });
+
+  it("precision 'ms' must floor and never roll hours into days", () => {
+    expect(formatDuration(90_000_000, { precision: 'ms' })).toBe('25h');
+    expect(formatDuration(1_999, { precision: 'ms' })).toBe('1s');
+  });
+
+  it("precision 'ms' renders NaN like the timeline tooltip did", () => {
+    expect(formatDuration(NaN, { precision: 'ms' })).toBe('NaNh');
+  });
+
+  it("precision 'seconds' is the default (round, days)", () => {
+    for (const ms of [0, 500, 1499, 59_500, 90_000, 90_000_000]) {
+      expect(formatDuration(ms, { precision: 'seconds' })).toBe(formatDuration(ms));
+    }
+    expect(formatDuration(90_000_000, { precision: 'seconds' })).toBe('1d 1h');
+  });
+});
+
 describe('formatRelativeTime', () => {
   it('formats recent times', () => {
     const now = new Date();
@@ -101,35 +154,6 @@ describe('formatRelativeTime', () => {
   it('formats just now', () => {
     const now = new Date().toISOString();
     expect(formatRelativeTime(now)).toBe('just now');
-  });
-});
-
-describe('formatModelName', () => {
-  it('formats claude-3-5-sonnet model names', () => {
-    expect(formatModelName('claude-3-5-sonnet-20241022')).toBe('claude-sonnet-3.5');
-  });
-
-  it('formats claude-opus-4 model names', () => {
-    expect(formatModelName('claude-opus-4-20250514')).toBe('claude-opus-4');
-  });
-
-  it('formats claude-opus-4-5 model names', () => {
-    expect(formatModelName('claude-opus-4-5-20251101')).toBe('claude-opus-4.5');
-  });
-
-  it('formats claude-sonnet-4-5 model names', () => {
-    expect(formatModelName('claude-sonnet-4-5-20250514')).toBe('claude-sonnet-4.5');
-  });
-
-  it('handles simple variant names', () => {
-    expect(formatModelName('opus')).toBe('claude-opus');
-    expect(formatModelName('sonnet')).toBe('claude-sonnet');
-    expect(formatModelName('haiku')).toBe('claude-haiku');
-  });
-
-  it('handles unknown models', () => {
-    expect(formatModelName('gpt-4-turbo')).toBe('gpt-4-turbo');
-    expect(formatModelName('custom-model-name-v1')).toBe('custom-model-name');
   });
 });
 
@@ -234,6 +258,21 @@ describe('formatModelDisplayName', () => {
     ['gpt-5-codex', 'GPT-5 Codex'],
     // OpenAI o-series — preserved lowercase
     ['o3-mini', 'o3-mini'],
+    // kqta: legacy Claude ids put the version before the family
+    ['claude-3-5-sonnet-20241022', 'Sonnet 3.5'],
+    ['claude-3-5-haiku-20241022', 'Haiku 3.5'],
+    ['claude-3-7-sonnet-20250219', 'Sonnet 3.7'],
+    ['claude-3-opus-20240229', 'Opus 3'],
+    ['3-5-sonnet-20241022', 'Sonnet 3.5'], // backend family key for legacy ids
+    ['3-5-haiku', 'Haiku 3.5'],
+    // kqta: bare family names
+    ['opus', 'Opus'],
+    ['sonnet', 'Sonnet'],
+    ['claude-haiku', 'Haiku'],
+    // Not a model family: passthrough
+    ['<synthetic>', '<synthetic>'],
+    ['3-5', '3-5'],
+    ['opus-latest', 'opus-latest'],
     // Unknown / empty → passthrough (the card maps '' to "Unknown")
     ['mistral-7b', 'mistral-7b'],
     ['', ''],

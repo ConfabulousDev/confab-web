@@ -1,6 +1,6 @@
 import { CardWrapper, StatRow, SectionHeader } from './Card';
 import { useCardState } from './useCardState';
-import { CodeIcon, SearchIcon, FileIcon } from '@/components/icons';
+import { CodeIcon, SearchIcon, FileIcon, PlusIcon, MinusIcon } from '@/components/icons';
 import type { CodeActivityCardData } from '@/schemas/api';
 import type { CardProps } from './types';
 import { getAdapter } from '@/providers/registry';
@@ -60,21 +60,6 @@ const FileEditIcon = (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M12 20h9" />
     <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-  </svg>
-);
-
-// Plus icon for lines added
-const PlusIcon = (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <line x1="12" y1="5" x2="12" y2="19" />
-    <line x1="5" y1="12" x2="19" y2="12" />
-  </svg>
-);
-
-// Minus icon for lines removed
-const MinusIcon = (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <line x1="5" y1="12" x2="19" y2="12" />
   </svg>
 );
 

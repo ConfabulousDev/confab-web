@@ -159,6 +159,47 @@ const commitLink: GitHubLink = {
 
 // 897f: one useQuery with refetchInterval replaces the two fetch paths and the
 // setInterval + useVisibility poll.
+// kqta: the card sits on the shared CardWrapper; the "+" is its header action.
+describe('GitHubLinksCard header action', () => {
+  const ADD_ACTION = 'Link to GitHub PR or commit';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the owner a labelled "+" action in the card header while the add form is closed', () => {
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow initialLinks={[prLink]} />);
+
+    const button = screen.getByRole('button', { name: ADD_ACTION });
+    expect(button).toHaveAttribute('aria-label', ADD_ACTION);
+    expect(button).toHaveAttribute('title', ADD_ACTION);
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+  });
+
+  it('hides the "+" action while the add form is open', () => {
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow initialLinks={[prLink]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: ADD_ACTION }));
+
+    expect(screen.getByPlaceholderText(ADD_FORM_PLACEHOLDER)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ADD_ACTION })).not.toBeInTheDocument();
+  });
+
+  it('hides the "+" action while the add form is auto-opened for an empty card', () => {
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow initialLinks={[]} />);
+
+    expect(screen.getByPlaceholderText(ADD_FORM_PLACEHOLDER)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ADD_ACTION })).not.toBeInTheDocument();
+  });
+
+  it('shows a viewer the links without any "+" action', () => {
+    render(<GitHubLinksCard sessionId="session-1" isOwner={false} initialLinks={[prLink]} />);
+
+    expect(screen.getByText('#42')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ADD_ACTION })).not.toBeInTheDocument();
+  });
+});
+
 describe('GitHubLinksCard data', () => {
   beforeEach(() => {
     vi.clearAllMocks();

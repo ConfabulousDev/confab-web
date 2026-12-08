@@ -11,6 +11,8 @@ interface HookBlockingErrorProps {
 
 /**
  * Format a duration in milliseconds for the header (e.g., "31ms", "1.2s").
+ * Deliberately not the shared `formatDuration` (utils/formatting.ts, which
+ * lists the variants): hook timings read best with one decimal second.
  */
 function formatDuration(ms: number | undefined): string | null {
   if (ms == null) return null;

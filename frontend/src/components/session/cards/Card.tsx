@@ -14,14 +14,16 @@ interface CardWrapperProps {
    * rows (e.g. Cursor's missing per-turn timing).
    */
   footer?: React.ReactNode;
+  /** Extra class on the card root, e.g. GitHubLinksCard's reveal animation. */
+  className?: string;
 }
 
 /**
  * Base wrapper for summary cards. Provides consistent header and styling.
  */
-export function CardWrapper({ title, subtitle, icon, action, children, footer }: CardWrapperProps) {
+export function CardWrapper({ title, subtitle, icon, action, children, footer, className }: CardWrapperProps) {
   return (
-    <div className={styles.card}>
+    <div className={className ? `${styles.card} ${className}` : styles.card}>
       <div className={styles.cardHeader}>
         <span className={styles.cardTitle}>
           {icon && <span className={styles.cardTitleIcon}>{icon}</span>}

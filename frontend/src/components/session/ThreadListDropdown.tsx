@@ -6,7 +6,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useDropdown } from '@/hooks';
 import { CheckIcon, ChevronIcon } from '@/components/icons';
-import { formatDuration } from '@/components/transcript/timelineFormat';
+import { formatDuration } from '@/utils/formatting';
 import type { TranscriptThreadRef } from '@/providers/types';
 import { clampToViewportX, cx } from '@/utils/utils';
 import ThreadStatusGlyph from './ThreadStatusGlyph';
@@ -252,7 +252,7 @@ function ThreadRow({ id, row, childCount, selected, highlighted, onSelect, onHig
             {launched && <span>launched {childCount}</span>}
             <span className={styles.rowMetaEnd}>
               {thread.model && <span>{thread.model}</span>}
-              {thread.durationMs !== undefined && <span>{formatDuration(thread.durationMs)}</span>}
+              {thread.durationMs !== undefined && <span>{formatDuration(thread.durationMs, { precision: 'ms' })}</span>}
             </span>
           </span>
         )}
