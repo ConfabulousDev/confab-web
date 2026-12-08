@@ -36,8 +36,8 @@ type AnalyticsResponse struct {
 	// Validation stats (only present on fresh computation, not cached)
 	ValidationErrorCount int `json:"validation_error_count,omitempty"`
 
-	// Per-card computation errors (graceful degradation)
-	// Maps card key (e.g., "tokens", "session") to error message
+	// Per-card errors (graceful degradation). Only smart_recap sets one today:
+	// a failed generation maps "smart_recap" to its error message.
 	CardErrors map[string]string `json:"card_errors,omitempty"`
 }
 

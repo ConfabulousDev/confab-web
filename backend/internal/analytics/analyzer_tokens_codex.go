@@ -7,13 +7,13 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/models"
 )
 
-// computeCodexTokens sums token usage across rollouts and computes cost.
+// computeCodexTokens builds the tokens_v2 tree from the rollouts' token usage.
 // OpenAI semantics:
 //   - CachedInputTokens and CacheWriteInputTokens are both SUBSETS of
 //     InputTokens (OpenAI's prompt-caching guide; Codex maps the wire's
 //     input_tokens_details.cache_write_tokens straight through). Ordinary input
 //     is input - cached - cacheWrite, clamped at 0, and bills at the input rate.
-//   - Cache writes surface as CacheCreationTokens and bill at the table's
+//   - Cache writes surface as the model's cache_write and bill at the table's
 //     cacheWrite rate, which is OpenAI's 30-minute tier (1.25x input). The
 //     rollout carries no 30m/12h split, so an explicitly requested 12-hour write
 //     (2.5x) is undercharged at the 30-minute rate.
@@ -24,10 +24,8 @@ import (
 //     output_tokens already includes reasoning, so we surface it unchanged.
 //     Reasoning bills at the output rate implicitly.
 //
-// Pricing uses the main rollout's model.
+// Each rollout is priced at its own model.
 func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.ParsedRollout) {
-	var totalUncached, totalCached, totalCacheWrite, totalOutput int64
-
 	// Per-model accumulation for tokens_v2, grouped by model family with
 	// per-rollout pricing (7eje). pricingByFamily memoizes the lookup so an
 	// unknown model WARNs at most once per session regardless of rollout count.
@@ -41,10 +39,6 @@ func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.
 		tu := r.TokenUsage
 		cacheWrite := tu.CacheWriteInputTokens
 		uncached := max(tu.InputTokens-tu.CachedInputTokens-cacheWrite, 0)
-		totalUncached += uncached
-		totalCached += tu.CachedInputTokens
-		totalCacheWrite += cacheWrite
-		totalOutput += tu.OutputTokens
 
 		family := getModelFamily(r.Model)
 		pricing, ok := pricingByFamily[family]
@@ -66,24 +60,6 @@ func computeCodexTokens(log *slog.Logger, out *ComputeResult, rollouts []*codex.
 		// output rate and is not added here.
 		agg.cost = agg.cost.Add(CalculateCost(pricing, uncached, tu.OutputTokens, cacheWrite, tu.CachedInputTokens))
 	}
-
-	out.InputTokens = totalUncached
-	out.CacheReadTokens = totalCached
-	out.CacheCreationTokens = totalCacheWrite
-	out.OutputTokens = totalOutput
-
-	pricingModel := ""
-	if len(rollouts) > 0 && rollouts[0] != nil {
-		pricingModel = rollouts[0].Model
-	}
-	pricing := pricingForModel(log, pricingModel)
-	out.EstimatedCostUSD = CalculateCost(
-		pricing,
-		out.InputTokens,
-		out.OutputTokens,
-		out.CacheCreationTokens,
-		out.CacheReadTokens,
-	)
 
 	out.TokensV2 = buildV2Tree(models.ProviderCodex, byModel)
 }

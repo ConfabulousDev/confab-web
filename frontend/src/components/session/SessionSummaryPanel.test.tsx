@@ -59,7 +59,19 @@ const baseAnalytics: SessionAnalytics = {
   cost: { estimated_usd: '0.10' },
   compaction: { auto: 0, manual: 0 },
   cards: {
-    tokens: { input: 1000, output: 500, cache_creation: 0, cache_read: 0, estimated_usd: '0.10' },
+    tokens_v2: {
+      total_cost_usd: '0.10',
+      total_input: 1000,
+      total_output: 500,
+      by_provider: {
+        'claude-code': {
+          cost_usd: '0.10',
+          models: {
+            'claude-sonnet-4': { input: 1000, output: 500, cache_read: 0, cache_write: 0, reasoning: 0, cost_usd: '0.10' },
+          },
+        },
+      },
+    },
   },
 };
 
@@ -279,7 +291,7 @@ describe('SessionSummaryPanel', () => {
       expect(screen.queryByTestId('alert')).not.toBeInTheDocument();
     });
 
-    it('positions the unavailable-metrics note after Smart Recap and before the Tokens card', () => {
+    it('positions the unavailable-metrics note after Smart Recap and before the Session card', () => {
       render(
         <SessionSummaryPanel
           sessionId="cursor-1"
@@ -289,12 +301,26 @@ describe('SessionSummaryPanel', () => {
         />
       );
       const note = screen.getByText(/token and cost data are not recorded/i);
-      // The Tokens card (registry order 1) renders right after Smart Recap +
-      // the note; the note must precede it in DOM order, proving it sits in the
-      // recap region rather than below the whole grid.
-      const tokensTitle = screen.getByText('Tokens');
-      const position = note.compareDocumentPosition(tokensTitle);
+      // The Session card (registry order 2) is the first card after Smart Recap
+      // + the note for Cursor; the note must precede it in DOM order, proving it
+      // sits in the recap region rather than below the whole grid.
+      const sessionTitle = screen.getByText('Session');
+      const position = note.compareDocumentPosition(sessionTitle);
       expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    // The backend omits tokens_v2 for Cursor (no usage data) and never serves a
+    // flat tokens card, so no Tokens card renders at all.
+    it('renders no Tokens card for a Cursor session', () => {
+      render(
+        <SessionSummaryPanel
+          sessionId="cursor-1"
+          isOwner={false}
+          provider="cursor"
+          initialAnalytics={buildCursorAnalyticsFixture()}
+        />
+      );
+      expect(screen.queryByText('Tokens')).not.toBeInTheDocument();
     });
   });
 
@@ -313,6 +339,29 @@ describe('SessionSummaryPanel', () => {
       // The component renders cards from the registry; each card wrapper gets span/size classes.
       // The "Session Summary" title should be present (panel rendered).
       expect(screen.getByText('Session Summary')).toBeInTheDocument();
+    });
+  });
+
+  describe('conversation token speed', () => {
+    // Token speed lives on the Conversation card but is derived from the
+    // tokens_v2 card's total_output (the flat tokens card is gone).
+    it('derives token speed from tokens_v2.total_output', () => {
+      render(
+        <SessionSummaryPanel
+          sessionId="s1"
+          isOwner={false}
+          provider="claude-code"
+          initialAnalytics={{
+            ...baseAnalytics,
+            cards: {
+              ...baseAnalytics.cards,
+              conversation: { user_turns: 1, assistant_turns: 1, total_assistant_duration_ms: 5000 },
+            },
+          }}
+        />
+      );
+      // 500 output tokens over 5s of assistant time.
+      expect(screen.getByText('100 tok/s')).toBeInTheDocument();
     });
   });
 

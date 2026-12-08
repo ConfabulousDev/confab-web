@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"testing"
+
+	"github.com/shopspring/decimal"
 )
 
 // makeBaseFields returns the common fields needed for all message types.
@@ -228,12 +231,12 @@ func ComputeFromJSONL(ctx context.Context, content []byte) (*ComputeResult, erro
 		return nil, err
 	}
 
-	return ComputeFromFileCollection(ctx, fc)
+	return ComputeFromFileCollection(ctx, fc), nil
 }
 
 // ComputeFromFileCollection is a test harness: it runs an in-memory
 // FileCollection through ComputeStreaming, yielding its agents in order.
-func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) (*ComputeResult, error) {
+func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) *ComputeResult {
 	idx := 0
 	agentProvider := func(_ context.Context) (*TranscriptFile, error) {
 		if idx >= len(fc.Agents) {
@@ -245,4 +248,42 @@ func ComputeFromFileCollection(ctx context.Context, fc *FileCollection) (*Comput
 	}
 
 	return ComputeStreaming(ctx, fc.Main, agentProvider, nil)
+}
+
+// requireV2CostReconciles asserts a tokens_v2 tree's total cost equals the sum
+// of its provider costs and of every model leaf's cost.
+func requireV2CostReconciles(t *testing.T, v2 *TokensV2Data) {
+	t.Helper()
+	provSum, modelSum := decimal.Zero, decimal.Zero
+	for _, prov := range v2.ByProvider {
+		provSum = provSum.Add(decimal.RequireFromString(prov.CostUSD))
+		for _, m := range prov.Models {
+			modelSum = modelSum.Add(decimal.RequireFromString(m.CostUSD))
+		}
+	}
+	total := decimal.RequireFromString(v2.TotalCostUSD)
+	if !total.Equal(provSum) || !total.Equal(modelSum) {
+		t.Errorf("TotalCostUSD = %s, want it to equal the provider sum %s and the model-leaf sum %s", total, provSum, modelSum)
+	}
+}
+
+// v2Totals is the session-level token and cost view of a tokens_v2 tree.
+type v2Totals struct {
+	Input, Output, CacheCreation, CacheRead int64
+	Cost                                    decimal.Decimal
+}
+
+// v2Tot returns the session totals of a tokens_v2 tree, nil-safe: a nil tree
+// (token-less or synthetic-only session) reads as all zeros.
+func v2Tot(v2 *TokensV2Data) v2Totals {
+	if v2 == nil {
+		return v2Totals{}
+	}
+	return v2Totals{
+		Input:         v2.TotalInput,
+		Output:        v2.TotalOutput,
+		CacheCreation: v2.TotalCacheCreation,
+		CacheRead:     v2.TotalCacheRead,
+		Cost:          decimal.RequireFromString(v2.TotalCostUSD),
+	}
 }

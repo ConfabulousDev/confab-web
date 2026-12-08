@@ -14,7 +14,7 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
-// seedSessionWithTokens creates a session with a single session_card_tokens row.
+// seedSessionWithTokens creates a session with a single session_card_tokens_v2 row.
 // lastMsg is stored in both sessions.last_message_at and first_seen for simplicity.
 func seedSessionWithTokens(t *testing.T, env *testutil.TestEnvironment, userID int64, lastMsg time.Time) string {
 	t.Helper()
@@ -26,15 +26,7 @@ func seedSessionWithTokens(t *testing.T, env *testutil.TestEnvironment, userID i
 	if err != nil {
 		t.Fatalf("insert session: %v", err)
 	}
-	_, err = env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens (
-			session_id, version, computed_at, up_to_line,
-			input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, estimated_cost_usd
-		) VALUES ($1, 1, NOW(), 100, 0, 0, 0, 0, '0.00')
-	`, sid)
-	if err != nil {
-		t.Fatalf("insert tokens card: %v", err)
-	}
+	testutil.SeedTokensV2Card(t, env, sid, analytics.TokensV2Data{})
 	return sid
 }
 
@@ -52,7 +44,7 @@ func TestInvalidateCards_AuthEnforcement(t *testing.T) {
 
 		resp, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 			StartDate: "2026-04-01T00:00:00Z",
-			CardTypes: []string{"session_card_tokens"},
+			CardTypes: []string{"session_card_tokens_v2"},
 			Reason:    "test",
 		})
 		if err != nil {
@@ -74,7 +66,7 @@ func TestInvalidateCards_AuthEnforcement(t *testing.T) {
 
 		resp, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 			StartDate: "2026-04-01T00:00:00Z",
-			CardTypes: []string{"session_card_tokens"},
+			CardTypes: []string{"session_card_tokens_v2"},
 			Reason:    "test",
 		})
 		if err != nil {
@@ -101,7 +93,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 		{
 			name: "missing start_date",
 			body: admin.InvalidateCardsRequest{
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    "r",
 			},
 		},
@@ -125,7 +117,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			name: "empty reason",
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-01T00:00:00Z",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    "",
 			},
 		},
@@ -133,7 +125,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			name: "missing timezone on start_date",
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-01T00:00:00",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    "r",
 			},
 		},
@@ -142,7 +134,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-20T00:00:00Z",
 				EndDate:   "2026-04-01T00:00:00Z",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    "r",
 			},
 		},
@@ -151,7 +143,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-01T00:00:00Z",
 				EndDate:   "2026-04-10T00:00:00",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    "r",
 			},
 		},
@@ -159,7 +151,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			name: "reason over 500 chars",
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-01T00:00:00Z",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    strings.Repeat("r", 501),
 			},
 		},
@@ -167,7 +159,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			name: "unknown provider",
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-01T00:00:00Z",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Providers: []string{"gpt-4"},
 				Reason:    "r",
 			},
@@ -177,7 +169,7 @@ func TestInvalidateCards_ValidationErrors(t *testing.T) {
 			name: "legacy provider alias on the wire",
 			body: admin.InvalidateCardsRequest{
 				StartDate: "2026-04-01T00:00:00Z",
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Providers: []string{"Claude Code"},
 				Reason:    "r",
 			},
@@ -228,7 +220,7 @@ func TestInvalidateCards_DryRunReturnsCountsNoWrites(t *testing.T) {
 	resp, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 		StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 		EndDate:   now.Format(time.RFC3339),
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "dry run test",
 		DryRun:    &dryRun,
 	})
@@ -253,7 +245,7 @@ func TestInvalidateCards_DryRunReturnsCountsNoWrites(t *testing.T) {
 		t.Errorf("expected 0 audit rows after dry run, got %d", auditCount)
 	}
 	var tokensCount int
-	_ = env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens`).Scan(&tokensCount)
+	_ = env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens_v2`).Scan(&tokensCount)
 	if tokensCount != 3 {
 		t.Errorf("expected 3 tokens cards (unchanged), got %d", tokensCount)
 	}
@@ -281,7 +273,7 @@ func TestInvalidateCards_DryRunDefaultWhenOmitted(t *testing.T) {
 	resp, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 		StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 		EndDate:   now.Format(time.RFC3339),
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "default dry run",
 	})
 	if err != nil {
@@ -296,7 +288,7 @@ func TestInvalidateCards_DryRunDefaultWhenOmitted(t *testing.T) {
 	}
 
 	var tokensCount int
-	_ = env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens`).Scan(&tokensCount)
+	_ = env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens_v2`).Scan(&tokensCount)
 	if tokensCount != 1 {
 		t.Errorf("expected 1 tokens card (unchanged), got %d", tokensCount)
 	}
@@ -325,7 +317,7 @@ func TestInvalidateCards_ExecuteDeletesAndAudits(t *testing.T) {
 	resp, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 		StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 		EndDate:   now.Format(time.RFC3339),
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "execute test",
 		DryRun:    &dryRun,
 		Confirm:   "2", // kyrr: echo the affected-session count (2 seeded sessions)
@@ -349,7 +341,7 @@ func TestInvalidateCards_ExecuteDeletesAndAudits(t *testing.T) {
 
 	// Tokens cards deleted
 	var tokensCount int
-	_ = env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens`).Scan(&tokensCount)
+	_ = env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens_v2`).Scan(&tokensCount)
 	if tokensCount != 0 {
 		t.Errorf("expected 0 tokens cards after execute, got %d", tokensCount)
 	}
@@ -375,7 +367,7 @@ func TestInvalidateCards_ExecuteRequiresMatchingCount(t *testing.T) {
 	tokensCount := func(t *testing.T) int {
 		t.Helper()
 		var n int
-		if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens`).Scan(&n); err != nil {
+		if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens_v2`).Scan(&n); err != nil {
 			t.Fatalf("count tokens cards: %v", err)
 		}
 		return n
@@ -399,7 +391,7 @@ func TestInvalidateCards_ExecuteRequiresMatchingCount(t *testing.T) {
 			return admin.InvalidateCardsRequest{
 				StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 				EndDate:   now.Format(time.RFC3339),
-				CardTypes: []string{"session_card_tokens"},
+				CardTypes: []string{"session_card_tokens_v2"},
 				Reason:    "confirm test",
 				DryRun:    &dryRun,
 				Confirm:   confirm,
@@ -471,7 +463,7 @@ func TestListCardInvalidations_ReturnsRecentWithEmail(t *testing.T) {
 	_, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 		StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 		EndDate:   now.Format(time.RFC3339),
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "listing test",
 		DryRun:    &dryRun,
 		Confirm:   "1", // kyrr: 1 seeded session
@@ -498,8 +490,8 @@ func TestListCardInvalidations_ReturnsRecentWithEmail(t *testing.T) {
 	if row.Reason != "listing test" {
 		t.Errorf("Reason = %q, want listing test", row.Reason)
 	}
-	if len(row.CardTypes) != 1 || row.CardTypes[0] != "session_card_tokens" {
-		t.Errorf("CardTypes = %v, want [session_card_tokens]", row.CardTypes)
+	if len(row.CardTypes) != 1 || row.CardTypes[0] != "session_card_tokens_v2" {
+		t.Errorf("CardTypes = %v, want [session_card_tokens_v2]", row.CardTypes)
 	}
 }
 
@@ -527,7 +519,7 @@ func TestListCardInvalidations_FilterByCorrelationID(t *testing.T) {
 	resp1, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 		StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 		EndDate:   now.Format(time.RFC3339),
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "first",
 		DryRun:    &dryRun,
 		Confirm:   "2", // kyrr: 2 seeded sessions in window
@@ -543,7 +535,7 @@ func TestListCardInvalidations_FilterByCorrelationID(t *testing.T) {
 	resp2, err := client.Post("/api/v1/admin/cards/invalidate", admin.InvalidateCardsRequest{
 		StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
 		EndDate:   now.Format(time.RFC3339),
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Reason:    "second",
 		DryRun:    &dryRun,
 		Confirm:   "1", // kyrr: first execute deleted the 2 original cards; only the reseeded session remains
@@ -625,7 +617,7 @@ func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 	request := func(dryRun bool, confirm string) admin.InvalidateCardsRequest {
 		return admin.InvalidateCardsRequest{
 			StartDate: now.Add(-4 * time.Hour).Format(time.RFC3339),
-			CardTypes: []string{"session_card_tokens", analytics.SessionTitleInvalidationTarget},
+			CardTypes: []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
 			Providers: []string{"codex"},
 			Reason:    "codex title repair",
 			DryRun:    &dryRun,
@@ -643,7 +635,7 @@ func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 	if preview.AffectedSessions != 1 {
 		t.Errorf("dry-run AffectedSessions = %d, want 1 (codex only)", preview.AffectedSessions)
 	}
-	if preview.AffectedCards[analytics.SessionTitleInvalidationTarget] != 1 || preview.AffectedCards["session_card_tokens"] != 1 {
+	if preview.AffectedCards[analytics.SessionTitleInvalidationTarget] != 1 || preview.AffectedCards["session_card_tokens_v2"] != 1 {
 		t.Errorf("dry-run AffectedCards = %v, want session_title=1 tokens=1", preview.AffectedCards)
 	}
 
@@ -667,7 +659,7 @@ func TestInvalidateCards_SessionTitleWithProviderFilter(t *testing.T) {
 		t.Error("claude session must not be marked (outside provider filter, not a title candidate)")
 	}
 	var claudeTokens int
-	if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens WHERE session_id = $1`, claudeID).Scan(&claudeTokens); err != nil {
+	if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens_v2 WHERE session_id = $1`, claudeID).Scan(&claudeTokens); err != nil {
 		t.Fatalf("count tokens: %v", err)
 	}
 	if claudeTokens != 1 {

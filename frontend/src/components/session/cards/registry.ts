@@ -1,4 +1,3 @@
-import { TokensCardForRegistry } from './TokensCard';
 import { TokensV2CardForRegistry } from './TokensV2Card';
 import { SessionCardForRegistry } from './SessionCard';
 import { CodeActivityCardForRegistry } from './CodeActivityCard';
@@ -25,10 +24,10 @@ import type {
  * 2. Create a card component in this directory
  * 3. Add it to this registry with appropriate order
  *
- * Note: Cost is now included in the Tokens card, and
- * Compaction stats are now included in the Session card.
+ * Note: Cost is included in the Tokens card (tokens_v2), and
+ * Compaction stats are included in the Session card.
  *
- * ConversationCardForRegistry / TokensCardForRegistry / SessionCardForRegistry
+ * ConversationCardForRegistry / TokensV2CardForRegistry / SessionCardForRegistry
  * / CodeActivityCardForRegistry wrap their cards to default the required
  * `provider` prop the registry shape can't model (CF-441, CF-436, CF-437,
  * CF-439).
@@ -44,17 +43,10 @@ export const cardRegistry: CardDefinition[] = [
     // (quota_exceeded placeholder, unavailable placeholder, or returns null)
   },
   {
-    key: 'tokens',
-    title: 'Tokens',
-    component: TokensCardForRegistry,
-    order: 1,
-    size: 'standard',
-  },
-  {
     key: 'tokens_v2',
     title: 'Tokens',
     component: TokensV2CardForRegistry,
-    order: 1.5,
+    order: 1,
     size: 'standard',
     shouldRender: (data: unknown) => data != null,
   },

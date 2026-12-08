@@ -51,7 +51,7 @@ interface SessionSummaryPanelProps {
   sessionId: string;
   isOwner: boolean;
   /** Session provider (e.g. "claude-code" | "codex"). Forwarded to cards that
-   *  render provider-aware copy (ConversationCard, TokensCard, SessionCard,
+   *  render provider-aware copy (ConversationCard, TokensV2Card, SessionCard,
    *  CodeActivityCard). */
   provider: string;
   /** For Storybook: pass analytics directly instead of fetching from API */
@@ -190,15 +190,6 @@ function SessionSummaryPanel({ sessionId, isOwner, provider, initialAnalytics, i
       const cardData = cards[cardDef.key] ?? null;
       const cardError = cardErrors[cardDef.key];
 
-      // tokens_v2 (per-model breakdown) supersedes the flat tokens card whenever
-      // it's present, so every session shows a single Tokens card rather than
-      // two. As of 7eje this applies to all providers (Claude/Codex + OpenCode),
-      // not just OpenCode; the flat card remains the fallback for sessions whose
-      // v2 tree hasn't been computed yet.
-      if (cardDef.key === 'tokens' && cards.tokens_v2 != null) {
-        return null;
-      }
-
       // Skip rendering wrapper if card wouldn't render (avoids empty grid cells)
       // But always render if there's an error (to show the error state)
       if (!cardError && cardDef.shouldRender && !loading && !cardDef.shouldRender(cardData)) {
@@ -223,7 +214,6 @@ function SessionSummaryPanel({ sessionId, isOwner, provider, initialAnalytics, i
       }
       if (
         cardDef.key === 'conversation' ||
-        cardDef.key === 'tokens' ||
         cardDef.key === 'tokens_v2' ||
         cardDef.key === 'session' ||
         cardDef.key === 'code_activity'
@@ -231,12 +221,13 @@ function SessionSummaryPanel({ sessionId, isOwner, provider, initialAnalytics, i
         extraProps.provider = provider;
       }
       // CF-525: token speed lives on the Conversation card but needs the Tokens
-      // card's output count. Compute it once here — the only place holding every
-      // card — and pass a precomputed value, so the card stays presentational
-      // and never reaches into another card's data. null → renders as "—".
+      // (tokens_v2) card's output count. Compute it once here — the only place
+      // holding every card — and pass a precomputed value, so the card stays
+      // presentational and never reaches into another card's data. null →
+      // renders as "—".
       if (cardDef.key === 'conversation') {
         extraProps.tokenSpeed = computeTokenSpeed(
-          cards.tokens?.output ?? 0,
+          cards.tokens_v2?.total_output ?? 0,
           cards.conversation?.total_assistant_duration_ms ?? 0,
         );
       }

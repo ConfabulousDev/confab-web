@@ -9,7 +9,7 @@
 // an explicit provider literal; this helper only removes *defaulted* provider
 // strings — the ones that exist because every fixture has to specify something.
 
-import type { Session, SessionDetail } from '@/schemas/api';
+import type { Session, SessionAnalytics, SessionDetail } from '@/schemas/api';
 import type { ProviderId } from '@/utils/providers';
 
 interface ProviderDefaults {
@@ -81,6 +81,41 @@ export function singleProviderDailyCosts(
   daily: Array<{ date: string; cost_usd: string }>,
 ): Array<{ date: string; cost_usd: string; per_provider: Record<string, string> }> {
   return daily.map((d) => ({ ...d, per_provider: { [providerId]: d.cost_usd } }));
+}
+
+type TokensV2Fixture = NonNullable<NonNullable<SessionAnalytics['cards']>['tokens_v2']>;
+
+/**
+ * Build a single-provider, single-model `tokens_v2` analytics card: the shape
+ * the backend serves for a token-bearing session. `model` is the family key
+ * (e.g. "sonnet-4", "gpt-5"); every total lands on that one model.
+ */
+export function makeTokensV2Fixture(
+  provider: string,
+  model: string,
+  tokens: { input: number; output: number; cache_creation: number; cache_read: number },
+  costUsd: string,
+): TokensV2Fixture {
+  return {
+    total_cost_usd: costUsd,
+    total_input: tokens.input,
+    total_output: tokens.output,
+    by_provider: {
+      [provider]: {
+        cost_usd: costUsd,
+        models: {
+          [model]: {
+            input: tokens.input,
+            output: tokens.output,
+            cache_read: tokens.cache_read,
+            cache_write: tokens.cache_creation,
+            reasoning: 0,
+            cost_usd: costUsd,
+          },
+        },
+      },
+    },
+  };
 }
 
 /**

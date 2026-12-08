@@ -5,12 +5,12 @@
 // (`TestGetSessionAnalytics_Cursor_HTTP_Integration`, gevp). The Cursor shape
 // differs from Claude/Codex in ways that have repeatedly tripped the Summary
 // tab, so the fixture pins them deliberately:
-//   - Cursor synced JSONL carries NO usage data, so tokens are all zero and the
-//     flat cost is "0" (shopspring/decimal marshals with quotes -> string,
-//     which the Zod string schema accepts);
+//   - Cursor synced JSONL carries NO usage data, so the deprecated top-level
+//     tokens are all zero and the top-level cost is "0" (shopspring/decimal
+//     marshals with quotes -> string, which the Zod string schema accepts);
 //   - the backend always writes a tokens_v2 card to storage but OMITS it from
 //     the Cards map when by_provider is empty, so `cards.tokens_v2` is absent
-//     here (matching the live wire) and the flat Tokens card renders instead;
+//     here (matching the live wire) and no Tokens card renders;
 //   - Cursor lines have no timestamps, so session.duration_ms and the
 //     conversation turn-timing fields are null;
 //   - Cursor has no per-line model in v1, so session.models_used is the empty
@@ -37,8 +37,6 @@ export function buildCursorAnalyticsFixture(): SessionAnalytics {
     cost: { estimated_usd: '0' },
     compaction: { auto: 0, manual: 0, avg_time_ms: null },
     cards: {
-      // Flat Tokens card (no tokens_v2 card present -> this one renders).
-      tokens: { input: 0, output: 0, cache_creation: 0, cache_read: 0, estimated_usd: '0' },
       session: {
         total_messages: 4,
         user_messages: 2,

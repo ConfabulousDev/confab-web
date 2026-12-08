@@ -92,7 +92,6 @@ func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, 
 		TotalCostUSD: decimal.Zero.String(),
 		ByProvider:   map[string]TokensV2Provider{},
 	}
-	result.EstimatedCostUSD = decimal.Zero
 
 	if len(rollouts) == 0 || len(rollouts[0]) == 0 {
 		return result

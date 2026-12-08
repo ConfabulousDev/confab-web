@@ -101,9 +101,9 @@ func TestCodexRollout_AggregatesSubagentsIntoSlice(t *testing.T) {
 		t.Fatal("ComputeCards returned nil")
 	}
 	// Main has one user message; subagent adds 500 input tokens. Until Phase 4
-	// aggregation lands, InputTokens stays at the main rollout's value only.
-	if out.InputTokens < 500 {
-		t.Errorf("InputTokens = %d, want subagent tokens to contribute (>=500)", out.InputTokens)
+	// aggregation lands, TotalInput stays at the main rollout's value only.
+	if v2Tot(out.TokensV2).Input < 500 {
+		t.Errorf("TotalInput = %d, want subagent tokens to contribute (>=500)", v2Tot(out.TokensV2).Input)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestCodexRollout_AggregatesSubagentsIntoSlice(t *testing.T) {
 // event makes the parser surface the supplied TokenUsage. Used by mocked
 // subagent downloaders so the aggregation assertion is meaningful: even if
 // the rest of the rollout content is empty, the token totals will roll up
-// into ComputeResult.InputTokens / OutputTokens.
+// into the tokens_v2 totals.
 func codexJSONLWithTokens(model string, usage codex.TokenUsage) []byte {
 	tokenInfo := struct {
 		InputTokens           int64 `json:"input_tokens"`

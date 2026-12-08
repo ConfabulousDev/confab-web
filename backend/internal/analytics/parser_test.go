@@ -118,104 +118,114 @@ func TestParseLine_CacheCreationBreakdown_Absent(t *testing.T) {
 	}
 }
 
-// TestParseToolUseResult_CacheCreation: the subagent path is hand-parsed from a
-// map (NOT json-tag unmarshalled), so the nested cache_creation object needs
-// explicit extraction (rd9v).
-func TestParseToolUseResult_CacheCreation(t *testing.T) {
-	m := map[string]any{
-		"agentId": "agent-1",
-		"usage": map[string]any{
-			"input_tokens":                float64(10),
-			"output_tokens":               float64(20),
-			"cache_creation_input_tokens": float64(100),
-			"cache_creation": map[string]any{
-				"ephemeral_5m_input_tokens": float64(40),
-				"ephemeral_1h_input_tokens": float64(60),
+// TestParseLine_ToolUseResult pins the line-level toolUseResult decode. The
+// subagent cost fallback (GetAgentResults) reads TranscriptLine.ToolUseResult,
+// which plain JSON decoding fills, so every field it or the Bash result carries
+// must come through ParseLine: the nested cache_creation tiers (rd9v), the
+// server_tool_use counters and speed flag (both drive cost for file-less
+// sub-agents), and the six Bash fields (Claude Code >= 2.1.143).
+func TestParseLine_ToolUseResult(t *testing.T) {
+	const prefix = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},"toolUseResult":`
+
+	tests := []struct {
+		name  string
+		tur   string
+		check func(t *testing.T, r *ToolUseResult)
+	}{
+		{
+			name: "subagent usage with nested cache_creation tiers",
+			tur:  `{"agentId":"agent-1","totalTokens":130,"totalToolUseCount":4,"usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":60}}}`,
+			check: func(t *testing.T, r *ToolUseResult) {
+				if r.AgentID != "agent-1" || r.TotalTokens != 130 || r.TotalToolUseCount != 4 {
+					t.Errorf("agent fields = %q/%d/%d, want agent-1/130/4", r.AgentID, r.TotalTokens, r.TotalToolUseCount)
+				}
+				if r.Usage == nil || r.Usage.CacheCreation == nil {
+					t.Fatal("subagent CacheCreation breakdown not decoded")
+				}
+				if r.Usage.CacheCreationInputTokens != 100 {
+					t.Errorf("CacheCreationInputTokens = %d, want 100", r.Usage.CacheCreationInputTokens)
+				}
+				if got := *r.Usage.CacheCreation; got != (CacheCreationBreakdown{Ephemeral5m: 40, Ephemeral1h: 60}) {
+					t.Errorf("CacheCreation = %+v, want {40 60}", got)
+				}
+			},
+		},
+		{
+			name: "subagent usage without cache_creation leaves it nil",
+			tur:  `{"agentId":"agent-1","usage":{"input_tokens":10,"cache_creation_input_tokens":100}}`,
+			check: func(t *testing.T, r *ToolUseResult) {
+				if r.Usage == nil {
+					t.Fatal("usage not decoded")
+				}
+				if r.Usage.CacheCreation != nil {
+					t.Errorf("CacheCreation = %+v, want nil", r.Usage.CacheCreation)
+				}
+			},
+		},
+		{
+			name: "subagent usage with server_tool_use and speed",
+			tur:  `{"agentId":"agent-1","usage":{"input_tokens":10,"output_tokens":20,"speed":"fast","server_tool_use":{"web_search_requests":3,"web_fetch_requests":2,"code_execution_requests":1}}}`,
+			check: func(t *testing.T, r *ToolUseResult) {
+				if r.Usage == nil {
+					t.Fatal("usage not decoded")
+				}
+				if r.Usage.Speed != SpeedFast {
+					t.Errorf("Speed = %q, want %q", r.Usage.Speed, SpeedFast)
+				}
+				if r.Usage.ServerToolUse == nil {
+					t.Fatal("ServerToolUse not decoded")
+				}
+				if got := *r.Usage.ServerToolUse; got != (ServerToolUse{WebSearchRequests: 3, WebFetchRequests: 2, CodeExecutionRequests: 1}) {
+					t.Errorf("ServerToolUse = %+v, want {3 2 1}", got)
+				}
+			},
+		},
+		{
+			name: "Bash result fields",
+			tur:  `{"stdout":"hello","stderr":"","interrupted":true,"isImage":true,"noOutputExpected":true,"returnCodeInterpretation":"No matches found","persistedOutputPath":"/tmp/tool-results/abc.txt","persistedOutputSize":44276}`,
+			check: func(t *testing.T, r *ToolUseResult) {
+				if !r.Interrupted || !r.IsImage || !r.NoOutputExpected {
+					t.Errorf("bool Bash fields = %v/%v/%v, want all true", r.Interrupted, r.IsImage, r.NoOutputExpected)
+				}
+				if r.ReturnCodeInterpretation != "No matches found" {
+					t.Errorf("ReturnCodeInterpretation = %q, want %q", r.ReturnCodeInterpretation, "No matches found")
+				}
+				if r.PersistedOutputPath != "/tmp/tool-results/abc.txt" {
+					t.Errorf("PersistedOutputPath = %q, want /tmp/tool-results/abc.txt", r.PersistedOutputPath)
+				}
+				if r.PersistedOutputSize != 44276 {
+					t.Errorf("PersistedOutputSize = %d, want 44276", r.PersistedOutputSize)
+				}
+			},
+		},
+		{
+			name: "legacy subagent result leaves Bash fields zero",
+			tur:  `{"agentId":"agent-1","usage":{"input_tokens":10}}`,
+			check: func(t *testing.T, r *ToolUseResult) {
+				if r.AgentID != "agent-1" {
+					t.Errorf("AgentID = %q, want agent-1", r.AgentID)
+				}
+				if r.Interrupted || r.IsImage || r.NoOutputExpected || r.ReturnCodeInterpretation != "" || r.PersistedOutputPath != "" || r.PersistedOutputSize != 0 {
+					t.Errorf("Bash fields should be zero when absent, got %+v", *r)
+				}
+				if r.Usage == nil || r.Usage.ServerToolUse != nil || r.Usage.Speed != "" {
+					t.Errorf("usage = %+v, want decoded with no server_tool_use or speed", r.Usage)
+				}
 			},
 		},
 	}
-	r := parseToolUseResult(m)
-	if r.Usage == nil || r.Usage.CacheCreation == nil {
-		t.Fatal("subagent CacheCreation breakdown not parsed")
-	}
-	if r.Usage.CacheCreation.Ephemeral5m != 40 {
-		t.Errorf("Ephemeral5m = %d, want 40", r.Usage.CacheCreation.Ephemeral5m)
-	}
-	if r.Usage.CacheCreation.Ephemeral1h != 60 {
-		t.Errorf("Ephemeral1h = %d, want 60", r.Usage.CacheCreation.Ephemeral1h)
-	}
-}
 
-// TestParseToolUseResult_BashFields: Bash tool results (CC >= 2.1.143) carry six
-// fields the hand-parse must extract explicitly (struct json tags alone do nothing
-// since parseToolUseResult reads from a map). Shape grounded in real session JSONL.
-func TestParseToolUseResult_BashFields(t *testing.T) {
-	m := map[string]any{
-		"stdout":                   "hello\nworld",
-		"stderr":                   "",
-		"interrupted":              true,
-		"isImage":                  true,
-		"noOutputExpected":         true,
-		"returnCodeInterpretation": "No matches found",
-		"persistedOutputPath":      "/Users/x/.claude/projects/p/tool-results/abc.txt",
-		"persistedOutputSize":      float64(44276),
-	}
-	r := parseToolUseResult(m)
-	if !r.Interrupted {
-		t.Error("Interrupted = false, want true")
-	}
-	if !r.IsImage {
-		t.Error("IsImage = false, want true")
-	}
-	if !r.NoOutputExpected {
-		t.Error("NoOutputExpected = false, want true")
-	}
-	if r.ReturnCodeInterpretation != "No matches found" {
-		t.Errorf("ReturnCodeInterpretation = %q, want %q", r.ReturnCodeInterpretation, "No matches found")
-	}
-	if r.PersistedOutputPath != "/Users/x/.claude/projects/p/tool-results/abc.txt" {
-		t.Errorf("PersistedOutputPath = %q, unexpected", r.PersistedOutputPath)
-	}
-	if r.PersistedOutputSize != 44276 {
-		t.Errorf("PersistedOutputSize = %d, want 44276", r.PersistedOutputSize)
-	}
-}
-
-// TestParseToolUseResult_BashFields_Absent: a legacy result with none of the new
-// fields leaves them at their zero values, and the existing subagent path still
-// parses (the extraction is additive).
-func TestParseToolUseResult_BashFields_Absent(t *testing.T) {
-	m := map[string]any{
-		"agentId": "agent-1",
-		"usage": map[string]any{
-			"input_tokens": float64(10),
-		},
-	}
-	r := parseToolUseResult(m)
-	if r.AgentID != "agent-1" {
-		t.Errorf("AgentID = %q, want agent-1 (subagent path must still parse)", r.AgentID)
-	}
-	if r.Interrupted || r.IsImage || r.NoOutputExpected {
-		t.Errorf("bool Bash fields should be false when absent, got interrupted=%v isImage=%v noOutputExpected=%v", r.Interrupted, r.IsImage, r.NoOutputExpected)
-	}
-	if r.ReturnCodeInterpretation != "" || r.PersistedOutputPath != "" || r.PersistedOutputSize != 0 {
-		t.Error("string/int Bash fields should be zero when absent")
-	}
-}
-
-// TestParseToolUseResult_CacheCreation_Absent: subagent usage without the nested
-// object leaves CacheCreation nil.
-func TestParseToolUseResult_CacheCreation_Absent(t *testing.T) {
-	m := map[string]any{
-		"agentId": "agent-1",
-		"usage": map[string]any{
-			"input_tokens":                float64(10),
-			"cache_creation_input_tokens": float64(100),
-		},
-	}
-	r := parseToolUseResult(m)
-	if r.Usage.CacheCreation != nil {
-		t.Errorf("CacheCreation = %+v, want nil", r.Usage.CacheCreation)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line, err := ParseLine([]byte(prefix + tt.tur + `}`))
+			if err != nil {
+				t.Fatalf("ParseLine failed: %v", err)
+			}
+			if line.ToolUseResult == nil {
+				t.Fatal("line-level ToolUseResult not decoded")
+			}
+			tt.check(t, line.ToolUseResult)
+		})
 	}
 }
 
@@ -617,58 +627,4 @@ func TestHasToolUse(t *testing.T) {
 			t.Error("HasToolUse should return true for assistant with text and tool_use")
 		}
 	})
-}
-
-// TestParseToolUseResult_ServerToolUseAndSpeed: the subagent usage object is
-// hand-parsed from a map, so the nested server_tool_use counters and the speed
-// flag (both of which drive CalculateTotalCost for file-less sub-agents) need
-// explicit extraction.
-func TestParseToolUseResult_ServerToolUseAndSpeed(t *testing.T) {
-	m := map[string]any{
-		"agentId": "agent-1",
-		"usage": map[string]any{
-			"input_tokens":  float64(10),
-			"output_tokens": float64(20),
-			"speed":         "fast",
-			"server_tool_use": map[string]any{
-				"web_search_requests":     float64(3),
-				"web_fetch_requests":      float64(2),
-				"code_execution_requests": float64(1),
-			},
-		},
-	}
-	r := parseToolUseResult(m)
-	if r.Usage == nil {
-		t.Fatal("usage not parsed")
-	}
-	if r.Usage.Speed != SpeedFast {
-		t.Errorf("Speed = %q, want %q", r.Usage.Speed, SpeedFast)
-	}
-	stu := r.Usage.ServerToolUse
-	if stu == nil {
-		t.Fatal("ServerToolUse not parsed")
-	}
-	if stu.WebSearchRequests != 3 || stu.WebFetchRequests != 2 || stu.CodeExecutionRequests != 1 {
-		t.Errorf("ServerToolUse = %+v, want {3 2 1}", *stu)
-	}
-}
-
-// TestParseToolUseResult_ServerToolUse_WrongTypes: non-numeric counters are
-// ignored (left zero) rather than panicking the hand-parse.
-func TestParseToolUseResult_ServerToolUse_WrongTypes(t *testing.T) {
-	m := map[string]any{
-		"usage": map[string]any{
-			"server_tool_use": map[string]any{
-				"web_search_requests": "3",
-				"web_fetch_requests":  nil,
-			},
-		},
-	}
-	r := parseToolUseResult(m)
-	if r.Usage == nil || r.Usage.ServerToolUse == nil {
-		t.Fatal("ServerToolUse object not allocated")
-	}
-	if *r.Usage.ServerToolUse != (ServerToolUse{}) {
-		t.Errorf("ServerToolUse = %+v, want zero value", *r.Usage.ServerToolUse)
-	}
 }

@@ -100,6 +100,25 @@ func TestCodexComputeWarnCarriesSessionID(t *testing.T) {
 	}
 }
 
+// TestCodexComputeUnknownModelWarnsOnce: a single Codex rollout with an unknown
+// model is priced once (the per-family tokens_v2 pass), so it emits exactly one
+// unknown-model WARN rather than a duplicate from a second flat pricing pass.
+func TestCodexComputeUnknownModelWarnsOnce(t *testing.T) {
+	log, buf := newCaptureLogger(slog.LevelDebug)
+	ctx := logger.WithLogger(context.Background(), log)
+
+	r := &codex.ParsedRollout{
+		Model:      "totally-made-up-model",
+		Turns:      []codex.Turn{{Model: "totally-made-up-model"}},
+		TokenUsage: codex.TokenUsage{InputTokens: 100, OutputTokens: 50},
+	}
+	_ = ComputeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
+
+	if got := strings.Count(buf.String(), "unknown model for pricing"); got != 1 {
+		t.Errorf("unknown-model WARN count = %d, want exactly 1\ngot: %s", got, buf.String())
+	}
+}
+
 // TestCodexComputeEmptyModelNoWarn is the AC4 codex audit: a rollout with no
 // model name must not emit the unknown-model WARN (no model to price against is
 // expected, not an anomaly).

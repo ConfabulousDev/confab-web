@@ -30,15 +30,7 @@ func seedSessionsAndCards(t *testing.T, env *testutil.TestEnvironment, userID in
 			t.Fatalf("insert session: %v", err)
 		}
 		if withTokens {
-			_, err = env.DB.Exec(env.Ctx, `
-				INSERT INTO session_card_tokens (
-					session_id, version, computed_at, up_to_line,
-					input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, estimated_cost_usd
-				) VALUES ($1, 1, NOW(), 100, 0, 0, 0, 0, '0.00')
-			`, sid)
-			if err != nil {
-				t.Fatalf("insert tokens card: %v", err)
-			}
+			testutil.SeedTokensV2Card(t, env, sid, analytics.TokensV2Data{})
 		}
 		if withRecap {
 			_, err = env.DB.Exec(env.Ctx, `
@@ -71,7 +63,7 @@ func TestCountAffected_EmptyWindow(t *testing.T) {
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
 		EndDate:   &end,
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected failed: %v", err)
@@ -79,8 +71,8 @@ func TestCountAffected_EmptyWindow(t *testing.T) {
 	if result.AffectedSessions != 0 {
 		t.Errorf("AffectedSessions = %d, want 0", result.AffectedSessions)
 	}
-	if result.AffectedCards["session_card_tokens"] != 0 {
-		t.Errorf("AffectedCards[tokens] = %d, want 0", result.AffectedCards["session_card_tokens"])
+	if result.AffectedCards["session_card_tokens_v2"] != 0 {
+		t.Errorf("AffectedCards[tokens] = %d, want 0", result.AffectedCards["session_card_tokens_v2"])
 	}
 }
 
@@ -107,7 +99,7 @@ func TestCountAffected_SessionsInWindowWithMatchingCards(t *testing.T) {
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
 		EndDate:   &end,
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected failed: %v", err)
@@ -115,8 +107,8 @@ func TestCountAffected_SessionsInWindowWithMatchingCards(t *testing.T) {
 	if result.AffectedSessions != 3 {
 		t.Errorf("AffectedSessions = %d, want 3", result.AffectedSessions)
 	}
-	if result.AffectedCards["session_card_tokens"] != 3 {
-		t.Errorf("AffectedCards[tokens] = %d, want 3", result.AffectedCards["session_card_tokens"])
+	if result.AffectedCards["session_card_tokens_v2"] != 3 {
+		t.Errorf("AffectedCards[tokens] = %d, want 3", result.AffectedCards["session_card_tokens_v2"])
 	}
 }
 
@@ -177,7 +169,7 @@ func TestCountAffected_OpenEndedWindow(t *testing.T) {
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
 		EndDate:   nil,
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected failed: %v", err)
@@ -206,7 +198,7 @@ func TestExecute_DeletesCardsAndWritesAudit(t *testing.T) {
 	res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   start,
 		EndDate:     &end,
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		AdminUserID: admin.ID,
 		Reason:      "pricing fix",
 	})
@@ -216,8 +208,8 @@ func TestExecute_DeletesCardsAndWritesAudit(t *testing.T) {
 	if res.Result.AffectedSessions != 3 {
 		t.Errorf("AffectedSessions = %d, want 3", res.Result.AffectedSessions)
 	}
-	if res.Result.AffectedCards["session_card_tokens"] != 3 {
-		t.Errorf("AffectedCards[tokens] = %d, want 3", res.Result.AffectedCards["session_card_tokens"])
+	if res.Result.AffectedCards["session_card_tokens_v2"] != 3 {
+		t.Errorf("AffectedCards[tokens] = %d, want 3", res.Result.AffectedCards["session_card_tokens_v2"])
 	}
 	if res.CorrelationID == uuid.Nil {
 		t.Errorf("expected non-zero correlation_id")
@@ -226,7 +218,7 @@ func TestExecute_DeletesCardsAndWritesAudit(t *testing.T) {
 	// Tokens cards should be deleted
 	var tokensRemaining int
 	if err := env.DB.QueryRow(env.Ctx,
-		`SELECT COUNT(*) FROM session_card_tokens WHERE session_id = ANY($1)`,
+		`SELECT COUNT(*) FROM session_card_tokens_v2 WHERE session_id = ANY($1)`,
 		pq.Array(ids),
 	).Scan(&tokensRemaining); err != nil {
 		t.Fatalf("count tokens: %v", err)
@@ -278,8 +270,8 @@ func TestExecute_DeletesCardsAndWritesAudit(t *testing.T) {
 		if auditAdmin != admin.ID {
 			t.Errorf("admin_user_id = %d, want %d", auditAdmin, admin.ID)
 		}
-		if len(cardTypes) != 1 || cardTypes[0] != "session_card_tokens" {
-			t.Errorf("card_types = %v, want [session_card_tokens]", cardTypes)
+		if len(cardTypes) != 1 || cardTypes[0] != "session_card_tokens_v2" {
+			t.Errorf("card_types = %v, want [session_card_tokens_v2]", cardTypes)
 		}
 		if reason != "pricing fix" {
 			t.Errorf("reason = %q, want %q", reason, "pricing fix")
@@ -308,7 +300,7 @@ func TestExecute_Chunked(t *testing.T) {
 	res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   start,
 		EndDate:     &end,
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		AdminUserID: admin.ID,
 		Reason:      "chunked test",
 	})
@@ -344,7 +336,7 @@ func TestListRecent_OrdersByInvalidatedAtDesc(t *testing.T) {
 	_, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   start,
 		EndDate:     &end,
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		AdminUserID: admin.ID,
 		Reason:      "first",
 	})
@@ -358,7 +350,7 @@ func TestListRecent_OrdersByInvalidatedAtDesc(t *testing.T) {
 	second, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   start,
 		EndDate:     &end,
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		AdminUserID: admin.ID,
 		Reason:      "second",
 	})
@@ -384,7 +376,7 @@ func TestListRecent_OrdersByInvalidatedAtDesc(t *testing.T) {
 }
 
 // seedProviderSession creates one in-window session with an explicit session_type
-// and first_user_message (nil = NULL). withTokens adds a session_card_tokens row.
+// and first_user_message (nil = NULL). withTokens adds a session_card_tokens_v2 row.
 func seedProviderSession(t *testing.T, env *testutil.TestEnvironment, userID int64, sessionType string, firstUserMessage *string, lastMsg time.Time, withTokens bool) string {
 	t.Helper()
 	sid := uuid.NewString()
@@ -395,14 +387,7 @@ func seedProviderSession(t *testing.T, env *testutil.TestEnvironment, userID int
 		t.Fatalf("insert session: %v", err)
 	}
 	if withTokens {
-		if _, err := env.DB.Exec(env.Ctx, `
-			INSERT INTO session_card_tokens (
-				session_id, version, computed_at, up_to_line,
-				input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, estimated_cost_usd
-			) VALUES ($1, 1, NOW(), 100, 0, 0, 0, 0, '0.00')
-		`, sid); err != nil {
-			t.Fatalf("insert tokens card: %v", err)
-		}
+		testutil.SeedTokensV2Card(t, env, sid, analytics.TokensV2Data{})
 	}
 	return sid
 }
@@ -437,7 +422,7 @@ func TestCountAffected_ProviderFilterNarrowsCardCountsIncludingLegacyAlias(t *te
 
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 		Providers: models.ExpandWithAliases([]string{models.ProviderClaudeCode}),
 	})
 	if err != nil {
@@ -446,20 +431,20 @@ func TestCountAffected_ProviderFilterNarrowsCardCountsIncludingLegacyAlias(t *te
 	if result.AffectedSessions != 2 {
 		t.Errorf("AffectedSessions = %d, want 2 (claude-code + legacy 'Claude Code', not codex)", result.AffectedSessions)
 	}
-	if result.AffectedCards["session_card_tokens"] != 2 {
-		t.Errorf("AffectedCards[tokens] = %d, want 2", result.AffectedCards["session_card_tokens"])
+	if result.AffectedCards["session_card_tokens_v2"] != 2 {
+		t.Errorf("AffectedCards[tokens] = %d, want 2", result.AffectedCards["session_card_tokens_v2"])
 	}
 
 	// No provider filter → all three.
 	all, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: start,
-		CardTypes: []string{"session_card_tokens"},
+		CardTypes: []string{"session_card_tokens_v2"},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected (no filter): %v", err)
 	}
-	if all.AffectedSessions != 3 || all.AffectedCards["session_card_tokens"] != 3 {
-		t.Errorf("unfiltered = %d sessions / %d cards, want 3 / 3", all.AffectedSessions, all.AffectedCards["session_card_tokens"])
+	if all.AffectedSessions != 3 || all.AffectedCards["session_card_tokens_v2"] != 3 {
+		t.Errorf("unfiltered = %d sessions / %d cards, want 3 / 3", all.AffectedSessions, all.AffectedCards["session_card_tokens_v2"])
 	}
 }
 
@@ -479,7 +464,7 @@ func TestExecute_ProviderFilterScopesCardDeletes(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB}
 	res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   time.Now().UTC().Add(-4 * time.Hour),
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		Providers:   models.ExpandWithAliases([]string{models.ProviderCodex}),
 		AdminUserID: admin.ID,
 		Reason:      "codex only",
@@ -493,7 +478,7 @@ func TestExecute_ProviderFilterScopesCardDeletes(t *testing.T) {
 
 	countTokens := func(sid string) int {
 		var n int
-		if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens WHERE session_id = $1`, sid).Scan(&n); err != nil {
+		if err := env.DB.QueryRow(env.Ctx, `SELECT COUNT(*) FROM session_card_tokens_v2 WHERE session_id = $1`, sid).Scan(&n); err != nil {
 			t.Fatalf("count tokens: %v", err)
 		}
 		return n
@@ -577,7 +562,7 @@ func TestCountAffected_UnionOfCardAndTitleSessions(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB}
 	result, err := store.CountAffected(context.Background(), dbadmincardinvalidations.CountRequest{
 		StartDate: time.Now().UTC().Add(-4 * time.Hour),
-		CardTypes: []string{"session_card_tokens", analytics.SessionTitleInvalidationTarget},
+		CardTypes: []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
 	})
 	if err != nil {
 		t.Fatalf("CountAffected: %v", err)
@@ -585,8 +570,8 @@ func TestCountAffected_UnionOfCardAndTitleSessions(t *testing.T) {
 	if result.AffectedSessions != 3 {
 		t.Errorf("AffectedSessions = %d, want 3 (distinct union)", result.AffectedSessions)
 	}
-	if result.AffectedCards["session_card_tokens"] != 2 {
-		t.Errorf("AffectedCards[tokens] = %d, want 2", result.AffectedCards["session_card_tokens"])
+	if result.AffectedCards["session_card_tokens_v2"] != 2 {
+		t.Errorf("AffectedCards[tokens] = %d, want 2", result.AffectedCards["session_card_tokens_v2"])
 	}
 	if result.AffectedCards[analytics.SessionTitleInvalidationTarget] != 2 {
 		t.Errorf("AffectedCards[session_title] = %d, want 2", result.AffectedCards[analytics.SessionTitleInvalidationTarget])
@@ -611,7 +596,7 @@ func TestExecute_SessionTitleMarksOnlyCandidatesAndAudits(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB, BatchSize: 1}
 	res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   time.Now().UTC().Add(-4 * time.Hour),
-		CardTypes:   []string{"session_card_tokens", analytics.SessionTitleInvalidationTarget},
+		CardTypes:   []string{"session_card_tokens_v2", analytics.SessionTitleInvalidationTarget},
 		AdminUserID: admin.ID,
 		Reason:      "codex title repair",
 	})
@@ -624,7 +609,7 @@ func TestExecute_SessionTitleMarksOnlyCandidatesAndAudits(t *testing.T) {
 	if got := res.Result.AffectedCards[analytics.SessionTitleInvalidationTarget]; got != 1 {
 		t.Errorf("AffectedCards[session_title] = %d, want 1", got)
 	}
-	if got := res.Result.AffectedCards["session_card_tokens"]; got != 2 {
+	if got := res.Result.AffectedCards["session_card_tokens_v2"]; got != 2 {
 		t.Errorf("AffectedCards[tokens] = %d, want 2", got)
 	}
 
@@ -646,7 +631,7 @@ func TestExecute_SessionTitleMarksOnlyCandidatesAndAudits(t *testing.T) {
 		t.Fatalf("audit rows = %d, want 2", len(rows))
 	}
 	for _, r := range rows {
-		if len(r.CardTypes) != 2 || r.CardTypes[0] != "session_card_tokens" || r.CardTypes[1] != analytics.SessionTitleInvalidationTarget {
+		if len(r.CardTypes) != 2 || r.CardTypes[0] != "session_card_tokens_v2" || r.CardTypes[1] != analytics.SessionTitleInvalidationTarget {
 			t.Errorf("audit card_types = %v, want exactly as submitted", r.CardTypes)
 		}
 	}
@@ -684,8 +669,8 @@ func TestExecute_RejectsInvalidRequestBeforeSQL(t *testing.T) {
 	}{
 		{"empty targets", nil, "ok", "card_types must be non-empty"},
 		{"unknown target", []string{"sessions; DROP TABLE sessions"}, "ok", "unknown card_type: sessions; DROP TABLE sessions"},
-		{"empty reason", []string{"session_card_tokens"}, "", "reason must be non-empty"},
-		{"whitespace-only reason", []string{"session_card_tokens"}, " \t\n", "reason must be non-empty"},
+		{"empty reason", []string{"session_card_tokens_v2"}, "", "reason must be non-empty"},
+		{"whitespace-only reason", []string{"session_card_tokens_v2"}, " \t\n", "reason must be non-empty"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -721,7 +706,7 @@ func TestListRecent_LimitAndDefault(t *testing.T) {
 	store := &dbadmincardinvalidations.Store{DB: env.DB}
 	if _, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   time.Now().UTC().Add(-2 * time.Hour),
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		AdminUserID: admin.ID,
 		Reason:      "limit test",
 	}); err != nil {
@@ -766,7 +751,7 @@ func TestListByCorrelationID_FiltersToOneRun(t *testing.T) {
 	res, err := store.Execute(context.Background(), dbadmincardinvalidations.ExecuteRequest{
 		StartDate:   start,
 		EndDate:     &end,
-		CardTypes:   []string{"session_card_tokens"},
+		CardTypes:   []string{"session_card_tokens_v2"},
 		AdminUserID: admin.ID,
 		Reason:      "filter test",
 	})

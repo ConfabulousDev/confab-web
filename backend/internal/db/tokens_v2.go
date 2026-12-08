@@ -12,10 +12,9 @@ import "fmt"
 //   - aggregating INNER-JOIN callers that need a number wrap it as
 //     COALESCE(<expr>, '0')::numeric for SUM / ORDER BY / comparison.
 //
-// 37cg centralized this so the cost readers migrated off the flat
-// session_card_tokens (v1) table — session list, org analytics, the Trends
-// costliest-sessions card — share one source of truth for the JSONB key and
-// never drift on its spelling.
+// 37cg centralized this so the cost readers — session list, org analytics, the
+// Trends costliest-sessions card — share one source of truth for the JSONB key
+// and never drift on its spelling.
 func V2TotalCostExpr(alias string) string {
 	return v2DataKeyExpr(alias, "total_cost_usd")
 }
@@ -35,10 +34,9 @@ func v2DataKeyExpr(alias, key string) string {
 // callers wrap each as COALESCE(<expr>, '0')::bigint for SUM.
 //
 // pjnz added total_cache_creation / total_cache_read to TokensV2Data (mirroring
-// the existing total_input / total_output scalars) so the Trends daily
-// time-series reader could move off the flat v1 session_card_tokens table — it
-// sums these four counts plus cost per day. The counts are provider-agnostic
-// session scalars that reproduce the v1 flat columns exactly.
+// the existing total_input / total_output scalars) for the Trends daily
+// time-series reader, which sums these four counts plus cost per day. The
+// counts are provider-agnostic session scalars.
 func V2TotalInputExpr(alias string) string {
 	return v2DataKeyExpr(alias, "total_input")
 }

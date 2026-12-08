@@ -174,12 +174,6 @@ func computeOpenCodeTokens(log *slog.Logger, out *ComputeResult, rollouts [][]*O
 		}
 	}
 
-	out.InputTokens = totalInput
-	out.OutputTokens = totalOutput
-	out.CacheReadTokens = totalCacheRead
-	out.CacheCreationTokens = totalCacheWrite
-	out.EstimatedCostUSD = totalCost
-
 	out.TokensV2 = &TokensV2Data{
 		TotalCostUSD:       totalCost.String(),
 		TotalInput:         totalInput,

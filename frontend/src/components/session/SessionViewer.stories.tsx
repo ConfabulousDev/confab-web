@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SessionDetail, AssistantMessage, UserMessage, TranscriptLine } from '@/types';
 import type { SessionAnalytics, GitHubLink } from '@/services/api';
 import type { RawCodexLine } from '@/schemas/codexTranscript';
-import { makeSessionDetailFixture } from '@/test-fixtures/session';
+import { makeSessionDetailFixture, makeTokensV2Fixture } from '@/test-fixtures/session';
 import {
   agentToolUse,
   asyncAgentResult,
@@ -169,7 +169,8 @@ const mockMessages: TranscriptLine[] = [
   mockAssistantMessage2,
 ];
 
-// Helper to create analytics with both legacy and cards format
+// Helper to create analytics with both legacy and cards format. Serves a
+// tokens_v2 card (the sole tokens card) built from the base totals.
 function createAnalytics(base: {
   computed_at: string;
   computed_lines: number;
@@ -205,10 +206,7 @@ function createAnalytics(base: {
   return {
     ...base,
     cards: {
-      tokens: {
-        ...base.tokens,
-        estimated_usd: base.cost.estimated_usd,
-      },
+      tokens_v2: makeTokensV2Fixture('claude-code', 'sonnet-4', base.tokens, base.cost.estimated_usd),
       session: {
         // Message counts
         total_messages: totalMessages,

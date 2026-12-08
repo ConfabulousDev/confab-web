@@ -10,7 +10,6 @@ import (
 // invalidation feature can operate on. Used for request validation and as the driver
 // for per-table DELETE statements during an invalidation run.
 var AllCardTableNames = []string{
-	"session_card_tokens",
 	"session_card_tokens_v2",
 	"session_card_session",
 	"session_card_tools",
@@ -106,10 +105,9 @@ type TokensV2Data struct {
 // — a token-less session is written with empty Data, mirroring the Workflows
 // card's "always written, empty for N/A sessions" pattern. It is served
 // (ToResponse) only when it has provider data, so token-less API responses are
-// unchanged. As of pjnz it is the sole tokens card: it replaced the retired flat
-// v1 tokens card as the source for every per-session cost/token reader, and its
-// top-level scalars (total_input/total_output/total_cache_creation/
-// total_cache_read/total_cost_usd) reproduce the v1 flat columns exactly.
+// unchanged. It is the sole tokens card: its top-level scalars (total_input/
+// total_output/total_cache_creation/total_cache_read/total_cost_usd) are the
+// source for every per-session cost/token reader.
 type TokensV2CardRecord struct {
 	SessionID  string       `json:"session_id"`
 	Version    int          `json:"version"`
@@ -300,23 +298,11 @@ type Cards struct {
 	AgentsAndSkills *AgentsAndSkillsCardRecord
 	Redactions      *RedactionsCardRecord
 	Workflows       *WorkflowsCardRecord
-
-	// Per-card computation errors (graceful degradation)
-	CardErrors map[string]string
 }
 
 // =============================================================================
 // API response types (returned in JSON)
 // =============================================================================
-
-// TokensCardData is the API response format for the tokens card (includes cost).
-type TokensCardData struct {
-	Input         int64  `json:"input"`
-	Output        int64  `json:"output"`
-	CacheCreation int64  `json:"cache_creation"`
-	CacheRead     int64  `json:"cache_read"`
-	EstimatedUSD  string `json:"estimated_usd"` // Decimal as string for precision
-}
 
 // SessionCardData is the API response format for the session card (includes compaction and message breakdown).
 // Note: Turn counts are in the Conversation card.

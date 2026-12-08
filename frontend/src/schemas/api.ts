@@ -191,23 +191,12 @@ const CompactionInfoSchema = z.object({
   avg_time_ms: z.number().nullable().optional(),
 });
 
-// Card data schemas for the new cards-based format
-// Tokens card includes cost info (consolidated from previous separate cost card)
-const TokensCardDataSchema = z.object({
-  input: z.number(),
-  output: z.number(),
-  cache_creation: z.number(),
-  cache_read: z.number(),
-  estimated_usd: z.string().refine((s) => /^-?\d+(\.\d+)?$/.test(s), { message: 'Invalid decimal' }), // Consolidated from cost card
-  // Fast mode breakdown (only present when fast mode was used)
-  fast_turns: z.number().optional(),
-  fast_cost_usd: z.string().optional(),
-});
-
+// Card data schemas for the cards-based format
 // tokens_v2: hierarchical per-provider per-model breakdown. Built for all
 // providers (7eje): Claude/Codex key by_provider on the canonical agent id with
 // getModelFamily families (fast under "<family> · fast"); OpenCode keys by vendor.
-// Supersedes the flat tokens card on the session page when present.
+// The sole session tokens card; the backend serves it only when it carries
+// provider data (absent for token-less and Cursor sessions).
 const TokensV2ModelSchema = z.object({
   input: z.number(),
   output: z.number(),
@@ -365,9 +354,8 @@ const SmartRecapQuotaInfoSchema = z.object({
 
 // Cards map schema - extensible for future cards
 // All fields optional to handle empty analytics (session with no transcript)
-// Note: cost is now part of tokens card, compaction is now part of session card
+// Note: cost is part of the tokens_v2 card, compaction is part of the session card
 const AnalyticsCardsSchema = z.object({
-  tokens: TokensCardDataSchema.optional(),
   tokens_v2: TokensV2CardDataSchema.optional(),
   session: SessionCardDataSchema.optional(),
   tools: ToolsCardDataSchema.optional(),
@@ -388,8 +376,8 @@ export const SessionAnalyticsSchema = z.object({
   compaction: CompactionInfoSchema,
   // New cards-based format (optional for empty analytics)
   cards: AnalyticsCardsSchema.optional().nullable(),
-  // Per-card computation errors (graceful degradation)
-  // Maps card key (e.g., "tokens", "session") to error message
+  // Per-card errors (graceful degradation): maps card key to error message.
+  // Only "smart_recap" is set today (a failed recap generation).
   card_errors: z.record(z.string(), z.string()).optional().nullable(),
   // Smart recap quota (only present if feature is enabled, owner only)
   smart_recap_quota: SmartRecapQuotaInfoSchema.optional().nullable(),
@@ -642,7 +630,6 @@ export type CreateAPIKeyResponse = z.infer<typeof CreateAPIKeyResponseSchema>;
 export type CreateShareResponse = z.infer<typeof CreateShareResponseSchema>;
 export type GitHubLink = z.infer<typeof GitHubLinkSchema>;
 export type GitHubLinksResponse = z.infer<typeof GitHubLinksResponseSchema>;
-export type TokensCardData = z.infer<typeof TokensCardDataSchema>;
 export type SessionCardData = z.infer<typeof SessionCardDataSchema>;
 export type ToolsCardData = z.infer<typeof ToolsCardDataSchema>;
 export type CodeActivityCardData = z.infer<typeof CodeActivityCardDataSchema>;

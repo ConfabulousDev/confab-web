@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -227,21 +229,21 @@ func prepareStats(cardStats map[string]any) string {
 	var sb strings.Builder
 	sb.WriteString("<session_stats>\n")
 
-	// Tokens card
-	if tokens, ok := cardStats["tokens"].(TokensCardData); ok {
+	// Tokens card (tokens_v2 session totals)
+	if tokens, ok := cardStats["tokens_v2"].(TokensV2Data); ok {
 		sb.WriteString("  <tokens>\n")
-		sb.WriteString(fmt.Sprintf("    <input>%d</input>\n", tokens.Input))
-		sb.WriteString(fmt.Sprintf("    <output>%d</output>\n", tokens.Output))
-		if tokens.EstimatedUSD != "" && tokens.EstimatedUSD != "0.00" {
-			sb.WriteString(fmt.Sprintf("    <cost_usd>%s</cost_usd>\n", tokens.EstimatedUSD))
+		sb.WriteString(fmt.Sprintf("    <input>%d</input>\n", tokens.TotalInput))
+		sb.WriteString(fmt.Sprintf("    <output>%d</output>\n", tokens.TotalOutput))
+		if cost, err := decimal.NewFromString(tokens.TotalCostUSD); err == nil && !cost.IsZero() {
+			sb.WriteString(fmt.Sprintf("    <cost_usd>%s</cost_usd>\n", tokens.TotalCostUSD))
 		}
-		if tokens.CacheRead > 0 || tokens.CacheCreation > 0 {
+		if tokens.TotalCacheRead > 0 || tokens.TotalCacheCreation > 0 {
 			// Cache hit rate = CacheRead / (CacheRead + Input)
 			// This represents the fraction of input tokens that came from cache
 			// Only note when below 95% - high cache hit rates are normal for Claude Code
-			totalInputTokens := tokens.CacheRead + tokens.Input
+			totalInputTokens := tokens.TotalCacheRead + tokens.TotalInput
 			if totalInputTokens > 0 {
-				cacheHitRate := float64(tokens.CacheRead) / float64(totalInputTokens) * 100
+				cacheHitRate := float64(tokens.TotalCacheRead) / float64(totalInputTokens) * 100
 				if cacheHitRate < 95 {
 					sb.WriteString(fmt.Sprintf("    <cache_hit_rate_percent>%.1f</cache_hit_rate_percent>\n", cacheHitRate))
 				}

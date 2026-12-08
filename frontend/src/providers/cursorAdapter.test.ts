@@ -156,8 +156,8 @@ describe('cursorAdapter.calculateMessageCost', () => {
   });
 });
 
-// Cursor defines its own tokensCostTooltip but, like OpenCode, neither
-// extendCostTooltip nor tokensFastTooltip (no fast tier, no cost data).
+// Cursor defines its own tokensCostTooltip but, like OpenCode, not
+// extendCostTooltip (no cost data).
 describe('cursorAdapter Tokens-card tooltips', () => {
   it('defines a cost tooltip string', () => {
     expect(typeof cursorAdapter.tokensCostTooltip).toBe('string');
@@ -166,9 +166,5 @@ describe('cursorAdapter Tokens-card tooltips', () => {
 
   it('does not define extendCostTooltip (★)', () => {
     expect(cursorAdapter.extendCostTooltip).toBeUndefined();
-  });
-
-  it('does not define tokensFastTooltip (★)', () => {
-    expect(cursorAdapter.tokensFastTooltip).toBeUndefined();
   });
 });

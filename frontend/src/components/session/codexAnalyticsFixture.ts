@@ -12,9 +12,10 @@
 //
 // Imported by SessionViewer.stories.tsx and SessionSummaryPanel.stories.tsx
 // so both `CodexSession` stories stay in sync without circular imports
-// (this file imports only types).
+// (this file imports only types and the dependency-free test-fixtures helper).
 
 import type { SessionAnalytics } from '@/schemas/api';
+import { makeTokensV2Fixture } from '@/test-fixtures/session';
 
 export function buildCodexAnalyticsFixture(): SessionAnalytics {
   return {
@@ -24,13 +25,12 @@ export function buildCodexAnalyticsFixture(): SessionAnalytics {
     cost: { estimated_usd: '0.0125' },
     compaction: { auto: 1, manual: 0, avg_time_ms: null },
     cards: {
-      tokens: {
-        input: 800,
-        output: 200,
-        cache_creation: 0,
-        cache_read: 200,
-        estimated_usd: '0.0125',
-      },
+      tokens_v2: makeTokensV2Fixture(
+        'codex',
+        'gpt-5',
+        { input: 800, output: 200, cache_creation: 0, cache_read: 200 },
+        '0.0125',
+      ),
       session: {
         total_messages: 8,
         user_messages: 2,

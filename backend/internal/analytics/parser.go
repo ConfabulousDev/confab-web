@@ -87,18 +87,18 @@ type CompactMetadata struct {
 
 // ContentBlock represents a content block in assistant messages.
 type ContentBlock struct {
-	Type          string         `json:"type"`                    // "text", "tool_use", "thinking", etc.
-	Name          string         `json:"name,omitempty"`          // Tool name (for tool_use)
-	ID            string         `json:"id,omitempty"`            // Tool use ID (for tool_use)
-	Input         map[string]any `json:"input,omitempty"`         // Tool input parameters (for tool_use)
-	ToolUseID     string         `json:"tool_use_id,omitempty"`   // Reference to tool_use ID (for tool_result)
-	IsError       bool           `json:"is_error,omitempty"`      // For tool_result blocks
-	ToolUseResult *ToolUseResult `json:"toolUseResult,omitempty"` // For tool_result blocks (agent results)
+	Type      string         `json:"type"`                  // "text", "tool_use", "thinking", etc.
+	Name      string         `json:"name,omitempty"`        // Tool name (for tool_use)
+	ID        string         `json:"id,omitempty"`          // Tool use ID (for tool_use)
+	Input     map[string]any `json:"input,omitempty"`       // Tool input parameters (for tool_use)
+	ToolUseID string         `json:"tool_use_id,omitempty"` // Reference to tool_use ID (for tool_result)
+	IsError   bool           `json:"is_error,omitempty"`    // For tool_result blocks
 }
 
-// ToolUseResult contains metadata from tool executions, embedded in tool_result
-// content blocks. Subagent/Task results carry the agent fields; Bash results
-// (Claude Code >= 2.1.143) carry the Bash fields below.
+// ToolUseResult is the line-level toolUseResult metadata on a user message that
+// carries a tool result, decoded by plain JSON unmarshalling in ParseLine.
+// Subagent/Task results carry the agent fields; Bash results (Claude Code >=
+// 2.1.143) carry the Bash fields below.
 type ToolUseResult struct {
 	AgentID           string      `json:"agentId,omitempty"`           // Subagent identifier (present for agent results)
 	Usage             *TokenUsage `json:"usage,omitempty"`             // Cumulative token usage for the agent
@@ -207,10 +207,6 @@ func (l *TranscriptLine) GetContentBlocks() []ContentBlock {
 		}
 		if isErr, ok := blockMap["is_error"].(bool); ok {
 			block.IsError = isErr
-		}
-		// Parse toolUseResult for tool_result blocks (contains agent usage data)
-		if tur, ok := blockMap["toolUseResult"].(map[string]any); ok {
-			block.ToolUseResult = parseToolUseResult(tur)
 		}
 		blocks = append(blocks, block)
 	}
@@ -346,93 +342,4 @@ func (l *TranscriptLine) GetAgentResults() []*ToolUseResult {
 	}
 
 	return nil
-}
-
-// parseToolUseResult extracts ToolUseResult from a map.
-func parseToolUseResult(m map[string]any) *ToolUseResult {
-	result := &ToolUseResult{}
-
-	if agentID, ok := m["agentId"].(string); ok {
-		result.AgentID = agentID
-	}
-	if totalTokens, ok := m["totalTokens"].(float64); ok {
-		result.TotalTokens = int64(totalTokens)
-	}
-	if totalToolUseCount, ok := m["totalToolUseCount"].(float64); ok {
-		result.TotalToolUseCount = int(totalToolUseCount)
-	}
-
-	// Bash tool result fields (CC >= 2.1.143). Hand-extracted like the rest of
-	// this function — struct json tags do nothing here, so each field needs its
-	// own assertion block.
-	if interrupted, ok := m["interrupted"].(bool); ok {
-		result.Interrupted = interrupted
-	}
-	if isImage, ok := m["isImage"].(bool); ok {
-		result.IsImage = isImage
-	}
-	if noOutputExpected, ok := m["noOutputExpected"].(bool); ok {
-		result.NoOutputExpected = noOutputExpected
-	}
-	if rci, ok := m["returnCodeInterpretation"].(string); ok {
-		result.ReturnCodeInterpretation = rci
-	}
-	if path, ok := m["persistedOutputPath"].(string); ok {
-		result.PersistedOutputPath = path
-	}
-	if size, ok := m["persistedOutputSize"].(float64); ok {
-		result.PersistedOutputSize = int64(size)
-	}
-
-	// Parse usage sub-object
-	if usageMap, ok := m["usage"].(map[string]any); ok {
-		result.Usage = &TokenUsage{}
-		if v, ok := usageMap["input_tokens"].(float64); ok {
-			result.Usage.InputTokens = int64(v)
-		}
-		if v, ok := usageMap["output_tokens"].(float64); ok {
-			result.Usage.OutputTokens = int64(v)
-		}
-		if v, ok := usageMap["cache_creation_input_tokens"].(float64); ok {
-			result.Usage.CacheCreationInputTokens = int64(v)
-		}
-		if v, ok := usageMap["cache_read_input_tokens"].(float64); ok {
-			result.Usage.CacheReadInputTokens = int64(v)
-		}
-		// The subagent path is hand-parsed (not json-tag unmarshalled), so the
-		// nested cache_creation tier object needs explicit extraction (rd9v).
-		if ccMap, ok := usageMap["cache_creation"].(map[string]any); ok {
-			cc := &CacheCreationBreakdown{}
-			if v, ok := ccMap["ephemeral_5m_input_tokens"].(float64); ok {
-				cc.Ephemeral5m = int64(v)
-			}
-			if v, ok := ccMap["ephemeral_1h_input_tokens"].(float64); ok {
-				cc.Ephemeral1h = int64(v)
-			}
-			result.Usage.CacheCreation = cc
-		}
-		if v, ok := usageMap["speed"].(string); ok {
-			result.Usage.Speed = v
-		}
-		if stuMap, ok := usageMap["server_tool_use"].(map[string]any); ok {
-			result.Usage.ServerToolUse = parseServerToolUse(stuMap)
-		}
-	}
-
-	return result
-}
-
-// parseServerToolUse extracts ServerToolUse from a map.
-func parseServerToolUse(m map[string]any) *ServerToolUse {
-	stu := &ServerToolUse{}
-	if v, ok := m["web_search_requests"].(float64); ok {
-		stu.WebSearchRequests = int(v)
-	}
-	if v, ok := m["web_fetch_requests"].(float64); ok {
-		stu.WebFetchRequests = int(v)
-	}
-	if v, ok := m["code_execution_requests"].(float64); ok {
-		stu.CodeExecutionRequests = int(v)
-	}
-	return stu
 }

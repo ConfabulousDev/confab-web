@@ -3,8 +3,11 @@ import type { SessionAnalytics, GitHubLink } from '@/schemas/api';
 import SessionSummaryPanel from './SessionSummaryPanel';
 import { buildCodexAnalyticsFixture } from './codexAnalyticsFixture';
 import { buildCursorAnalyticsFixture } from './cursorAnalyticsFixture';
+import { makeTokensV2Fixture } from '@/test-fixtures/session';
 
-// Helper to create analytics with both legacy and cards format
+// Helper to create analytics with both legacy and cards format. Like the
+// backend, it serves a tokens_v2 card (single claude-code provider, one model)
+// only when the session has token usage.
 function createAnalytics(base: {
   computed_at: string;
   computed_lines: number;
@@ -49,14 +52,15 @@ function createAnalytics(base: {
   const totalMessages = base.session?.total_messages ?? (userTurns + assistantTurns) * 5;
   const userMessages = base.session?.user_messages ?? userTurns * 3;
   const assistantMessages = base.session?.assistant_messages ?? totalMessages - userMessages;
+  const { input, output, cache_creation, cache_read } = base.tokens;
+  const hasTokens = input + output + cache_creation + cache_read > 0;
 
   return {
     ...base,
     cards: {
-      tokens: {
-        ...base.tokens,
-        estimated_usd: base.cost.estimated_usd,
-      },
+      tokens_v2: hasTokens
+        ? makeTokensV2Fixture('claude-code', 'sonnet-4', base.tokens, base.cost.estimated_usd)
+        : undefined,
       session: {
         // Message counts
         total_messages: totalMessages,
@@ -618,7 +622,7 @@ export const CodexSession: Story = {
  * (empty by_provider is omitted from the wire), null durations (no timestamps),
  * Cursor's own tool names, and no smart_recap. Shows a subtle muted note (2qwe)
  * right after the Smart Recap card explaining the unmeasured token/cost/timing
- * metrics, plus "Not available" placeholders instead of misleading $0.00.
+ * metrics, and no Tokens card (rather than a misleading $0.00).
  * See cursorAnalyticsFixture.ts for the full per-field rationale.
  */
 export const CursorSession: Story = {

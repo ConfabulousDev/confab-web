@@ -622,9 +622,8 @@ func TestPrecomputeRegularCards_UpdatesExistingCards(t *testing.T) {
 // =============================================================================
 
 // insertTokensCard inserts a tokens_v2 card with the given version and line
-// count. pjnz retired the flat v1 session_card_tokens card and pointed the
-// precompute staleness gate at session_card_tokens_v2, so the tokens card whose
-// version/line drives staleness here is the v2 card.
+// count: the tokens card whose version/line drives the precompute staleness
+// gate.
 func insertTokensCard(t *testing.T, env *testutil.TestEnvironment, sessionID string, version int, upToLine int64) {
 	t.Helper()
 

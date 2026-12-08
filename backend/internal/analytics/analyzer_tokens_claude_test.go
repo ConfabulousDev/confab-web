@@ -44,9 +44,9 @@ func TestTokensAnalyzer_FilelessSubagentPricedAtMainModel(t *testing.T) {
 	wantAgent := CalculateTotalCost(sonnet, &TokenUsage{InputTokens: agentInput, OutputTokens: agentOutput})
 	want := wantMain.Add(wantAgent)
 
-	if !result.EstimatedCostUSD.Equal(want) {
+	if !v2Tot(result.TokensV2).Cost.Equal(want) {
 		t.Errorf("EstimatedCostUSD = %s, want %s (main + file-less sub-agent priced at sonnet, not $0)",
-			result.EstimatedCostUSD, want)
+			v2Tot(result.TokensV2).Cost, want)
 	}
 	if !wantAgent.IsPositive() {
 		t.Fatal("test misconfigured: expected sub-agent cost should be > 0")
@@ -96,11 +96,11 @@ func TestTokensAnalyzer_IncludesWorkflowAgentTokens(t *testing.T) {
 	}
 
 	// Main (100/50) + workflow agent (200/100).
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300 (main 100 + workflow agent 200)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300 (main 100 + workflow agent 200)", v2Tot(result.TokensV2).Input)
 	}
-	if result.OutputTokens != 150 {
-		t.Errorf("OutputTokens = %d, want 150 (main 50 + workflow agent 100)", result.OutputTokens)
+	if v2Tot(result.TokensV2).Output != 150 {
+		t.Errorf("TotalOutput = %d, want 150 (main 50 + workflow agent 100)", v2Tot(result.TokensV2).Output)
 	}
 
 	// The agent's cost must be folded into the headline total: dropping the
@@ -113,17 +113,17 @@ func TestTokensAnalyzer_IncludesWorkflowAgentTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Analyze main-only: %v", err)
 	}
-	if !result.EstimatedCostUSD.GreaterThan(mainOnlyResult.EstimatedCostUSD) {
+	if !v2Tot(result.TokensV2).Cost.GreaterThan(v2Tot(mainOnlyResult.TokensV2).Cost) {
 		t.Errorf("EstimatedCostUSD %s not greater than main-only %s; workflow agent cost was not included",
-			result.EstimatedCostUSD, mainOnlyResult.EstimatedCostUSD)
+			v2Tot(result.TokensV2).Cost, v2Tot(mainOnlyResult.TokensV2).Cost)
 	}
 }
 
 // TestTokensAnalyzer_V2Tree is the 7eje contract: the Claude TokensAnalyzer must
 // build a per-provider → per-model tokens_v2 tree under the canonical agent id
 // "claude-code", keyed by getModelFamily() families, with fast turns split into a
-// "<family> · fast" key, and a TotalCostUSD that reconciles exactly with the flat
-// EstimatedCostUSD.
+// "<family> · fast" key, and a TotalCostUSD that reconciles exactly with the
+// per-model leaf costs.
 func TestTokensAnalyzer_V2Tree(t *testing.T) {
 	jsonl := makeAssistantMessageFull("a1", "2025-01-01T00:00:01Z", "claude-sonnet-4-20241022", 100, 50, 0, 0,
 		[]map[string]any{makeTextBlock("sonnet normal")}) + "\n" +
@@ -179,11 +179,7 @@ func TestTokensAnalyzer_V2Tree(t *testing.T) {
 		t.Errorf("TotalOutput = %d, want 300", v2.TotalOutput)
 	}
 
-	// Reconciliation: the v2 tree total must equal the flat card cost exactly.
-	if v2.TotalCostUSD != result.EstimatedCostUSD.String() {
-		t.Errorf("TotalCostUSD = %s, want %s (must reconcile with flat EstimatedCostUSD)",
-			v2.TotalCostUSD, result.EstimatedCostUSD.String())
-	}
+	requireV2CostReconciles(t, v2)
 
 	// The fast key carries the 6× cost: it must exceed the same-token non-fast
 	// sonnet entry scaled up (300/100 input → already 3× tokens, ×6 fast > 3×).
@@ -195,9 +191,8 @@ func TestTokensAnalyzer_V2Tree(t *testing.T) {
 
 // TestTokensAnalyzer_V2Tree_CacheTotals is the pjnz contract: the v2 tree must
 // expose top-level total_cache_creation / total_cache_read scalars that sum the
-// per-model CacheWrite (= cache creation) and CacheRead leaves, reproducing the
-// flat v1 card's cache_creation_tokens / cache_read_tokens columns exactly. The
-// Trends daily time-series reads these scalars after v1 retirement.
+// per-model CacheWrite (= cache creation) and CacheRead leaves. The Trends daily
+// time-series reads these scalars.
 func TestTokensAnalyzer_V2Tree_CacheTotals(t *testing.T) {
 	// Two models, each with distinct cache creation/read counts.
 	jsonl := makeAssistantMessageFull("a1", "2025-01-01T00:00:01Z", "claude-sonnet-4-20241022", 100, 50, 10, 20,
@@ -225,18 +220,11 @@ func TestTokensAnalyzer_V2Tree_CacheTotals(t *testing.T) {
 	if v2.TotalCacheRead != 60 {
 		t.Errorf("TotalCacheRead = %d, want 60 (sum of per-model CacheRead leaves)", v2.TotalCacheRead)
 	}
-	// Must reproduce the flat card's cache columns exactly.
-	if v2.TotalCacheCreation != result.CacheCreationTokens {
-		t.Errorf("TotalCacheCreation = %d, want %d (== flat CacheCreationTokens)", v2.TotalCacheCreation, result.CacheCreationTokens)
-	}
-	if v2.TotalCacheRead != result.CacheReadTokens {
-		t.Errorf("TotalCacheRead = %d, want %d (== flat CacheReadTokens)", v2.TotalCacheRead, result.CacheReadTokens)
-	}
 }
 
 // TestTokensAnalyzer_V2Tree_UnknownModelBucket pins the empty/unrecognized-model
 // edge (7eje decision F): such usage lands under the "" family key with tokens
-// counted and $0 cost, keeping the v2 totals equal to the flat card's totals.
+// counted and $0 cost.
 func TestTokensAnalyzer_V2Tree_UnknownModelBucket(t *testing.T) {
 	jsonl := makeAssistantMessageFull("a1", "2025-01-01T00:00:01Z", "", 100, 50, 0, 0,
 		[]map[string]any{makeTextBlock("no model")}) + "\n"
@@ -259,9 +247,9 @@ func TestTokensAnalyzer_V2Tree_UnknownModelBucket(t *testing.T) {
 	if m.Input != 100 || m.Output != 50 {
 		t.Errorf("empty bucket input/output = %d/%d, want 100/50", m.Input, m.Output)
 	}
-	// Unpriced → $0, and the v2 total still reconciles with the flat total.
-	if result.TokensV2.TotalCostUSD != result.EstimatedCostUSD.String() {
-		t.Errorf("TotalCostUSD = %s, want %s", result.TokensV2.TotalCostUSD, result.EstimatedCostUSD.String())
+	// Unpriced → $0.
+	if m.CostUSD != "0" || result.TokensV2.TotalCostUSD != "0" {
+		t.Errorf("empty bucket cost / TotalCostUSD = %s / %s, want 0 / 0", m.CostUSD, result.TokensV2.TotalCostUSD)
 	}
 }
 
@@ -285,8 +273,8 @@ func TestTokensAnalyzer_V2Tree_NilWhenNoTokens(t *testing.T) {
 // TestTokensAnalyzer_V2Tree_ExcludesSynthetic pins the xz6g compute-time fix: a
 // "<synthetic>" assistant group (Claude's no-real-model sentinel) carrying usage
 // must NOT create a v2 model entry, even though it reaches accumulateV2. The real
-// model still surfaces, and the v2 total reconciles with the flat cost (synthetic
-// is unpriced → $0, so the flat total is unchanged).
+// model still surfaces, and the v2 total is the real model's cost alone
+// (synthetic is unpriced → $0).
 func TestTokensAnalyzer_V2Tree_ExcludesSynthetic(t *testing.T) {
 	jsonl := makeAssistantMessageFull("a1", "2025-01-01T00:00:01Z", "claude-opus-4-1-20250805", 200, 100, 0, 0,
 		[]map[string]any{makeTextBlock("opus normal")}) + "\n" +
@@ -315,11 +303,9 @@ func TestTokensAnalyzer_V2Tree_ExcludesSynthetic(t *testing.T) {
 	if len(prov.Models) != 1 {
 		t.Errorf("models = %d, want 1 (synthetic excluded): %+v", len(prov.Models), prov.Models)
 	}
-	// Synthetic is unpriced ($0), so the flat total is unchanged and the v2 tree
-	// total still reconciles with it exactly.
-	if result.TokensV2.TotalCostUSD != result.EstimatedCostUSD.String() {
-		t.Errorf("TotalCostUSD = %s, want %s (must reconcile with flat EstimatedCostUSD)",
-			result.TokensV2.TotalCostUSD, result.EstimatedCostUSD.String())
+	// Synthetic is unpriced ($0), so the total is the real model's cost alone.
+	if got, want := result.TokensV2.TotalCostUSD, prov.Models["opus-4-1"].CostUSD; got != want {
+		t.Errorf("TotalCostUSD = %s, want %s (the opus-4-1 cost alone)", got, want)
 	}
 }
 

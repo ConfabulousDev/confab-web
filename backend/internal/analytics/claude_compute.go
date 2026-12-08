@@ -25,12 +25,11 @@ type WorkflowInputs struct {
 // ComputeStreaming computes analytics by streaming agent files one at a time through all analyzers.
 // The main file is processed first, then each agent file from the provider is processed and discarded.
 // Peak memory: O(main) + O(largest single agent) instead of O(all agents).
-// Uses collect-errors pattern: individual card failures don't fail the whole computation.
 //
 // wf is optional: when non-nil, the WorkflowsAnalyzer is driven explicitly
 // alongside the generic processors (it is not a FileProcessor — see
 // analyzer_workflows.go).
-func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider AgentProvider, wf *WorkflowInputs) (*ComputeResult, error) {
+func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider AgentProvider, wf *WorkflowInputs) *ComputeResult {
 	// Session-scoped logger (upstream enriches it with session_id + provider) so
 	// any unknown-model pricing warning is traceable.
 	log := logger.Ctx(ctx)
@@ -70,7 +69,6 @@ func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 
 	// Phase 2: Stream agent files one at a time
 	agentFilesSeen := make(map[string]bool)
-	skippedAgentFiles := 0
 	validationErrorCount := len(main.ValidationErrors)
 
 	for {
@@ -80,7 +78,6 @@ func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 		}
 		if err != nil {
 			slog.Warn("agent provider error, skipping agent", "error", err)
-			skippedAgentFiles++
 			continue
 		}
 
@@ -123,12 +120,7 @@ func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 
 	return &ComputeResult{
 		// Tokens and cost
-		InputTokens:         tokens.InputTokens,
-		OutputTokens:        tokens.OutputTokens,
-		CacheCreationTokens: tokens.CacheCreationTokens,
-		CacheReadTokens:     tokens.CacheReadTokens,
-		EstimatedCostUSD:    tokens.EstimatedCostUSD,
-		TokensV2:            tokens.TokensV2,
+		TokensV2: tokens.TokensV2,
 
 		// Session
 		TotalMessages:       session.TotalMessages,
@@ -182,6 +174,5 @@ func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 
 		// Metadata
 		ValidationErrorCount: validationErrorCount,
-		SkippedAgentFiles:    skippedAgentFiles,
-	}, nil
+	}
 }

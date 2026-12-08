@@ -63,11 +63,11 @@ func TestComputeFromOpenCodeRollout_WithSubagents(t *testing.T) {
 	}
 
 	// Tokens sum across all rollouts.
-	if out.InputTokens != 2800 {
-		t.Errorf("InputTokens = %d, want 2800 (main 2000 + sub1 500 + sub2 300)", out.InputTokens)
+	if v2Tot(out.TokensV2).Input != 2800 {
+		t.Errorf("TotalInput = %d, want 2800 (main 2000 + sub1 500 + sub2 300)", v2Tot(out.TokensV2).Input)
 	}
-	if out.OutputTokens != 550 {
-		t.Errorf("OutputTokens = %d, want 550 (main 400 + sub1 100 + sub2 50)", out.OutputTokens)
+	if v2Tot(out.TokensV2).Output != 550 {
+		t.Errorf("TotalOutput = %d, want 550 (main 400 + sub1 100 + sub2 50)", v2Tot(out.TokensV2).Output)
 	}
 
 	// Session UserMessages includes subagent user msgs (Codex parity).
@@ -204,7 +204,7 @@ func TestMaterializeOpenCodeRollout_DownloadFailureSurfacesValidationError(t *te
 		t.Errorf("ValidationErrorCount = %d, want 1 (one subagent file failed)", result.ValidationErrorCount)
 	}
 	// Remaining rollouts still compute: main 100 + good sub 200 = 300 input.
-	if result.InputTokens != 300 {
-		t.Errorf("InputTokens = %d, want 300 (main 100 + good subagent 200; bad file dropped)", result.InputTokens)
+	if v2Tot(result.TokensV2).Input != 300 {
+		t.Errorf("TotalInput = %d, want 300 (main 100 + good subagent 200; bad file dropped)", v2Tot(result.TokensV2).Input)
 	}
 }
