@@ -32,7 +32,7 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 	// participates in AllValid and the staleness gate exactly like the other
 	// cards — mirroring the Workflows card's "always written, empty for N/A
 	// sessions" pattern.
-	tokensV2 := TokensV2Data{TotalCostUSD: "0", ByProvider: map[string]TokensV2Provider{}}
+	tokensV2 := emptyTokensV2()
 	if r.TokensV2 != nil {
 		tokensV2 = *r.TokensV2
 	}

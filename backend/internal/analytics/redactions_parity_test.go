@@ -103,10 +103,7 @@ func TestRedactionCountsMatchPreChangeImplementation_FileCollection(t *testing.T
 // same counts through the production path: claudeProvider.ComputeCards over a
 // rollout that streams agent files from a downloader.
 func TestRedactionCountsMatchPreChangeImplementation_StreamingRollout(t *testing.T) {
-	main, err := parseTranscriptFile(redactionParityMain(t), "")
-	if err != nil {
-		t.Fatalf("parse main: %v", err)
-	}
+	main := parseTranscriptFile(redactionParityMain(t), "")
 	agents := redactionParityAgents()
 	rollout := &claudeRollout{
 		main: main,

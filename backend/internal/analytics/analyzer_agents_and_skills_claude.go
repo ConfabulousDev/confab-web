@@ -87,13 +87,6 @@ func (a *AgentsAnalyzer) Result() *AgentsResult {
 	return &a.result
 }
 
-// Analyze processes the file collection and returns agent metrics.
-func (a *AgentsAnalyzer) Analyze(fc *FileCollection) (*AgentsResult, error) {
-	a.ProcessFile(fc.Main, true)
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
-}
-
 // =============================================================================
 // Skills
 // =============================================================================
@@ -178,11 +171,4 @@ func (a *SkillsAnalyzer) Finalize(hasAgentFile func(string) bool) {}
 // Result returns the accumulated skill metrics.
 func (a *SkillsAnalyzer) Result() *SkillsResult {
 	return &a.result
-}
-
-// Analyze processes the file collection and returns skill metrics.
-func (a *SkillsAnalyzer) Analyze(fc *FileCollection) (*SkillsResult, error) {
-	a.ProcessFile(fc.Main, true)
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
 }

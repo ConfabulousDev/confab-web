@@ -29,57 +29,11 @@ type TokensAnalyzer struct {
 	// provider) used to attribute unknown-model warnings. Nil on test/Analyze
 	// paths; pricingForModel falls back to the default logger.
 	log *slog.Logger
-	// byModel accumulates the per-model tokens_v2 breakdown, keyed by
-	// getModelFamily() family (fast turns under "<family> · fast"). Lazily
-	// initialized so a zero-value analyzer needs no constructor.
-	byModel map[string]*v2ModelAgg
-}
-
-// v2ModelAgg accumulates one model family's tokens + cost for the tokens_v2 tree.
-// reasoning stays 0 for Claude (its usage carries none) and is populated by Codex.
-type v2ModelAgg struct {
-	input, output, cacheCreation, cacheRead, reasoning int64
-	cost                                               decimal.Decimal
-}
-
-// buildV2Tree assembles a single-provider tokens_v2 tree from already-aggregated
-// per-model entries, keyed under the canonical agent id. Returns nil for a
-// token-less session so the card stays empty (unserved), matching the prior
-// Claude/Codex behavior. The two providers accumulate byModel at their own sites
-// (Claude in ProcessFile/Finalize, Codex in computeCodexTokens) — this only does
-// the mechanical map→tree assembly they shared.
-func buildV2Tree(providerID string, byModel map[string]*v2ModelAgg) *TokensV2Data {
-	if len(byModel) == 0 {
-		return nil
-	}
-	modelEntries := make(map[string]TokensV2Model, len(byModel))
-	var totalInput, totalOutput, totalCacheCreation, totalCacheRead int64
-	totalCost := decimal.Zero
-	for key, agg := range byModel {
-		modelEntries[key] = TokensV2Model{
-			Input:      agg.input,
-			Output:     agg.output,
-			CacheRead:  agg.cacheRead,
-			CacheWrite: agg.cacheCreation,
-			Reasoning:  agg.reasoning,
-			CostUSD:    agg.cost.String(),
-		}
-		totalInput += agg.input
-		totalOutput += agg.output
-		totalCacheCreation += agg.cacheCreation
-		totalCacheRead += agg.cacheRead
-		totalCost = totalCost.Add(agg.cost)
-	}
-	return &TokensV2Data{
-		TotalCostUSD:       totalCost.String(),
-		TotalInput:         totalInput,
-		TotalOutput:        totalOutput,
-		TotalCacheCreation: totalCacheCreation,
-		TotalCacheRead:     totalCacheRead,
-		ByProvider: map[string]TokensV2Provider{
-			providerID: {CostUSD: totalCost.String(), Models: modelEntries},
-		},
-	}
+	// byModel accumulates the per-model tokens_v2 breakdown under the
+	// claude-code provider, keyed by getModelFamily() family (fast turns under
+	// "<family> · fast"). Lazily initialized so a zero-value analyzer needs no
+	// constructor.
+	byModel map[v2Key]*v2ModelAgg
 }
 
 // accumulateV2 folds one group/agent's usage and cost into the per-model tree.
@@ -97,13 +51,9 @@ func (a *TokensAnalyzer) accumulateV2(model string, fast bool, usage *TokenUsage
 		key += fastModelKeySuffix
 	}
 	if a.byModel == nil {
-		a.byModel = make(map[string]*v2ModelAgg)
+		a.byModel = make(map[v2Key]*v2ModelAgg)
 	}
-	agg := a.byModel[key]
-	if agg == nil {
-		agg = &v2ModelAgg{}
-		a.byModel[key] = agg
-	}
+	agg := v2AggFor(a.byModel, v2Key{provider: models.ProviderClaudeCode, model: key})
 	agg.input += usage.InputTokens
 	agg.output += usage.OutputTokens
 	agg.cacheCreation += usage.CacheCreationInputTokens
@@ -163,16 +113,6 @@ func (a *TokensAnalyzer) Finalize(hasAgentFile func(string) bool) {
 // tree assembled from byModel. Idempotent: callers (claude_compute, Analyze) may
 // call it once after ProcessFile/Finalize have run.
 func (a *TokensAnalyzer) Result() *TokensResult {
-	a.result.TokensV2 = buildV2Tree(models.ProviderClaudeCode, a.byModel)
+	a.result.TokensV2 = buildV2Tree(a.byModel)
 	return &a.result
-}
-
-// Analyze processes the file collection and returns token metrics.
-func (a *TokensAnalyzer) Analyze(fc *FileCollection) (*TokensResult, error) {
-	a.ProcessFile(fc.Main, true)
-	for _, agent := range fc.Agents {
-		a.ProcessFile(agent, false)
-	}
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
 }

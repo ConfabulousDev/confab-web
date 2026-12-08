@@ -12,11 +12,34 @@ import (
 
 func mustParseTranscript(t *testing.T, content string) *TranscriptFile {
 	t.Helper()
-	tf, err := parseTranscriptFile([]byte(content), "")
-	if err != nil {
-		t.Fatalf("parseTranscriptFile returned error %v; one line must never abort the whole transcript", err)
+	return parseTranscriptFile([]byte(content), "")
+}
+
+// TestParseTranscriptFileParsesAMainTranscript pins the exported entry point
+// api/transcript_assembly.go uses: a main-file parse (no agent id) that never
+// fails, keeping bad lines as validation errors.
+func TestParseTranscriptFileParsesAMainTranscript(t *testing.T) {
+	content := makeUserMessage("u1", "2025-01-01T00:00:00Z", "hello") + "\nnot json\n"
+	tf := ParseTranscriptFile([]byte(content))
+	if tf == nil {
+		t.Fatal("ParseTranscriptFile returned nil")
 	}
-	return tf
+	if tf.AgentID != "" {
+		t.Errorf("AgentID = %q, want empty for the main transcript", tf.AgentID)
+	}
+	if len(tf.Lines) != 1 || len(tf.ValidationErrors) != 1 || tf.TotalLines != 2 {
+		t.Errorf("lines=%d validationErrors=%d total=%d, want 1/1/2", len(tf.Lines), len(tf.ValidationErrors), tf.TotalLines)
+	}
+}
+
+func TestParseTranscriptFileOfEmptyContentIsAnEmptyFile(t *testing.T) {
+	tf := ParseTranscriptFile(nil)
+	if tf == nil {
+		t.Fatal("ParseTranscriptFile(nil) returned nil, want an empty file")
+	}
+	if len(tf.Lines) != 0 || tf.TotalLines != 0 {
+		t.Errorf("lines=%d total=%d, want 0/0", len(tf.Lines), tf.TotalLines)
+	}
 }
 
 func TestParseTranscriptFile_LineBeyondOldScannerCap_Parses(t *testing.T) {

@@ -9,8 +9,9 @@ type ComputeResult struct {
 	// Hierarchical per-provider/per-model token breakdown (from TokensAnalyzer):
 	// the sole token and cost output.
 	// Populated by every provider (Claude and Codex via buildV2Tree, OpenCode
-	// directly), but may be nil when a session has no real per-model token data
-	// (e.g. a synthetic-only Claude session, where buildV2Tree returns nil).
+	// directly, Cursor as emptyTokensV2), but may be nil when a session has no
+	// real per-model token data (e.g. a synthetic-only Claude session, where
+	// buildV2Tree returns nil).
 	// ToCards still always writes a tokens_v2 record (empty data when this is
 	// nil), so the card participates uniformly in AllValid and staleness; only
 	// the API serialization omits it when it has no provider data.
@@ -54,12 +55,9 @@ type ComputeResult struct {
 	SearchCount       int
 	LanguageBreakdown map[string]int
 
-	// Conversation stats (from ConversationAnalyzer)
-	AvgAssistantTurnMs       *int64
-	AvgUserThinkingMs        *int64
-	TotalAssistantDurationMs *int64
-	TotalUserDurationMs      *int64
-	AssistantUtilizationPct  *float64
+	// Conversation timing (avg/total assistant turn and user thinking ms,
+	// utilization %), promoted from the shared turnTimer walk's result.
+	conversationTiming
 
 	// Agent stats (from AgentsAnalyzer)
 	TotalAgentInvocations int

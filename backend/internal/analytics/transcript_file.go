@@ -24,66 +24,6 @@ type TranscriptFile struct {
 	groupsComputed bool
 }
 
-// FileCollection contains all transcript data for a session.
-// This includes the main transcript and any agent transcripts.
-type FileCollection struct {
-	Main   *TranscriptFile
-	Agents []*TranscriptFile
-}
-
-// NewFileCollection creates a FileCollection from raw JSONL content.
-// This is a convenience wrapper for sessions without agent files.
-func NewFileCollection(mainContent []byte) (*FileCollection, error) {
-	return NewFileCollectionWithAgents(mainContent, nil)
-}
-
-// NewFileCollectionWithAgents creates a FileCollection from main + agent content.
-// agentContents maps agentID (extracted from filename) -> JSONL bytes.
-// Missing or empty agent content is skipped gracefully.
-func NewFileCollectionWithAgents(mainContent []byte, agentContents map[string][]byte) (*FileCollection, error) {
-	main, err := parseTranscriptFile(mainContent, "")
-	if err != nil {
-		return nil, err
-	}
-
-	var agents []*TranscriptFile
-	for agentID, content := range agentContents {
-		if len(content) == 0 {
-			continue
-		}
-		agent, err := parseTranscriptFile(content, agentID)
-		if err != nil {
-			// Skip unparseable agent files, continue with others
-			continue
-		}
-		agents = append(agents, agent)
-	}
-
-	return &FileCollection{
-		Main:   main,
-		Agents: agents,
-	}, nil
-}
-
-// AllFiles returns all transcript files (main + agents) for iteration.
-func (fc *FileCollection) AllFiles() []*TranscriptFile {
-	all := make([]*TranscriptFile, 0, 1+len(fc.Agents))
-	all = append(all, fc.Main)
-	all = append(all, fc.Agents...)
-	return all
-}
-
-// HasAgentFile returns true if we have an agent file with the given ID.
-// Used to avoid double-counting when toolUseResult data is also present.
-func (fc *FileCollection) HasAgentFile(agentID string) bool {
-	for _, agent := range fc.Agents {
-		if agent.AgentID == agentID {
-			return true
-		}
-	}
-	return false
-}
-
 // maxLineBytes is the longest transcript line parseTranscriptFile decodes; a
 // longer line is skipped as a LineValidationError instead of aborting the
 // parse. The cap sits above the 16 MB upload body bound (api.MaxBodyXL) on
@@ -91,10 +31,16 @@ func (fc *FileCollection) HasAgentFile(agentID string) bool {
 // another way.
 const maxLineBytes = 32 * 1024 * 1024
 
+// ParseTranscriptFile parses a main Claude transcript (no agent id) from raw
+// JSONL content. See parseTranscriptFile.
+func ParseTranscriptFile(content []byte) *TranscriptFile {
+	return parseTranscriptFile(content, "")
+}
+
 // parseTranscriptFile parses raw JSONL content into a TranscriptFile.
 // It validates each line and collects validation errors. A malformed or
-// oversized line never fails the file; the error return is always nil.
-func parseTranscriptFile(content []byte, agentID string) (*TranscriptFile, error) {
+// oversized line never fails the file: it is recorded in ValidationErrors.
+func parseTranscriptFile(content []byte, agentID string) *TranscriptFile {
 	var lines []*TranscriptLine
 	var validationErrors []LineValidationError
 	var redactionCounts map[string]int
@@ -177,7 +123,7 @@ func parseTranscriptFile(content []byte, agentID string) (*TranscriptFile, error
 		ValidationErrors: validationErrors,
 		TotalLines:       lineNumber,
 		RedactionCounts:  redactionCounts,
-	}, nil
+	}
 }
 
 // BuildTimestampMap builds a map of UUID -> timestamp for a transcript file.

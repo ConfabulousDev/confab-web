@@ -100,13 +100,3 @@ func (a *ToolsAnalyzer) Finalize(hasAgentFile func(string) bool) {
 func (a *ToolsAnalyzer) Result() *ToolsResult {
 	return &a.result
 }
-
-// Analyze processes the file collection and returns tool metrics.
-func (a *ToolsAnalyzer) Analyze(fc *FileCollection) (*ToolsResult, error) {
-	a.ProcessFile(fc.Main, true)
-	for _, agent := range fc.Agents {
-		a.ProcessFile(agent, false)
-	}
-	a.Finalize(fc.HasAgentFile)
-	return a.Result(), nil
-}

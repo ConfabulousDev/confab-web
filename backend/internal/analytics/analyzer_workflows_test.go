@@ -8,11 +8,7 @@ import (
 // agentFile parses a single workflow agent transcript for the analyzer tests.
 func agentFile(t *testing.T, agentID, jsonl string) *TranscriptFile {
 	t.Helper()
-	tf, err := parseTranscriptFile([]byte(jsonl), agentID)
-	if err != nil {
-		t.Fatalf("parseTranscriptFile(%s): %v", agentID, err)
-	}
-	return tf
+	return parseTranscriptFile([]byte(jsonl), agentID)
 }
 
 // TestWorkflowsAnalyzer_GroupsByRunAndAggregates locks the core contract:

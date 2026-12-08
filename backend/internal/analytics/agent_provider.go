@@ -21,7 +21,8 @@ type AgentDownloader func(ctx context.Context, fileName string) ([]byte, error)
 // then the raw bytes are discarded before the next download.
 //
 // maxAgents caps the number of agents processed (0 = unlimited).
-// Files that fail to download or parse are skipped with a warning log.
+// Files that fail to download are skipped with a warning log; a malformed line
+// never fails a file (it becomes a LineValidationError).
 func NewAgentProvider(agents []AgentFileInfo, download AgentDownloader, maxAgents int) AgentProvider {
 	idx := 0
 	processed := 0
@@ -51,17 +52,8 @@ func NewAgentProvider(agents []AgentFileInfo, download AgentDownloader, maxAgent
 				continue
 			}
 
-			tf, err := parseTranscriptFile(content, agent.AgentID)
-			if err != nil {
-				slog.Warn("failed to parse agent file, skipping",
-					"file", agent.FileName,
-					"error", err,
-				)
-				continue
-			}
-
 			processed++
-			return tf, nil
+			return parseTranscriptFile(content, agent.AgentID), nil
 		}
 
 		return nil, io.EOF

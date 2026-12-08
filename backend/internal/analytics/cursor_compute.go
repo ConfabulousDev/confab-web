@@ -3,8 +3,6 @@ package analytics
 import (
 	"context"
 	"time"
-
-	"github.com/shopspring/decimal"
 )
 
 // cursorSessionMeta carries the session-level timing anchors used to estimate
@@ -88,10 +86,8 @@ func computeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, 
 
 	// tokens_v2 is always written. Cursor JSONL has no usage data, so the tree
 	// is empty and total cost is zero.
-	result.TokensV2 = &TokensV2Data{
-		TotalCostUSD: decimal.Zero.String(),
-		ByProvider:   map[string]TokensV2Provider{},
-	}
+	empty := emptyTokensV2()
+	result.TokensV2 = &empty
 
 	if len(rollouts) == 0 || len(rollouts[0]) == 0 {
 		return result
