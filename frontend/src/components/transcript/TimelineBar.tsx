@@ -11,7 +11,7 @@
 
 import { useCallback, useState, useRef } from 'react';
 import { cx } from '@/utils/utils';
-import { formatDuration } from './timelineFormat';
+import { formatDuration } from '@/utils/formatting';
 import type { BlendedSegmentLayout, SpeakerSegment } from './timelineSegments';
 import styles from './TimelineBar.module.css';
 
@@ -128,7 +128,7 @@ function formatTooltip(
 ): string {
   const speaker = segment.speaker === 'user' ? 'User' : assistantLabel;
   const itemLabel = segment.messageCount === 1 ? 'item' : 'items';
-  const base = `${speaker}: ${formatDuration(segment.durationMs)}, ${segment.messageCount} ${itemLabel}`;
+  const base = `${speaker}: ${formatDuration(segment.durationMs, { precision: 'ms' })}, ${segment.messageCount} ${itemLabel}`;
 
   if (!visibleIndices) return base;
 

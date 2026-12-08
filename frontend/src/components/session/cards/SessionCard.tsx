@@ -1,7 +1,7 @@
 import { CardWrapper, StatRow } from './Card';
 import { useCardState } from './useCardState';
 import { formatResponseTime } from '@/utils/compactionStats';
-import { formatModelDisplayName } from '@/utils/formatting';
+import { formatDuration, formatModelDisplayName } from '@/utils/formatting';
 import {
   TerminalIcon,
   ChatIcon,
@@ -51,30 +51,6 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
   );
 }
 
-/**
- * Format duration for session overview display.
- *
- * NOTE: This is intentionally simpler than utils/formatting.ts formatDuration.
- * - Shows "5m" not "5m 30s" - session overview doesn't need second-level precision
- * - No millisecond display - sessions are always long enough to show seconds
- *
- * For precise timing display, see ConversationCard or TimelineBar variants.
- */
-function formatDuration(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-
-  if (hours > 0) {
-    const remainingMinutes = minutes % 60;
-    return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
-  }
-  if (minutes > 0) {
-    return `${minutes}m`;
-  }
-  return `${seconds}s`;
-}
-
 /** `provider` (CF-437) selects the adapter's reasoning-bar label, tool-results
  *  collapse and Messages tooltip wording. */
 export function SessionCard({ data, loading, error, provider }: CardProps<SessionCardData>) {
@@ -94,7 +70,7 @@ export function SessionCard({ data, loading, error, provider }: CardProps<Sessio
       {data.duration_ms != null && (
         <StatRow
           label="Duration"
-          value={formatDuration(data.duration_ms)}
+          value={formatDuration(data.duration_ms, { precision: 'minutes' })}
           icon={DurationIcon}
           tooltip={TOOLTIPS.duration}
         />

@@ -49,21 +49,39 @@ export function formatRelativeTime(dateStr: string): string {
   return 'just now';
 }
 
+/**
+ * How fine-grained a duration label is. Each precision also fixes the rounding
+ * and the largest unit, matching the views that use it:
+ *
+ * | precision           | rounding | largest unit | under 1s | >= 1m          | used by                          |
+ * |---------------------|----------|--------------|----------|----------------|----------------------------------|
+ * | 'seconds' (default) | round    | days         | "0s"     | "5m 30s"       | header, trends, org, lists       |
+ * | 'ms'                | floor    | hours        | "500ms"  | "5m 30s"       | transcript tooltips, Conversation |
+ * | 'minutes'           | floor    | hours        | "0s"     | "5m" (no secs) | Session card                     |
+ */
+type DurationPrecision = 'seconds' | 'ms' | 'minutes';
+
 interface FormatDurationOptions {
-  /** Show decimal seconds for sub-minute durations (e.g., "4.2s" vs "4s") */
+  /** Defaults to 'seconds'; see the table on {@link DurationPrecision}. */
+  precision?: DurationPrecision;
+  /** 'seconds' only: show decimal seconds under a minute ("4.2s" vs "4s"). */
   decimalSeconds?: boolean;
 }
 
 /**
- * Format duration in a human-readable way.
- * Examples: "1d 2h", "5h 30m", "15m", "45s", "4.2s" (with decimalSeconds)
+ * The one human-readable duration formatter: "1d 2h", "5h 30m", "5m 30s",
+ * "45s", "500ms" or "4.2s", depending on `precision` (see {@link DurationPrecision}).
  *
- * NOTE: Context-specific variants exist for different UI needs:
- * - SessionCard: Simplified ("5m" not "5m 30s") for session overview
- * - ConversationCard/TimelineBar: Precise ("5m 30s", "500ms") for timing display
+ * Deliberately different variants live elsewhere:
+ * - `codexFormat.formatDurationMs`: "M:SS" turn separators in the Codex transcript.
+ * - `HookOutput`'s `formatDuration`: "31ms" / "1.2s" hook timings.
+ * - `OrgTable.formatDurationOrDash`: this formatter, or "-" when there is no data.
+ * - `compactionStats.formatResponseTime`: this formatter with `decimalSeconds`.
  */
 export function formatDuration(ms: number, options: FormatDurationOptions = {}): string {
-  const { decimalSeconds = false } = options;
+  const { precision = 'seconds', decimalSeconds = false } = options;
+  if (precision === 'ms') return formatDurationFloored(ms, true);
+  if (precision === 'minutes') return formatDurationFloored(ms, false);
 
   // Round to nearest second first to avoid "1m 60s" edge cases
   const totalSeconds = Math.round(ms / 1000);
@@ -93,6 +111,28 @@ export function formatDuration(ms: number, options: FormatDurationOptions = {}):
 }
 
 /**
+ * The 'ms' and 'minutes' precisions: floor, and never roll hours into days
+ * ("25h"). `ms` shows milliseconds under 1s and seconds within a minute;
+ * otherwise it's "0s" under 1s and whole minutes only.
+ */
+function formatDurationFloored(ms: number, showMsAndSeconds: boolean): string {
+  const seconds = Math.floor(ms / 1000);
+  if (showMsAndSeconds && seconds < 1) return `${ms}ms`;
+
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return `${seconds}s`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 1) {
+    const rs = seconds % 60;
+    return showMsAndSeconds && rs > 0 ? `${minutes}m ${rs}s` : `${minutes}m`;
+  }
+
+  const rm = minutes % 60;
+  return rm > 0 ? `${hours}h ${rm}m` : `${hours}h`;
+}
+
+/**
  * Format a Date object for display with date and time
  */
 export function formatDateTime(date: Date): string {
@@ -106,57 +146,8 @@ export function formatDateTime(date: Date): string {
 }
 
 /**
- * Extract a short model name from the full model string (technical format).
- * Examples:
- *   "claude-3-5-sonnet-20241022" -> "claude-sonnet-3.5"
- *   "claude-opus-4-20250514" -> "claude-opus-4"
- *   "claude-sonnet-4-5-20250514" -> "claude-sonnet-4.5"
- *   "opus" -> "claude-opus"
- *
- * For the user-friendly form ("Sonnet 4"), use `formatModelDisplayName`.
- */
-export function formatModelName(model: string): string {
-  const lowerModel = model.toLowerCase();
-
-  // Look for variant names
-  const variants = ['sonnet', 'opus', 'haiku'];
-  const foundVariant = variants.find(v => lowerModel.includes(v));
-
-  if (!foundVariant) {
-    // No known variant, return as-is or truncated
-    const parts = model.split('-');
-    if (parts.length > 3) {
-      return parts.slice(0, 3).join('-');
-    }
-    return model;
-  }
-
-  // Try to extract version number - handles both "claude-3-5-sonnet" and "claude-opus-4"
-  // Version numbers are 1-2 digits, optionally followed by -X (e.g., 3, 4, 3-5, 4-5)
-  // We explicitly avoid matching date suffixes like -20250514
-  // Pattern 1: claude-X-Y-variant (e.g., claude-3-5-sonnet)
-  const preVariantMatch = model.match(/claude-(\d{1,2}(?:-\d{1,2})?)-\w+/i);
-  // Pattern 2: claude-variant-X[-Y] (e.g., claude-opus-4, claude-opus-4-5)
-  // Use word boundary or dash+long-number to stop before date suffixes
-  const postVariantMatch = model.match(new RegExp(`${foundVariant}-(\\d{1,2}(?:-\\d{1,2})?)(?:-\\d{6,}|$)`, 'i'));
-
-  let version = '';
-  if (preVariantMatch?.[1]) {
-    version = preVariantMatch[1].replace('-', '.');
-  } else if (postVariantMatch?.[1]) {
-    version = postVariantMatch[1].replace('-', '.');
-  }
-
-  // Build the display name
-  if (version) {
-    return `claude-${foundVariant}-${version}`;
-  }
-  return `claude-${foundVariant}`;
-}
-
-/**
- * User-friendly model label, shared by the Session card and the Tokens (v2)
- * card (mp4e; generalized from the CF-437 Session-card formatter). Handles both
+ * User-friendly model label, shared by the session header, the Session card and
+ * the Tokens (v2) card (mp4e; generalized from the CF-437 Session-card formatter). Handles both
  * full model ids (with date suffixes) AND the bare family keys the tokens_v2
  * tree stores for Claude/Codex (no `claude-` prefix, no date).
  *
@@ -164,6 +155,8 @@ export function formatModelName(model: string): string {
  *   opus-4-1                   -> Opus 4.1     (tokens_v2 family key)
  *   sonnet-4                   -> Sonnet 4
  *   claude-opus-4-5-20251101   -> Opus 4.5     (full id, date stripped)
+ *   claude-3-5-sonnet-20241022 -> Sonnet 3.5   (legacy version-first id)
+ *   opus                       -> Opus         (bare family)
  *   gpt-5-codex-2025-01-01     -> GPT-5 Codex
  *   o3-mini                    -> o3-mini      (OpenAI brands o-series lowercase)
  *   mistral-7b                 -> mistral-7b   (passthrough)
@@ -174,11 +167,26 @@ export function formatModelDisplayName(model: string): string {
   const dated = model.replace(/-\d{4}-\d{2}-\d{2}$/, '').replace(/-\d{8}$/, '');
 
   // Claude — full ids and bare family keys converge once the optional prefix is
-  // dropped. Anchored so a date-stripped "sonnet-4" maps to "Sonnet 4".
-  const claude = dated.replace(/^claude-/, '').match(/^(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$/);
-  if (claude) {
-    const [, family, major, minor] = claude;
-    const familyName = family!.charAt(0).toUpperCase() + family!.slice(1);
+  // dropped. Anchored so a date-stripped "sonnet-4" maps to "Sonnet 4". Three
+  // orders: family-first ("opus-4-5"), legacy version-first ("3-5-sonnet",
+  // pre-4 models) and a bare family ("opus").
+  const bare = dated.replace(/^claude-/, '');
+  const familyFirst = bare.match(/^(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$/);
+  const versionFirst = bare.match(/^(\d+)(?:-(\d+))?-(opus|sonnet|haiku|fable)$/);
+  const familyOnly = bare.match(/^(opus|sonnet|haiku|fable)$/);
+  let family: string | undefined;
+  let major: string | undefined;
+  let minor: string | undefined;
+  if (familyFirst) {
+    [, family, major, minor] = familyFirst;
+  } else if (versionFirst) {
+    [, major, minor, family] = versionFirst;
+  } else {
+    family = familyOnly?.[1];
+  }
+  if (family) {
+    const familyName = family.charAt(0).toUpperCase() + family.slice(1);
+    if (!major) return familyName;
     const version = minor ? `${major}.${minor}` : major;
     return `${familyName} ${version}`;
   }

@@ -17,7 +17,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import { useCopyToClipboard, useDropdown } from '@/hooks';
 import { ChevronIcon, NestedArrowIcon } from '@/components/icons';
 import Tooltip from '@/components/Tooltip';
-import { formatDuration } from '@/components/transcript/timelineFormat';
+import { formatDuration } from '@/utils/formatting';
 import type { TranscriptThreadRef } from '@/providers/types';
 import { cx } from '@/utils/utils';
 import ThreadListDropdown from './ThreadListDropdown';
@@ -149,7 +149,7 @@ function ChipDetails({ thread }: { thread: TranscriptThreadRef }) {
         {thread.durationMs !== undefined && (
           <>
             <dt>Duration</dt>
-            <dd>{formatDuration(thread.durationMs)}</dd>
+            <dd>{formatDuration(thread.durationMs, { precision: 'ms' })}</dd>
           </>
         )}
       </dl>

@@ -275,6 +275,27 @@ export const CodexSession: Story = {
   },
 };
 
+// kqta: a pre-4 Claude id puts the version first; the header shows "Sonnet 3.5".
+export const LegacyClaudeModel: Story = {
+  args: {
+    sessionId: 'session-legacy',
+    title: 'Refactor the payment webhook handler',
+    hasCustomTitle: false,
+    autoTitle: 'Refactor the payment webhook handler',
+    externalId: 'legacy35sonnet01',
+    ownerEmail: 'developer@example.com',
+    model: 'claude-3-5-sonnet-20241022',
+    durationMs: 2700000,
+    sessionDate: new Date('2025-01-15T10:00:00'),
+    gitInfo: sampleGitInfo,
+    isOwner: true,
+    isShared: false,
+    onShare: () => alert('Share clicked'),
+    onDelete: () => alert('Delete clicked'),
+    onSessionUpdate: (session) => console.log('Session updated:', session),
+  },
+};
+
 export const FallbackTitle: Story = {
   args: {
     sessionId: 'session-fallback',

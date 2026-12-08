@@ -13,6 +13,39 @@ describe('CardWrapper', () => {
     expect(screen.getByText('Test Card')).toBeInTheDocument();
     expect(screen.getByTestId('child')).toBeInTheDocument();
   });
+
+  // kqta: lets a card add its own class (GitHubLinksCard's reveal animation).
+  it('adds an optional className to the card root', () => {
+    const { container } = render(
+      <CardWrapper title="Test Card" className="extra">
+        <div>Content</div>
+      </CardWrapper>
+    );
+
+    const root = container.firstElementChild!;
+    expect(root).toHaveClass('extra');
+    expect(root.className).not.toMatch(/undefined/);
+  });
+
+  it('leaves no stray class when className is omitted', () => {
+    const { container } = render(
+      <CardWrapper title="Test Card">
+        <div>Content</div>
+      </CardWrapper>
+    );
+
+    expect(container.firstElementChild!.className).not.toMatch(/undefined|\s$/);
+  });
+
+  it('renders the action in the header', () => {
+    render(
+      <CardWrapper title="Test Card" action={<button aria-label="Do it">+</button>}>
+        <div>Content</div>
+      </CardWrapper>
+    );
+
+    expect(screen.getByRole('button', { name: 'Do it' })).toBeInTheDocument();
+  });
 });
 
 describe('StatRow', () => {

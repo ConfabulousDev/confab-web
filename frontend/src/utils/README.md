@@ -35,11 +35,10 @@ Utility functions for formatting, computation, and data transformation, with no 
 |----------|-----------|-------------|
 | `formatDateString` | `(dateStr: string) => string` | Locale-formatted date string |
 | `formatRelativeTime` | `(dateStr: string) => string` | Relative time ("5m ago", "2d ago", "just now") |
-| `formatDuration` | `(ms: number, opts?) => string` | Human-readable duration ("1d 2h", "15m", "4.2s") |
+| `formatDuration` | `(ms: number, opts?: { precision?, decimalSeconds? }) => string` | The one human-readable duration formatter. `precision` `'seconds'` (default: rounds, rolls into days, "1d 2h" / "5m 30s"; `decimalSeconds` → "4.2s"), `'ms'` (floors, no days, "500ms" under 1s: transcript tooltips, thread tabs, subagent cards, Conversation card) or `'minutes'` (floors, no days, "5m" with no seconds: Session card). The doc comment holds the table and lists the deliberate variants (kqta) |
 | `formatLocalDate` | `(date: Date) => string` | YYYY-MM-DD using local date components |
 | `formatDateTime` | `(date: Date) => string` | "Mar 7, 2026, 02:30 PM" format |
-| `formatModelName` | `(model: string) => string` | Technical format: "claude-sonnet-4.5" |
-| `formatModelDisplayName` | `(model: string) => string` | User-friendly label ("Opus 4.1", "GPT-5"). Handles full ids and bare tokens_v2 family keys; shared by Session + TokensV2 cards (mp4e) |
+| `formatModelDisplayName` | `(model: string) => string` | User-friendly label ("Opus 4.1", "GPT-5 Codex"). Handles full ids, bare tokens_v2 family keys, legacy version-first ids ("claude-3-5-sonnet-20241022" → "Sonnet 3.5") and bare families ("opus" → "Opus"); unknown ids pass through. Shared by the session header and the Session + TokensV2 cards (mp4e, kqta) |
 | `formatRepoName` | `(repoUrl: string) => string` | Extract "owner/repo" from a git remote (HTTPS, `ssh://`, scp-style; trailing `/` and `.git` stripped) — same algorithm as the backend `db.RepoNameFromURL` |
 | `formatCalendarDate` | `(isoDate: string) => string` | `YYYY-MM-DD` → "January 9, 2026", formatted in UTC so it never shifts a day |
 | `plural` | `(count: number, singular: string, pluralForm?: string) => string` | "1 edit" / "2 edits"; `pluralForm` (default `singular + 's'`) for irregular plurals. Shared by the transcript cards (SubagentCard, ArtifactTool, server-tool badges) |
@@ -136,7 +135,7 @@ Edit the single source — `backend/internal/pricingsource/pricing.json` — and
 ## Invariants / Conventions
 
 - **Mostly pure functions**: No React hooks. Exceptions with state or side effects: `tokenStats.ts` holds the module-level active pricing table (replaced via `setPricingTable`), `demoIdentity.ts` reads the injected `<meta>` tag and dispatches a `window` event, and `escapeHtml` uses `document.createElement`
-- **Duration formatting has context-specific variants**: `formatDuration()` in `formatting.ts` is the general-purpose version. `SessionCard`, `ConversationCard`, and `TimelineBar` each have specialized variants noted in their JSDoc comments.
+- **One duration formatter**: use `formatDuration()` with the `precision` that matches the view; don't add a local copy. The only deliberately different variants (Codex `M:SS` turn separators in `codexFormat.formatDurationMs`, hook timings in `HookOutput`) are listed in its doc comment.
 - **Zero pricing for unknown models**: `tokenStats.ts` returns zero cost for unrecognized model names rather than guessing, so cost is underreported but never silently wrong.
 - **Date handling normalizes to UTC**: `formatRelativeTime` and `formatDateString` append 'Z' to date strings that lack timezone info to ensure consistent UTC interpretation.
 

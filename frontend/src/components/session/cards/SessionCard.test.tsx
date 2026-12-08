@@ -119,7 +119,7 @@ describe('SessionCard', () => {
   // model formatter, provider-aware Messages tooltip.
   // ─────────────────────────────────────────────────────────────────────
 
-  describe('formatModelName (CF-437)', () => {
+  describe('model labels via formatModelDisplayName (CF-437)', () => {
     it.each([
       // Claude — existing behavior
       ['claude-sonnet-4', 'Sonnet 4'],
