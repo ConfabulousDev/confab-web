@@ -155,7 +155,7 @@ func AutoImpersonateIfDemo(w http.ResponseWriter, r *http.Request, database *db.
 			UserID:     user.ID,
 			UserEmail:  user.Email,
 			UserStatus: user.Status,
-			ReadOnly:   true,
+			ReadOnly:   user.ReadOnly,
 		}
 	}
 
