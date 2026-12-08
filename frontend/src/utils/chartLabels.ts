@@ -1,6 +1,6 @@
-// Shared chart label helpers. Used wherever a Recharts axis or label needs
-// long identifiers (agent names, skill names, tool names) capped to a
-// readable width while keeping the full value available on hover.
+// Shared chart label helpers: axis labels for long identifiers (agent, skill
+// and tool names, capped to a readable width with the full value on hover)
+// and the date labels of the daily Trends charts.
 
 const TRUNCATE_PREFIX = 6;
 const TRUNCATE_SUFFIX = 6;
@@ -29,4 +29,36 @@ export function truncateName(name: string): string {
 export function truncatedYAxisWidth(labels: readonly string[], minChars: number): number {
   const maxLabelLength = Math.max(minChars, ...labels.map((label) => truncateName(label).length));
   return Math.max(MIN_AXIS_WIDTH_PX, maxLabelLength * CHAR_WIDTH_PX + AXIS_PADDING_PX);
+}
+
+// MCP tool ids are `mcp__<server>__<tool>`; the server segment may be
+// hyphenated (`linear-server`) but not underscored.
+const MCP_TOOL_NAME = /^mcp__[^_]+(?:-[^_]+)*__(.+)$/;
+
+/**
+ * Short axis label for a tool: "mcp__linear-server__create_issue" becomes
+ * "create_issue". Built-in tools are unchanged. Show the full name on hover.
+ */
+export function formatToolName(name: string): string {
+  return MCP_TOOL_NAME.exec(name)?.[1] ?? name;
+}
+
+// A wire day ("YYYY-MM-DD") read as local midnight. `new Date('YYYY-MM-DD')`
+// alone parses as UTC and renders as the previous day west of Greenwich.
+function localDay(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00`);
+}
+
+/** Date-axis label for a daily chart: "Jan 8". */
+export function formatChartDate(dateStr: string): string {
+  return localDay(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** Tooltip heading for a daily chart: "Mon, Jan 8". */
+export function formatChartTooltipDate(dateStr: string): string {
+  return localDay(dateStr).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
 }

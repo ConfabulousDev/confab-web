@@ -3,6 +3,6 @@
 }
 
 .chartLabel { composes: chartLabel from './trendsChart.module.css'; }
-.tooltip { composes: tooltip from './trendsChart.module.css'; }
-.tooltipDate { composes: tooltipDate from './trendsChart.module.css'; }
-.tooltipValue { composes: tooltipValue from './trendsChart.module.css'; }
+.tooltip { composes: tooltip from '../../charts/chartTooltip.module.css'; }
+.tooltipDate { composes: tooltipDate from '../../charts/chartTooltip.module.css'; }
+.tooltipValue { composes: tooltipValue from '../../charts/chartTooltip.module.css'; }

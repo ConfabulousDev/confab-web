@@ -83,19 +83,19 @@
 }
 
 .tooltip {
-  composes: tooltip from './trendsChart.module.css';
+  composes: tooltip from '../../charts/chartTooltip.module.css';
 }
 
 .tooltipTitle {
-  composes: tooltipTitle from './trendsChart.module.css';
+  composes: tooltipTitle from '../../charts/chartTooltip.module.css';
 }
 
 .tooltipValue {
-  composes: tooltipValue from './trendsChart.module.css';
+  composes: tooltipValue from '../../charts/chartTooltip.module.css';
 }
 
 .tooltipTotal {
-  composes: tooltipTotal from './trendsChart.module.css';
+  composes: tooltipTotal from '../../charts/chartTooltip.module.css';
 }
 
 .caption {

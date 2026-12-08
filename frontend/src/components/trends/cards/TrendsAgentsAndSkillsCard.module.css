@@ -22,30 +22,3 @@
   font-style: italic;
   padding: 4px 0;
 }
-
-.chartContainer {
-  width: 100%;
-}
-
-.tooltip { composes: tooltip from './trendsChart.module.css'; }
-
-.tooltipTitle {
-  composes: tooltipTitle from './trendsChart.module.css';
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tooltipType {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  background: var(--color-bg-secondary);
-  padding: 2px 6px;
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
-.tooltipRow { composes: tooltipRow from './trendsChart.module.css'; }
-.tooltipDot { composes: tooltipDot from './trendsChart.module.css'; }
-.tooltipTotal { composes: tooltipTotal from './trendsChart.module.css'; }

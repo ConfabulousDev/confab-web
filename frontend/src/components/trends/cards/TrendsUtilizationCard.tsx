@@ -10,16 +10,11 @@ import {
   ReferenceLine,
   ResponsiveContainer,
 } from 'recharts';
+import { formatChartDate, formatChartTooltipDate } from '@/utils/chartLabels';
 import styles from './TrendsUtilizationCard.module.css';
 
 interface TrendsUtilizationCardProps {
   data: TrendsUtilizationCardData | null;
-}
-
-// Format date for chart axis
-function formatChartDate(dateStr: string): string {
-  const date = new Date(dateStr + 'T00:00:00');
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 interface CustomTooltipProps {
@@ -36,20 +31,13 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
   const firstPayload = payload[0];
   if (!firstPayload) return null;
   const item = firstPayload.payload;
-  const date = new Date(item.date + 'T00:00:00');
-  const formattedDate = date.toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-
   const utilizationText = item.utilization_pct != null
     ? `${item.utilization_pct.toFixed(1)}%`
     : 'No data';
 
   return (
     <div className={styles.tooltip}>
-      <div className={styles.tooltipDate}>{formattedDate}</div>
+      <div className={styles.tooltipDate}>{formatChartTooltipDate(item.date)}</div>
       <div className={styles.tooltipValue}>{utilizationText}</div>
     </div>
   );
