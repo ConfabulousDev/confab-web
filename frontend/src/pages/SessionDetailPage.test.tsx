@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/queryClient';
@@ -251,6 +251,24 @@ describe('SessionDetailPage delete', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Delete Session' }));
   }
+
+  // vs7j: the hand-rolled overlay became the shared ConfirmDialog.
+  it('asks in the shared dialog, and Escape closes it without deleting', () => {
+    const del = vi.spyOn(sessionsAPI, 'delete');
+    renderWithRouter('/sessions/test-session-uuid');
+    const call = sessionViewerCalls[sessionViewerCalls.length - 1];
+    act(() => {
+      call?.[0].onDelete();
+    });
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete Session' });
+    expect(within(dialog).getByText(/cannot be undone/)).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog', { name: 'Delete Session' })).not.toBeInTheDocument();
+    expect(del).not.toHaveBeenCalled();
+  });
 
   it('calls sessionsAPI.delete with the session id and navigates to the list', async () => {
     const del = vi.spyOn(sessionsAPI, 'delete').mockResolvedValue(undefined);

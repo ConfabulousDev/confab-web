@@ -99,5 +99,5 @@ export const AfterRelease: Story = {
 };
 
 export const ErrorState: Story = {
-  args: { ...baseProps, data: null, error: 'Failed to load precompute failures.' },
+  args: { ...baseProps, data: null, error: 'Failed to load precompute failures.', onRetry: () => {} },
 };

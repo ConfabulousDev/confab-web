@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { adminAPI, apiErrorMessage } from '@/services/api';
 import { formatRelativeTime } from '@/utils';
 import { providerLabel } from '@/utils/providers';
-import Alert from '@/components/Alert';
+import QueryStatus from '@/components/QueryStatus';
 import type { UnpricedModelsResponse } from '@/schemas/api';
 import styles from './AdminUnpricedModelsPage.module.css';
 
@@ -10,19 +10,19 @@ export interface AdminUnpricedModelsPageContentProps {
   data: UnpricedModelsResponse | null;
   isLoading: boolean;
   error: string | null;
+  onRetry?: () => void;
 }
 
 export function AdminUnpricedModelsPageContent({
   data,
   isLoading,
   error,
+  onRetry,
 }: AdminUnpricedModelsPageContentProps) {
   const rows = data?.models ?? [];
 
   return (
     <div>
-      {error && <Alert variant="error">{error}</Alert>}
-
       <div className={styles.card}>
         <h3>Unpriced Models</h3>
         <p className={styles.description}>
@@ -33,13 +33,17 @@ export function AdminUnpricedModelsPageContent({
           recent analytics recompute time (a proxy, not a true ingestion time).
         </p>
 
-        {isLoading && <div className={styles.status}>Loading...</div>}
-        {!isLoading && !error && rows.length === 0 && (
-          <div className={styles.status}>
-            No unpriced models. Every model family in session data is priced.
-          </div>
-        )}
-        {!isLoading && rows.length > 0 && (
+        <QueryStatus
+          isLoading={isLoading}
+          error={error}
+          retry={onRetry}
+          isEmpty={rows.length === 0}
+          empty={
+            <div className={styles.status}>
+              No unpriced models. Every model family in session data is priced.
+            </div>
+          }
+        >
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
               <thead>
@@ -64,7 +68,7 @@ export function AdminUnpricedModelsPageContent({
               </tbody>
             </table>
           </div>
-        )}
+        </QueryStatus>
       </div>
     </div>
   );
@@ -78,7 +82,7 @@ function errorMessage(error: unknown): string | null {
 }
 
 function AdminUnpricedModelsPage() {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['admin', 'unpriced-models'],
     queryFn: () => adminAPI.getUnpricedModels(),
   });
@@ -88,6 +92,7 @@ function AdminUnpricedModelsPage() {
       data={data ?? null}
       isLoading={isLoading}
       error={errorMessage(error)}
+      onRetry={() => void refetch()}
     />
   );
 }

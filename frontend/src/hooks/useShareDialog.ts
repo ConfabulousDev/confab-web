@@ -158,12 +158,9 @@ export function useShareDialog({
     }
   }, [sessionId, isPublic, recipients, expiresInDays, refreshShares, onShareCreated]);
 
+  // The caller confirms first (ShareDialog shows a ConfirmDialog).
   const revokeShare = useCallback(
     async (shareId: number) => {
-      if (!confirm('Are you sure you want to revoke this share?')) {
-        return;
-      }
-
       setFormError('');
       try {
         await sessionsAPI.revokeShare(shareId);

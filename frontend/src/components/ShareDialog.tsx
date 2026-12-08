@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { SessionShare } from '@/types';
 import { useCopyToClipboard, useAuth, useShareDialog } from '@/hooks';
 import { formatDateString } from '@/utils';
@@ -6,6 +6,7 @@ import { getFieldError } from '@/schemas/validation';
 import Modal from './Modal';
 import FormField from './FormField';
 import Button from './Button';
+import ConfirmDialog from './ConfirmDialog';
 import styles from './ShareDialog.module.css';
 
 interface ShareDialogProps {
@@ -60,6 +61,7 @@ function SharesList({
 function ShareDialog({ sessionId, isOpen, onClose }: ShareDialogProps) {
   const { user } = useAuth();
   const { copy, copied } = useCopyToClipboard();
+  const [pendingRevokeId, setPendingRevokeId] = useState<number | null>(null);
 
   const {
     isPublic,
@@ -212,8 +214,22 @@ function ShareDialog({ sessionId, isOpen, onClose }: ShareDialogProps) {
 
         <div className={styles.sharesList}>
           <h3>Active Shares</h3>
-          <SharesList shares={shares} loadingShares={loadingShares} onRevoke={revokeShare} />
+          <SharesList shares={shares} loadingShares={loadingShares} onRevoke={setPendingRevokeId} />
         </div>
+
+        {/* Portaled to document.body, so it stacks above this modal. */}
+        <ConfirmDialog
+          isOpen={pendingRevokeId !== null}
+          title="Revoke share"
+          confirmLabel="Revoke"
+          onConfirm={() => {
+            if (pendingRevokeId !== null) void revokeShare(pendingRevokeId);
+            setPendingRevokeId(null);
+          }}
+          onCancel={() => setPendingRevokeId(null)}
+        >
+          <p>Are you sure you want to revoke this share? Anyone using its link loses access.</p>
+        </ConfirmDialog>
       </div>
     </Modal>
   );

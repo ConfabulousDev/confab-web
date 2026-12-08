@@ -8,14 +8,6 @@
 .table { composes: table from './adminShared.module.css'; }
 .timestamp { composes: timestamp from './adminShared.module.css'; }
 
-/* Disabled message */
-.disabled {
-  text-align: center;
-  padding: var(--spacing-3xl) var(--spacing-lg);
-  color: var(--color-text-muted);
-  font-size: var(--font-sm);
-}
-
 .code {
   font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
   background: var(--color-bg-secondary);

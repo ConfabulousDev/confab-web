@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { withQueryClient } from '@/test/queryClient';
 import type { SessionShare } from '@/types';
@@ -127,13 +127,13 @@ describe('ShareLinksPage data (897f)', () => {
   });
 
   it('refetches the list after revoking a share', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     listShares.mockResolvedValue([makeShare(7, 'Alpha', '2026-01-01T00:00:00Z')]);
     revokeShare.mockResolvedValue(undefined);
     renderPage();
     await screen.findByText('Alpha');
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Revoke share' })).getByRole('button', { name: 'Revoke' }));
 
     await waitFor(() => expect(listShares).toHaveBeenCalledTimes(2));
     expect(revokeShare).toHaveBeenCalledWith(7);
@@ -157,5 +157,37 @@ describe('ShareLinksPage data (897f)', () => {
 
     expect(await screen.findByTestId('sessions')).toBeInTheDocument();
     expect(listShares).not.toHaveBeenCalled();
+  });
+});
+
+// vs7j: the native window.confirm before revoking became a ConfirmDialog.
+describe('ShareLinksPage revoke confirmation (vs7j)', () => {
+  beforeEach(() => {
+    listShares.mockReset().mockResolvedValue([makeShare(7, 'Alpha', '2026-01-01T00:00:00Z')]);
+    revokeShare.mockReset().mockResolvedValue(undefined);
+    Object.assign(appConfig, { sharesEnabled: true, loaded: true });
+  });
+
+  it('asks in an in-app dialog, never window.confirm', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+
+    expect(screen.getByRole('dialog', { name: 'Revoke share' })).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('does not revoke when cancelled', async () => {
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(revokeShare).not.toHaveBeenCalled();
   });
 });

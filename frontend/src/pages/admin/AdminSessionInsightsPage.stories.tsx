@@ -70,5 +70,5 @@ export const Loading: Story = {
 };
 
 export const ErrorState: Story = {
-  args: { ...baseProps, share: null, points: null, error: 'Failed to load session insights.' },
+  args: { ...baseProps, share: null, points: null, error: 'Failed to load session insights.', onRetry: () => {} },
 };

@@ -13,7 +13,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { adminAPI, apiErrorMessage } from '@/services/api';
-import Alert from '@/components/Alert';
+import QueryStatus from '@/components/QueryStatus';
 import { PROVIDER_VALUES, providerChartColor, providerLabel } from '@/utils/providers';
 import type { ProviderShareResponse, SessionPointsResponse } from '@/schemas/api';
 import {
@@ -49,6 +49,7 @@ export interface AdminSessionInsightsPageContentProps {
   points: SessionPointsResponse | null;
   isLoading: boolean;
   error: string | null;
+  onRetry?: () => void;
   onPointClick: (sessionId: string) => void;
 }
 
@@ -395,6 +396,7 @@ export function AdminSessionInsightsPageContent({
   points,
   isLoading,
   error,
+  onRetry,
   onPointClick,
 }: AdminSessionInsightsPageContentProps) {
   const toggleProvider = (p: string) => {
@@ -459,10 +461,10 @@ export function AdminSessionInsightsPageContent({
         </div>
       </div>
 
-      {error && <Alert variant="error">{error}</Alert>}
-      {isLoading && <div className={styles.status}>Loading...</div>}
-      {!isLoading && share && <ProviderShareCard share={share} />}
-      {!isLoading && points && <SizeDistributionCard points={points} onPointClick={onPointClick} />}
+      <QueryStatus isLoading={isLoading} error={error} retry={onRetry} skeleton={{ variant: 'card', count: 2 }}>
+        {share && <ProviderShareCard share={share} />}
+        {points && <SizeDistributionCard points={points} onPointClick={onPointClick} />}
+      </QueryStatus>
     </div>
   );
 }
@@ -508,6 +510,10 @@ function AdminSessionInsightsPage() {
       points={pointsQuery.data ?? null}
       isLoading={shareQuery.isLoading || pointsQuery.isLoading}
       error={errorMessage(shareQuery.error ?? pointsQuery.error)}
+      onRetry={() => {
+        void shareQuery.refetch();
+        void pointsQuery.refetch();
+      }}
       onPointClick={(id) => navigate(`/sessions/${id}`)}
     />
   );
