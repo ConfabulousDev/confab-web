@@ -14,7 +14,8 @@
 import type { CodexTurnAbortedItem } from '@/types/codexRenderItem';
 import { renderTextWithHighlight } from '@/utils/renderHighlight';
 import { cx } from '@/utils/utils';
-import { formatCodexTimestamp, formatDurationMs } from './codexFormat';
+import { formatDurationMs } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import RowActions from '../RowActions';
 import styles from './CodexDividers.module.css';
 
@@ -68,7 +69,7 @@ export default function CodexTurnAbortedDivider({
     <div className={className} data-kind="turn_aborted">
       <span>{renderTextWithHighlight(label, searchQuery, isCurrentSearchMatch)}</span>
       <span className={styles.turnAbortedTimestamp}>
-        {formatCodexTimestamp(item.timestamp)}
+        {formatRowTime(item.timestamp)}
       </span>
       {sessionId && (
         <RowActions

@@ -12,11 +12,8 @@ import { renderTextWithHighlight } from '@/utils/renderHighlight';
 import { cx } from '@/utils/utils';
 import BashOutput from '../BashOutput';
 import CodeBlock from '../CodeBlock';
-import {
-  formatCodexTimestamp,
-  leafFileName,
-  stringifyForDisplay,
-} from './codexFormat';
+import { leafFileName, stringifyForDisplay } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import RowActions from '../RowActions';
 import {
   buildPlanSummaryText,
@@ -80,7 +77,7 @@ export default function CodexToolCallBlock({
       <div className={styles.header}>
         <span className={styles.toolName}>{toolNameLabel(item)}</span>
         {renderStatusBadge(item)}
-        <span className={styles.timestamp}>{formatCodexTimestamp(item.timestamp)}</span>
+        <span className={styles.timestamp}>{formatRowTime(item.timestamp)}</span>
         {sessionId && (
           <RowActions
             sessionId={sessionId}

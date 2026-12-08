@@ -8,7 +8,7 @@
 
 import type { CodexReasoningHiddenItem } from '@/types/codexRenderItem';
 import { cx } from '@/utils/utils';
-import { formatCodexTimestamp } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import RowActions from '../RowActions';
 import styles from './CodexDividers.module.css';
 
@@ -49,7 +49,7 @@ export default function CodexReasoningHidden({
       </span>
       <span>reasoning hidden</span>
       <span className={styles.reasoningTimestamp}>
-        {formatCodexTimestamp(item.timestamp)}
+        {formatRowTime(item.timestamp)}
       </span>
       {sessionId && (
         <RowActions

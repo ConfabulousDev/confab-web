@@ -24,7 +24,7 @@ import {
   scrollToSearchMatch,
 } from '@/components/transcript/timelineUtils';
 import { useFirstVisibleIndex } from '@/components/transcript/useFirstVisibleIndex';
-import { formatCodexTimestamp } from '@/components/transcript/codex/codexFormat';
+import { formatRowTime } from '@/components/transcript/timelineFormat';
 import { TimeSeparator, ESTIMATED_TIME_TOOLTIP } from '@/components/transcript/TimeSeparator';
 import TimelineBar from '@/components/transcript/TimelineBar';
 import { useCursorSegmentLayout } from './cursorTimelineSegments';
@@ -59,7 +59,7 @@ function EstimatedTime({ timestamp }: { timestamp?: string }) {
   return (
     <span className={styles.estimatedTime} title={ESTIMATED_TIME_TOOLTIP}>
       <span className={styles.estimatedTilde}>~</span>
-      {formatCodexTimestamp(timestamp)}
+      {formatRowTime(timestamp)}
     </span>
   );
 }
