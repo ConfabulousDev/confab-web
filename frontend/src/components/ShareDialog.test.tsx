@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
 import type { SessionShare } from '@/types';
 import ShareDialog from './ShareDialog';
 
@@ -108,5 +108,54 @@ describe('ShareDialog', () => {
 
     rerender(<ShareDialog sessionId="session-1" isOpen onClose={vi.fn()} />);
     expect(resetForm).toHaveBeenCalledTimes(1);
+  });
+});
+
+// vs7j: revoking asks in a ConfirmDialog (was window.confirm inside the hook).
+// The dialog is portaled, so clicks in it must not reach the share modal.
+describe('ShareDialog revoke confirmation (vs7j)', () => {
+  function openRevoke(): { revokeShare: ReturnType<typeof vi.fn>; onClose: ReturnType<typeof vi.fn> } {
+    const revokeShare = vi.fn();
+    const onClose = vi.fn();
+    mockShareDialog({ shares: [makeShare({ id: 9, is_public: true })], revokeShare });
+    render(<ShareDialog sessionId="session-1" isOpen onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    return { revokeShare, onClose };
+  }
+
+  it('asks before revoking and revokes on confirm', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const { revokeShare, onClose } = openRevoke();
+    const dialog = screen.getByRole('dialog', { name: 'Revoke share' });
+    expect(revokeShare).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+    expect(revokeShare).toHaveBeenCalledWith(9);
+    expect(screen.queryByRole('dialog', { name: 'Revoke share' })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('does not revoke or close the share dialog when cancelled', () => {
+    const { revokeShare, onClose } = openRevoke();
+    const dialog = screen.getByRole('dialog', { name: 'Revoke share' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(revokeShare).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Share Session' })).toBeInTheDocument();
+  });
+
+  it('does not close the share dialog on a click on the confirm overlay', () => {
+    const { onClose } = openRevoke();
+    const dialog = screen.getByRole('dialog', { name: 'Revoke share' });
+
+    fireEvent.click(dialog.parentElement!);
+
+    expect(screen.queryByRole('dialog', { name: 'Revoke share' })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

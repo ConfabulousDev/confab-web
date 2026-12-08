@@ -1,71 +1,55 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, apiErrorMessage } from '@/services/api';
-import { useAppConfig } from '@/hooks/useAppConfig';
+import { useQuery } from '@tanstack/react-query';
+import { adminAPI } from '@/services/api';
 import { useCopyToClipboard } from '@/hooks';
+import { useFeedback, useFeedbackMutation, type Feedback } from '@/hooks/useFeedback';
 import { formatRelativeTime } from '@/utils';
 import { getProviderMetadataOrFallback, providerLabel } from '@/utils/providers';
+import type { AdminSystemSharesResponse } from '@/schemas/api';
 import Button from '@/components/Button';
 import Alert from '@/components/Alert';
 import FormField from '@/components/FormField';
-import LoadingSkeleton from '@/components/LoadingSkeleton';
-import ErrorDisplay from '@/components/ErrorDisplay';
+import QueryStatus from '@/components/QueryStatus';
 import styles from './AdminSystemSharesPage.module.css';
 
-function AdminSystemSharesPage() {
-  const queryClient = useQueryClient();
-  const { sharesEnabled } = useAppConfig();
-  const { copy, message: copyMessage } = useCopyToClipboard({ successMessage: 'Share URL copied!' });
-  const [sessionId, setSessionId] = useState('');
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+export interface AdminSystemSharesPageContentProps {
+  data: AdminSystemSharesResponse | null;
+  isLoading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  feedback: Feedback | null;
+  onFeedbackClose: () => void;
+  sessionId: string;
+  onSessionIdChange: (v: string) => void;
+  onCreate: () => void;
+  isCreating: boolean;
+  onCopy: (url: string) => void;
+  copyMessage: string | null;
+}
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['admin', 'system-shares'],
-    queryFn: adminAPI.listSystemShares,
-    enabled: sharesEnabled,
-  });
-
-  const createMutation = useMutation({
-    mutationFn: adminAPI.createSystemShare,
-    onSuccess: (result) => {
-      setFeedback({ type: 'success', message: `System share created. URL: ${result.share_url}` });
-      setSessionId('');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'system-shares'] });
-    },
-    onError: (err) => {
-      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to create system share.') });
-    },
-  });
-
-  const handleCreate = () => {
-    if (!sessionId.trim()) return;
-    createMutation.mutate({ session_id: sessionId.trim() });
-  };
-
-  if (!sharesEnabled) {
-    return (
-      <div className={styles.disabled}>
-        System shares are not enabled. Enable shares in the server configuration to use this feature.
-      </div>
-    );
-  }
-
+export function AdminSystemSharesPageContent({
+  data,
+  isLoading,
+  error,
+  onRetry,
+  feedback,
+  onFeedbackClose,
+  sessionId,
+  onSessionIdChange,
+  onCreate,
+  isCreating,
+  onCopy,
+  copyMessage,
+}: AdminSystemSharesPageContentProps) {
   const shares = data?.shares ?? [];
 
   return (
     <div>
       {copyMessage && <Alert variant="success">{copyMessage}</Alert>}
       {feedback && (
-        <Alert variant={feedback.type} onClose={() => setFeedback(null)}>
+        <Alert variant={feedback.type} onClose={onFeedbackClose}>
           {feedback.message}
         </Alert>
-      )}
-
-      {error && (
-        <ErrorDisplay
-          message={error instanceof Error ? error.message : 'Failed to load system shares'}
-          retry={refetch}
-        />
       )}
 
       <div className={styles.createSection}>
@@ -76,31 +60,34 @@ function AdminSystemSharesPage() {
               type="text"
               placeholder="Session UUID"
               value={sessionId}
-              onChange={(e) => setSessionId(e.target.value)}
+              onChange={(e) => onSessionIdChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  handleCreate();
+                  onCreate();
                 }
               }}
               className={styles.input}
-              disabled={createMutation.isPending}
+              disabled={isCreating}
             />
           </FormField>
           <div className={styles.formActions}>
-            <Button variant="primary" onClick={handleCreate} disabled={createMutation.isPending || !sessionId.trim()}>
-              {createMutation.isPending ? 'Creating...' : 'Create Share'}
+            <Button variant="primary" onClick={onCreate} disabled={isCreating || !sessionId.trim()}>
+              {isCreating ? 'Creating...' : 'Create Share'}
             </Button>
           </div>
         </div>
       </div>
 
       <div className={styles.card}>
-        {isLoading ? (
-          <LoadingSkeleton variant="list" count={3} />
-        ) : shares.length === 0 ? (
-          <p className={styles.empty}>No system shares yet.</p>
-        ) : (
+        <QueryStatus
+          isLoading={isLoading}
+          error={error}
+          errorFallback="Failed to load system shares."
+          retry={onRetry}
+          isEmpty={shares.length === 0}
+          empty={<p className={styles.empty}>No system shares yet.</p>}
+        >
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
               <thead>
@@ -134,7 +121,7 @@ function AdminSystemSharesPage() {
                       <td>
                         <div className={styles.urlCell}>
                           <span className={styles.urlText}>{share.share_url}</span>
-                          <Button size="sm" onClick={() => copy(share.share_url)}>
+                          <Button size="sm" onClick={() => onCopy(share.share_url)}>
                             Copy
                           </Button>
                         </div>
@@ -152,9 +139,53 @@ function AdminSystemSharesPage() {
               </tbody>
             </table>
           </div>
-        )}
+        </QueryStatus>
       </div>
     </div>
+  );
+}
+
+const SHARES_QUERY_KEY = ['admin', 'system-shares'];
+
+// Only routed when shares are enabled (adminTabs gates the tab on sharesEnabled).
+function AdminSystemSharesPage() {
+  const { copy, message: copyMessage } = useCopyToClipboard({ successMessage: 'Share URL copied!' });
+  const [sessionId, setSessionId] = useState('');
+  const fb = useFeedback();
+
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: SHARES_QUERY_KEY,
+    queryFn: adminAPI.listSystemShares,
+  });
+
+  const createMutation = useFeedbackMutation(fb, {
+    mutationFn: adminAPI.createSystemShare,
+    success: (r) => `System share created. URL: ${r.share_url}`,
+    failure: 'Failed to create system share.',
+    invalidate: [SHARES_QUERY_KEY],
+    onSuccess: () => setSessionId(''),
+  });
+
+  const handleCreate = () => {
+    if (!sessionId.trim()) return;
+    createMutation.mutate({ session_id: sessionId.trim() });
+  };
+
+  return (
+    <AdminSystemSharesPageContent
+      data={data ?? null}
+      isLoading={isLoading}
+      error={error}
+      onRetry={() => void refetch()}
+      feedback={fb.feedback}
+      onFeedbackClose={fb.clear}
+      sessionId={sessionId}
+      onSessionIdChange={setSessionId}
+      onCreate={handleCreate}
+      isCreating={createMutation.isPending}
+      onCopy={copy}
+      copyMessage={copyMessage}
+    />
   );
 }
 

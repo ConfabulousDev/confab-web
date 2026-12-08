@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen, within } from '@testing-library/react';
 import {
   AdminCardInvalidationsPageContent,
@@ -31,8 +32,6 @@ function baseProps(cardTypes: string[]): AdminCardInvalidationsPageContentProps 
     isPreviewing: false,
     onExecuteClick: noop,
     showConfirmModal: false,
-    confirmInput: '',
-    onConfirmInputChange: noop,
     onConfirmClose: noop,
     onConfirmExecute: noop,
     isExecuting: false,
@@ -40,6 +39,8 @@ function baseProps(cardTypes: string[]): AdminCardInvalidationsPageContentProps 
     onFeedbackClose: noop,
     history: { rows: [] },
     historyLoading: false,
+    historyError: null,
+    onHistoryRetry: noop,
   };
 }
 
@@ -155,7 +156,8 @@ describe('buildInvalidateCardsRequest (nbrd)', () => {
 });
 
 // kyrr: the execute confirm modal requires the admin to type the affected-session
-// count from the preview before "Confirm & Execute" enables.
+// count from the preview before "Confirm & Execute" enables. vs7j: the typed text
+// lives in ConfirmDialog and is handed to onConfirmExecute.
 describe('AdminCardInvalidationsPageContent execute confirmation (kyrr)', () => {
   const preview = {
     correlation_id: 'c0ffee00-0000-0000-0000-000000000000',
@@ -164,14 +166,14 @@ describe('AdminCardInvalidationsPageContent execute confirmation (kyrr)', () => 
     executed: false,
   };
 
-  function modalProps(confirmInput: string): AdminCardInvalidationsPageContentProps {
+  function modalProps(over: Partial<AdminCardInvalidationsPageContentProps> = {}): AdminCardInvalidationsPageContentProps {
     return {
       ...baseProps(['session_card_tokens_v2']),
       selectedCards: new Set<string>(['session_card_tokens_v2']),
       reason: 'pricing backfill',
       preview,
       showConfirmModal: true,
-      confirmInput,
+      ...over,
     };
   }
 
@@ -179,18 +181,66 @@ describe('AdminCardInvalidationsPageContent execute confirmation (kyrr)', () => 
     return screen.getByRole('button', { name: /confirm & execute/i });
   }
 
+  function countInput(): HTMLElement {
+    return screen.getByLabelText(/type the affected-session count/i);
+  }
+
   it('disables Confirm & Execute until the typed count matches', () => {
-    render(<AdminCardInvalidationsPageContent {...modalProps('')} />);
+    render(<AdminCardInvalidationsPageContent {...modalProps()} />);
     expect(executeButton()).toBeDisabled();
   });
 
-  it('keeps Confirm & Execute disabled when the typed count is wrong', () => {
-    render(<AdminCardInvalidationsPageContent {...modalProps('7')} />);
+  it('keeps Confirm & Execute disabled when the typed count is wrong', async () => {
+    const user = userEvent.setup();
+    render(<AdminCardInvalidationsPageContent {...modalProps()} />);
+    await user.type(countInput(), '7');
     expect(executeButton()).toBeDisabled();
   });
 
-  it('enables Confirm & Execute when the typed count matches the preview', () => {
-    render(<AdminCardInvalidationsPageContent {...modalProps('42')} />);
+  it('enables Confirm & Execute when the typed count matches and passes it on', async () => {
+    const user = userEvent.setup();
+    const onConfirmExecute = vi.fn();
+    render(<AdminCardInvalidationsPageContent {...modalProps({ onConfirmExecute })} />);
+    await user.type(countInput(), '42');
     expect(executeButton()).toBeEnabled();
+    await user.click(executeButton());
+    expect(onConfirmExecute).toHaveBeenCalledWith('42');
+  });
+
+  it('shows Executing... and blocks the buttons while executing', () => {
+    render(<AdminCardInvalidationsPageContent {...modalProps({ isExecuting: true })} />);
+    expect(screen.getByRole('dialog', { name: 'Execute invalidation?' })).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Executing...' })).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  });
+});
+
+// vs7j: the history table uses the shared QueryStatus (skeleton, ErrorDisplay + retry).
+describe('AdminCardInvalidationsPageContent history states (vs7j)', () => {
+  it('shows a skeleton while loading', () => {
+    render(<AdminCardInvalidationsPageContent {...baseProps([])} history={null} historyLoading />);
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+  });
+
+  it('shows the error with Try Again', async () => {
+    const user = userEvent.setup();
+    const onHistoryRetry = vi.fn();
+    render(
+      <AdminCardInvalidationsPageContent
+        {...baseProps([])}
+        history={null}
+        historyError="Failed to load invalidation history."
+        onHistoryRetry={onHistoryRetry}
+      />,
+    );
+    expect(screen.getByText('Failed to load invalidation history.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(onHistoryRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the empty state', () => {
+    render(<AdminCardInvalidationsPageContent {...baseProps([])} />);
+    expect(screen.getByText('No invalidations yet.')).toBeInTheDocument();
   });
 });

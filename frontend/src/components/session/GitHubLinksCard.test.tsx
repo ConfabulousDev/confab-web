@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render as rtlRender, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import type { GitHubLink } from '@/services/api';
 import { withQueryClient } from '@/test/queryClient';
@@ -22,6 +22,12 @@ import { githubLinksAPI } from '@/services/api';
 const mockList = vi.mocked(githubLinksAPI.list);
 const mockCreate = vi.mocked(githubLinksAPI.create);
 const mockDelete = vi.mocked(githubLinksAPI.delete);
+
+// vs7j: removal is confirmed in a ConfirmDialog (was window.confirm).
+function confirmRemove(): void {
+  const dialog = screen.getByRole('dialog', { name: 'Remove GitHub link' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+}
 
 const ADD_FORM_PLACEHOLDER = 'https://github.com/owner/repo/pull/123';
 
@@ -238,28 +244,44 @@ describe('GitHubLinksCard data', () => {
   });
 
   it('removes a link and refetches', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     mockList.mockResolvedValueOnce({ links: [prLink] }).mockResolvedValue({ links: [] });
     mockDelete.mockResolvedValue(undefined);
     render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
     await screen.findByText('#42');
 
     fireEvent.click(screen.getByTitle('Remove link'));
+    confirmRemove();
 
     await waitFor(() => expect(screen.queryByText('#42')).not.toBeInTheDocument());
     expect(mockDelete).toHaveBeenCalledWith('session-1', 1);
   });
 
   it('shows "Failed to delete" when removing fails', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     mockList.mockResolvedValue({ links: [prLink] });
     mockDelete.mockRejectedValue(new Error('500'));
     render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
     await screen.findByText('#42');
 
     fireEvent.click(screen.getByTitle('Remove link'));
+    confirmRemove();
 
     expect(await screen.findByText('Failed to delete')).toBeInTheDocument();
+    expect(screen.getByText('#42')).toBeInTheDocument();
+  });
+
+  it('asks in an in-app dialog and keeps the link when cancelled', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    mockList.mockResolvedValue({ links: [prLink] });
+    render(<GitHubLinksCard sessionId="session-1" isOwner forceShow />);
+    await screen.findByText('#42');
+
+    fireEvent.click(screen.getByTitle('Remove link'));
+    const dialog = screen.getByRole('dialog', { name: 'Remove GitHub link' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
     expect(screen.getByText('#42')).toBeInTheDocument();
   });
 });

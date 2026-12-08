@@ -81,31 +81,6 @@
   white-space: nowrap;
 }
 
-/* Confirm modal */
-.confirmModal {
-  padding: var(--spacing-md);
-}
-
-.confirmModal h3 {
-  margin: 0 0 var(--spacing-md) 0;
-  font-size: var(--font-base);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
-}
-
-.confirmModal p {
-  margin: 0 0 var(--spacing-lg) 0;
-  font-size: var(--font-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-}
-
-.modalActions {
-  display: flex;
-  gap: var(--spacing-sm);
-  justify-content: flex-end;
-}
-
 @media (max-width: 768px) {
   .summaryCards {
     grid-template-columns: repeat(2, 1fr);

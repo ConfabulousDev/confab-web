@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { githubLinksAPI, type GitHubLink } from '@/services/api';
 import { STALE } from '@/queryClient';
 import { GitHubIcon } from '@/components/icons';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import styles from './GitHubLinksCard.module.css';
 
 // Polling interval for GitHub links (60 seconds). React Query pauses it while
@@ -67,6 +68,7 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
   const [newUrl, setNewUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
 
   const refreshLinks = () => queryClient.invalidateQueries({ queryKey: linksKey });
 
@@ -111,7 +113,6 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
   };
 
   const handleDeleteLink = async (linkId: number) => {
-    if (!window.confirm('Remove this GitHub link?')) return;
     try {
       setDeleting(linkId);
       setActionError(null);
@@ -246,7 +247,7 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
                 {isOwner && (
                   <button
                     className={styles.deleteButton}
-                    onClick={() => handleDeleteLink(link.id)}
+                    onClick={() => setPendingDeleteId(link.id)}
                     disabled={deleting === link.id}
                     title="Remove link"
                   >
@@ -273,7 +274,7 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
                 {isOwner && (
                   <button
                     className={styles.deleteButton}
-                    onClick={() => handleDeleteLink(link.id)}
+                    onClick={() => setPendingDeleteId(link.id)}
                     disabled={deleting === link.id}
                     title="Remove link"
                   >
@@ -285,6 +286,19 @@ function GitHubLinksCard({ sessionId, isOwner, initialLinks, forceShow, onHasLin
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={pendingDeleteId !== null}
+        title="Remove GitHub link"
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (pendingDeleteId !== null) void handleDeleteLink(pendingDeleteId);
+          setPendingDeleteId(null);
+        }}
+        onCancel={() => setPendingDeleteId(null)}
+      >
+        <p>Remove this GitHub link from the session?</p>
+      </ConfirmDialog>
     </div>
   );
 }

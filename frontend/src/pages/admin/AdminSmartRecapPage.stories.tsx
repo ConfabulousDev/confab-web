@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { AdminSettingsPageContent, type AdminSettingsPageContentProps } from './AdminSettingsPage';
+import { AdminSmartRecapPageContent, type AdminSmartRecapPageContentProps } from './AdminSmartRecapPage';
 
 const MOCK_DEFAULT_INSTRUCTIONS =
   `You are a senior software engineering observer analyzing a transcript of a Claude Code session.\n\nAnalyze the transcript to understand what happened during the session. Focus on:\n- What was the developer trying to accomplish?\n- What went well and what didn't?\n- Were there suggestions or patterns that could improve future sessions?\n\nBe concise and specific. Reference actual events from the transcript.`;
@@ -18,11 +18,11 @@ const MOCK_EXAMPLE =
   `Example output:\n{\n  "recap": "The developer implemented a new authentication flow...",\n  "went_well": ["Iterative approach with testing"],\n  "went_bad": ["Initial approach had a security gap"],\n  "human_suggestions": ["Consider writing tests first"],\n  "environment_suggestions": ["Add ESLint security plugin"],\n  "default_context_suggestions": ["Document auth patterns in CLAUDE.md"]\n}\n\nOutput ONLY valid JSON. No markdown, no explanation.`;
 
 // Wrapper to make the stories interactive
-function InteractiveWrapper(baseProps: AdminSettingsPageContentProps) {
+function InteractiveWrapper(baseProps: AdminSmartRecapPageContentProps) {
   const [edited, setEdited] = useState(baseProps.editedInstructions);
   const isDirty = edited !== baseProps.instructions;
   return (
-    <AdminSettingsPageContent
+    <AdminSmartRecapPageContent
       {...baseProps}
       editedInstructions={edited}
       onEditedInstructionsChange={setEdited}
@@ -31,7 +31,7 @@ function InteractiveWrapper(baseProps: AdminSettingsPageContentProps) {
   );
 }
 
-const baseDefaultProps: AdminSettingsPageContentProps = {
+const baseDefaultProps: AdminSmartRecapPageContentProps = {
   instructions: MOCK_DEFAULT_INSTRUCTIONS,
   isCustom: false,
   updatedAt: undefined,
@@ -60,9 +60,9 @@ const baseDefaultProps: AdminSettingsPageContentProps = {
   regenerateCountLoading: false,
 };
 
-const meta: Meta<typeof AdminSettingsPageContent> = {
-  title: 'Pages/Admin/AdminSettingsPage',
-  component: AdminSettingsPageContent,
+const meta: Meta<typeof AdminSmartRecapPageContent> = {
+  title: 'Pages/Admin/AdminSmartRecapPage',
+  component: AdminSmartRecapPageContent,
   parameters: {
     layout: 'padded',
   },
@@ -76,7 +76,7 @@ const meta: Meta<typeof AdminSettingsPageContent> = {
 };
 
 export default meta;
-type Story = StoryObj<typeof AdminSettingsPageContent>;
+type Story = StoryObj<typeof AdminSmartRecapPageContent>;
 
 export const DefaultState: Story = {
   render: () => <InteractiveWrapper {...baseDefaultProps} />,
@@ -97,7 +97,7 @@ export const CustomState: Story = {
 export const ExpandedFixedSections: Story = {
   name: 'Expanded Fixed Sections',
   render: () => (
-    <AdminSettingsPageContent
+    <AdminSmartRecapPageContent
       {...baseDefaultProps}
     />
   ),
@@ -105,7 +105,7 @@ export const ExpandedFixedSections: Story = {
 
 export const ResetConfirmationModal: Story = {
   render: () => (
-    <AdminSettingsPageContent
+    <AdminSmartRecapPageContent
       {...baseDefaultProps}
       instructions={MOCK_CUSTOM_INSTRUCTIONS}
       isCustom={true}
@@ -118,7 +118,7 @@ export const ResetConfirmationModal: Story = {
 
 export const RegenerateConfirmationModal: Story = {
   render: () => (
-    <AdminSettingsPageContent
+    <AdminSmartRecapPageContent
       {...baseDefaultProps}
       showRegenerateModal={true}
       regenerateCount={247}

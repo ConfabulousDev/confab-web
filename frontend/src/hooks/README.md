@@ -26,6 +26,7 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | `useOrgAnalytics.ts` | Organization analytics for a params object (React Query, params in the key) |
 | `useTranscriptSearch.ts` | Generic transcript search with debounced query and match navigation (parameterized over item type via an injected text extractor). Consumed by the Claude, Codex, OpenCode, and Cursor transcript panes |
 | `useShareDialog.ts` | Share dialog form state, the session's shares (React Query) and create/revoke |
+| `useFeedback.ts` | The shared `Feedback` type (`success`/`error`/`info` + message), `useFeedback()` (`{feedback, show, clear}`) and `useFeedbackMutation(fb, {mutationFn, success, failure, invalidate?, onSuccess?, onSettled?})`. Imported by path |
 | `useAppConfig.ts` | App configuration context accessor |
 | `useTheme.ts` | Theme state (light/dark) with toggle |
 | `useDocumentTitle.ts` | Sets document title as `<Page> \| Confabulous Code` (home page: bare "Confabulous Code") |
@@ -66,11 +67,13 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | `useOpenCodeTranscriptFilters` | `() => { filterState, setFilterState, toggleCategory }` | x5w2 — OpenCode parallel (flat categories: `user`/`assistant`/`tool`/`unknown`). All visible by default; shares the `?hide=` slot. Consumed by `opencodeAdapter.useFilters`. |
 | `useCursorTranscriptFilters` | `() => { filterState, setFilterState, toggleCategory }` | 18n2 — Cursor parallel (flat categories: `user`/`assistant`/`tool`). All visible by default; shares the `?hide=` slot. Consumed by `cursorAdapter.useFilters`. |
 | `useTranscriptSearch` | `<T>(items, extractText) => TranscriptSearchResult` | Generic over item type. Builds a lowercased search index via `extractText`, debounces query (150ms search, 300ms highlight), provides match navigation. Shared by the Claude (`extractClaudeMessageText` from `services/claudeMessageParser`), Codex (`extractCodexItemText` from `components/transcript/codex`), OpenCode (`extractOpenCodeItemText`), and Cursor (`extractCursorItemText`) timelines. |
-| `useShareDialog` | `({ sessionId, userEmail?, enabled, onShareCreated? }) => UseShareDialogReturn` | Share dialog state: form fields, email validation (Zod), create/revoke. The session's shares are a `useQuery` (`['shares', 'session', id]`) that runs only while `enabled` (the dialog is open) and refetches each time it opens; create/revoke invalidate every `['shares']` list. |
+| `useShareDialog` | `({ sessionId, userEmail?, enabled, onShareCreated? }) => UseShareDialogReturn` | Share dialog state: form fields, email validation (Zod), create/revoke. The session's shares are a `useQuery` (`['shares', 'session', id]`) that runs only while `enabled` (the dialog is open) and refetches each time it opens; create/revoke invalidate every `['shares']` list. `revokeShare` doesn't prompt: the caller confirms first (`ShareDialog`'s `ConfirmDialog`). |
 | `useDropdown` | `<T extends HTMLElement>(initialOpen?: boolean) => UseDropdownReturn<T>` | Open/close state with click-outside detection and Escape key. `initialOpen` defaults to `false`; pass `true` in stories/tests to render open. |
 | `useSuccessMessage` | `(options?) => UseSuccessMessageReturn` | Auto-fading success message with optional URL param extraction. |
 | `useCopyToClipboard` | `(options?) => UseCopyToClipboardReturn` | Clipboard write with configurable success duration. |
 | `useAutoRetry` | `(retryFn, options) => UseAutoRetryReturn` | Exponential backoff with countdown display and exhaustion tracking. |
+| `useFeedback` | `() => { feedback, show(type, message), clear }` | One page-level `Feedback` message, rendered by the page as an `Alert`. |
+| `useFeedbackMutation` | `<TData, TVars>(fb, { mutationFn, success, failure, invalidate?, onSuccess?, onSettled? }) => UseMutationResult` | `useMutation` that calls `fb.show('success', success)` (a string, or a function of the result and variables) or `fb.show('error', apiErrorMessage(err, failure))`, then invalidates every `invalidate` key once the mutation settles (success or failure). |
 | `useOpenOnRisingEdge` | `(trigger: boolean) => [open, setOpen]` | Opens when `trigger` goes false → true (same render, "adjust state while rendering"); never force-closes, so the user can collapse it again. |
 
 ### Browser / Context
