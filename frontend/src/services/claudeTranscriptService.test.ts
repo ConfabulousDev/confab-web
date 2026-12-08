@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { parseClaudeJSONL, fetchNewClaudeTranscriptMessages, fetchParsedClaudeTranscript, reportClaudeTranscriptErrors, _resetReportedClaudeSessions } from './claudeTranscriptService';
+import { parseClaudeJSONL, claudeTranscriptLoader, reportClaudeTranscriptErrors } from './claudeTranscriptService';
 import { isUnknownMessage, type TranscriptValidationError } from '@/schemas/claudeTranscript';
 import { isUserMessage, isSystemMessage } from '@/types';
 import * as api from './api';
@@ -618,8 +618,9 @@ ${createSystemMessage(2)}`;
   });
 });
 
-describe('fetchNewClaudeTranscriptMessages', () => {
+describe('claudeTranscriptLoader', () => {
   beforeEach(() => {
+    claudeTranscriptLoader._resetForTest();
     vi.clearAllMocks();
   });
 
@@ -627,112 +628,58 @@ describe('fetchNewClaudeTranscriptMessages', () => {
     vi.restoreAllMocks();
   });
 
-  it('fetches new messages with line offset', async () => {
-    const newContent = `${createSystemMessage(1)}
-${createSystemMessage(2)}`;
+  it('fetchInitial returns the validated messages as raw, with the total line count', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(`${createSystemMessage(1)}
+${createSystemMessage(2)}`);
 
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(newContent);
+    const result = await claudeTranscriptLoader.fetchInitial('session-123', 'transcript.jsonl');
 
-    const result = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 5);
+    expect(api.syncFilesAPI.getContent).toHaveBeenCalledWith('session-123', 'transcript.jsonl');
+    expect(result.raw).toHaveLength(2);
+    expect(result.raw[0]?.type).toBe('system');
+    expect(result.totalLines).toBe(2);
+    expect(Object.keys(result).sort()).toEqual(['raw', 'totalLines']);
+  });
+
+  it('fetchIncremental fetches new messages with line offset', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(`${createSystemMessage(1)}
+${createSystemMessage(2)}`);
+
+    const result = await claudeTranscriptLoader.fetchIncremental('session-123', 'transcript.jsonl', 5);
 
     expect(api.syncFilesAPI.getContent).toHaveBeenCalledWith('session-123', 'transcript.jsonl', 5);
-    expect(result.newMessages).toHaveLength(2);
+    expect(result.newRaw).toHaveLength(2);
     expect(result.newTotalLineCount).toBe(7); // 5 existing + 2 new
   });
 
-  it('returns empty when no new content', async () => {
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue('');
-
-    const result = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 10);
-
-    expect(result.newMessages).toHaveLength(0);
-    expect(result.newTotalLineCount).toBe(10); // unchanged
-  });
-
-  it('returns empty for whitespace-only content', async () => {
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue('   \n  \n  ');
-
-    const result = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 10);
-
-    expect(result.newMessages).toHaveLength(0);
-    expect(result.newTotalLineCount).toBe(10);
-  });
-
-  it('handles parse errors gracefully - counts all lines for offset tracking', async () => {
-    const content = `${createSystemMessage(1)}
+  it('fetchIncremental counts lines that fail to parse in the offset', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(`${createSystemMessage(1)}
 invalid line
-${createSystemMessage(2)}`;
+${createSystemMessage(2)}`);
 
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(content);
+    const result = await claudeTranscriptLoader.fetchIncremental('session-123', 'transcript.jsonl', 0);
 
-    const result = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 0);
-
-    // Messages array only contains successfully parsed lines
-    expect(result.newMessages).toHaveLength(2);
-    // But totalLineCount includes ALL lines (including parse errors)
-    // This ensures line_offset stays in sync with actual file line numbers
-    // and prevents re-fetching lines that failed to parse
-    expect(result.newTotalLineCount).toBe(3); // All 3 lines counted
-  });
-
-  it('starts from line 0 for initial fetch', async () => {
-    const content = createSystemMessage(1);
-
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(content);
-
-    const result = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 0);
-
-    expect(api.syncFilesAPI.getContent).toHaveBeenCalledWith('session-123', 'transcript.jsonl', 0);
-    expect(result.newMessages).toHaveLength(1);
-    expect(result.newTotalLineCount).toBe(1);
-  });
-
-  it('correctly calculates new total when appending', async () => {
-    const newContent = `${createSystemMessage(1)}
-${createSystemMessage(2)}
-${createSystemMessage(3)}`;
-
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(newContent);
-
-    // Simulate starting with 100 existing messages
-    const result = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 100);
-
-    expect(result.newMessages).toHaveLength(3);
-    expect(result.newTotalLineCount).toBe(103); // 100 + 3
+    // Only valid lines are returned, but every line advances line_offset so
+    // lines that failed to parse are not re-fetched.
+    expect(result.newRaw).toHaveLength(2);
+    expect(result.newTotalLineCount).toBe(3);
   });
 
   it('prevents duplicate fetching after parse errors (CF-222 fix)', async () => {
-    // Scenario: Initial load has 10 lines, 1 fails to parse
-    // Bug: If we track messages.length (9), next poll uses line_offset=9
-    //      and re-fetches lines 10+, including the error line again
-    // Fix: Track totalLines (10), so next poll uses line_offset=10
-
-    // First fetch: 10 lines, 1 parse error
+    // Initial load has 10 lines, 1 fails to parse. Tracking messages.length (9)
+    // would re-fetch the bad line on every poll; totalLines (10) does not.
     const initialContent = Array.from({ length: 9 }, (_, i) => createSystemMessage(i + 1)).join('\n') +
       '\ninvalid line that fails to parse';
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValueOnce(initialContent).mockResolvedValueOnce('');
 
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(initialContent);
+    const first = await claudeTranscriptLoader.fetchInitial('session-123', 'transcript.jsonl');
+    expect(first.raw).toHaveLength(9);
+    expect(first.totalLines).toBe(10);
 
-    const firstResult = await fetchNewClaudeTranscriptMessages('session-123', 'transcript.jsonl', 0);
+    const second = await claudeTranscriptLoader.fetchIncremental('session-123', 'transcript.jsonl', first.totalLines);
 
-    expect(firstResult.newMessages).toHaveLength(9); // 9 valid messages
-    expect(firstResult.newTotalLineCount).toBe(10); // But 10 total lines
-
-    // Second fetch: no new content (empty response when line_offset >= total lines)
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue('');
-
-    // Using the correct totalLineCount from first result
-    const secondResult = await fetchNewClaudeTranscriptMessages(
-      'session-123',
-      'transcript.jsonl',
-      firstResult.newTotalLineCount // 10, not 9
-    );
-
-    // Should get no duplicates
-    expect(secondResult.newMessages).toHaveLength(0);
-    expect(secondResult.newTotalLineCount).toBe(10);
-
-    // Verify the API was called with correct offset
+    expect(second.newRaw).toHaveLength(0);
+    expect(second.newTotalLineCount).toBe(10);
     expect(api.syncFilesAPI.getContent).toHaveBeenLastCalledWith('session-123', 'transcript.jsonl', 10);
   });
 });
@@ -741,7 +688,6 @@ describe('reportClaudeTranscriptErrors', () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    _resetReportedClaudeSessions();
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"ok"}'));
   });
 
@@ -814,11 +760,11 @@ describe('reportClaudeTranscriptErrors', () => {
   });
 });
 
-describe('error reporting dedup in fetchParsedClaudeTranscript', () => {
+describe('claudeTranscriptLoader error reporting', () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    _resetReportedClaudeSessions();
+    claudeTranscriptLoader._resetForTest();
     vi.clearAllMocks();
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"ok"}'));
   });
@@ -828,34 +774,41 @@ describe('error reporting dedup in fetchParsedClaudeTranscript', () => {
     vi.restoreAllMocks();
   });
 
-  it('reports errors on first parse but not on subsequent parses of same session', async () => {
-    // Content with a line that will fail validation (not valid JSON, not a valid message)
-    const contentWithError = `${createSystemMessage(1)}
+  const contentWithError = `${createSystemMessage(1)}
 not-valid-json
 ${createSystemMessage(2)}`;
 
+  it('reports errors once per session under the transcript_validation category', async () => {
     vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(contentWithError);
 
-    // First call: should report errors
-    await fetchParsedClaudeTranscript('session-dedup', 'transcript.jsonl', true);
+    await claudeTranscriptLoader.fetchInitial('session-dedup', 'transcript.jsonl', true);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body ?? ''));
+    expect(body.category).toBe('transcript_validation');
+    expect(body.session_id).toBe('session-dedup');
+
+    // Same session, skipCache: not reported again.
+    await claudeTranscriptLoader.fetchInitial('session-dedup', 'transcript.jsonl', true);
     expect(fetchSpy).toHaveBeenCalledOnce();
 
-    // Second call (same session, skipCache): should NOT report again
-    await fetchParsedClaudeTranscript('session-dedup', 'transcript.jsonl', true);
-    expect(fetchSpy).toHaveBeenCalledOnce(); // still 1
-
-    // Different session: should report
-    await fetchParsedClaudeTranscript('session-dedup-2', 'transcript.jsonl', true);
+    // Different session: reported.
+    await claudeTranscriptLoader.fetchInitial('session-dedup-2', 'transcript.jsonl', true);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('reports errors that first appear during polling', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(contentWithError);
+
+    await claudeTranscriptLoader.fetchIncremental('session-poll', 'transcript.jsonl', 4);
+
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
   it('does not report when there are no errors', async () => {
-    const validContent = `${createSystemMessage(1)}
-${createSystemMessage(2)}`;
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(`${createSystemMessage(1)}
+${createSystemMessage(2)}`);
 
-    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(validContent);
-
-    await fetchParsedClaudeTranscript('session-no-errors', 'transcript.jsonl', true);
+    await claudeTranscriptLoader.fetchInitial('session-no-errors', 'transcript.jsonl', true);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

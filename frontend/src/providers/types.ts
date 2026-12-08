@@ -7,9 +7,11 @@
 //     `OpenCodeAdapter`, `CursorAdapter`) so its closures stay self-checked.
 //   - `OpaqueAdapter` is the consumer view (SessionViewer, useTranscriptData,
 //     registry). Every method signature is widened to `unknown[]` / `unknown`
-//     so call sites never need `as` casts. Items come from `fetchInitial` and
-//     are only handed back to the same adapter's methods (`itemMatchesFilter`,
-//     `countCategories`, `computeMeta`, `TranscriptPane`, ...), never inspected.
+//     so call sites never need `as` casts. `fetchInitial` / `fetchIncremental`
+//     return raw lines only; `useTranscriptData` derives items with the same
+//     adapter's `normalize(raw)` and only hands them back to that adapter's
+//     methods (`itemMatchesFilter`, `countCategories`, `computeMeta`,
+//     `TranscriptPane`, ...), never inspecting them.
 //
 // The cast from a concrete adapter to `OpaqueAdapter` happens exactly once
 // per adapter, in the `REGISTRY` map in `registry.ts`.
@@ -143,13 +145,13 @@ export interface ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts> {
     sessionId: string,
     fileName: string,
     skipCache?: boolean,
-  ): Promise<{ items: TItem[]; totalLines: number; raw: TRaw[] }>;
+  ): Promise<{ raw: TRaw[]; totalLines: number }>;
 
   fetchIncremental(
     sessionId: string,
     fileName: string,
     currentLineCount: number,
-  ): Promise<{ newItems: TItem[]; newRaw: TRaw[]; newTotalLineCount: number }>;
+  ): Promise<{ newRaw: TRaw[]; newTotalLineCount: number }>;
 
   normalize(raw: TRaw[]): TItem[];
 

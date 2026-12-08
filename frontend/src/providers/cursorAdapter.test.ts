@@ -4,10 +4,9 @@
 // extractModel returns undefined, calculateMessageCost degrades to 0 (empty
 // pricing), and the cost-tooltip extras are absent.
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  fetchParsedCursorTranscript,
-  fetchNewCursorLines,
+  cursorTranscriptLoader,
   normalizeCursorLines,
   extractCursorModel,
   parseCursorJSONL,
@@ -19,21 +18,6 @@ import {
   type CursorRenderItem,
 } from '@/components/session/cursorCategories';
 import { cursorAdapter } from './cursorAdapter';
-
-vi.mock('@/services/cursorTranscriptService', async () => {
-  const actual = await vi.importActual<typeof import('@/services/cursorTranscriptService')>(
-    '@/services/cursorTranscriptService',
-  );
-  return {
-    ...actual,
-    fetchParsedCursorTranscript: vi.fn(),
-    fetchNewCursorLines: vi.fn(),
-  };
-});
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
 
 function line(obj: unknown): string {
   return JSON.stringify(obj);
@@ -63,37 +47,9 @@ describe('cursorAdapter', () => {
     expect(cursorAdapter.id).toBe('cursor');
   });
 
-  it('fetchInitial delegates to fetchParsedCursorTranscript and reshapes the result', async () => {
-    const raw = rawLines(userLine, assistantLine);
-    const items = normalizeCursorLines(raw);
-    vi.mocked(fetchParsedCursorTranscript).mockResolvedValue({
-      sessionId: 's',
-      items,
-      rawLines: raw,
-      totalLines: 2,
-    });
-
-    const result = await cursorAdapter.fetchInitial('s', 'session.jsonl', true);
-
-    expect(fetchParsedCursorTranscript).toHaveBeenCalledWith('s', 'session.jsonl', true);
-    expect(result.items).toBe(items);
-    expect(result.totalLines).toBe(2);
-    expect(result.raw).toBe(raw);
-  });
-
-  it('fetchIncremental delegates to fetchNewCursorLines and DERIVES newItems via normalize (★)', async () => {
-    const raw = rawLines(assistantLine);
-    vi.mocked(fetchNewCursorLines).mockResolvedValue({
-      newRawLines: raw,
-      newTotalLineCount: 7,
-    });
-
-    const result = await cursorAdapter.fetchIncremental('s', 'session.jsonl', 5);
-
-    expect(fetchNewCursorLines).toHaveBeenCalledWith('s', 'session.jsonl', 5);
-    expect(result.newRaw).toBe(raw);
-    expect(result.newTotalLineCount).toBe(7);
-    expect(result.newItems).toEqual(normalizeCursorLines(raw));
+  it('fetches through the shared Cursor JSONL loader (ntb2)', () => {
+    expect(cursorAdapter.fetchInitial).toBe(cursorTranscriptLoader.fetchInitial);
+    expect(cursorAdapter.fetchIncremental).toBe(cursorTranscriptLoader.fetchIncremental);
   });
 
   it('normalize delegates to normalizeCursorLines', () => {

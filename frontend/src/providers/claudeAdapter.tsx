@@ -4,10 +4,7 @@
 // ClaudeTranscriptPane modules to satisfy the `ProviderAdapter` contract.
 // No data-layer reimplementation; everything delegates.
 
-import {
-  fetchParsedClaudeTranscript,
-  fetchNewClaudeTranscriptMessages,
-} from '@/services/claudeTranscriptService';
+import { claudeTranscriptLoader } from '@/services/claudeTranscriptService';
 import { useClaudeTranscriptFilters } from '@/hooks/useClaudeTranscriptFilters';
 import {
   revealClaudeFilterFor,
@@ -65,21 +62,10 @@ function discoverClaudeThreads(
 
 export const claudeAdapter: ClaudeAdapter = {
   id: 'claude-code',
-  async fetchInitial(sessionId, fileName, skipCache) {
-    const parsed = await fetchParsedClaudeTranscript(sessionId, fileName, skipCache);
-    // Claude has no separate "raw" stream — TranscriptLine[] doubles as raw + items.
-    return { items: parsed.messages, totalLines: parsed.totalLines, raw: parsed.messages };
-  },
+  fetchInitial: claudeTranscriptLoader.fetchInitial,
+  fetchIncremental: claudeTranscriptLoader.fetchIncremental,
 
-  async fetchIncremental(sessionId, fileName, currentLineCount) {
-    const { newMessages, newTotalLineCount } = await fetchNewClaudeTranscriptMessages(
-      sessionId,
-      fileName,
-      currentLineCount,
-    );
-    return { newItems: newMessages, newRaw: newMessages, newTotalLineCount };
-  },
-
+  // Claude has no separate "raw" stream — TranscriptLine[] doubles as raw + items.
   normalize(raw) {
     return raw;
   },

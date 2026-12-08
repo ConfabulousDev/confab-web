@@ -12,8 +12,9 @@ import {
   normalizeCodexLines,
   extractCodexModel,
   reportCodexTranscriptErrors,
-  _resetReportedCodexSessions,
+  codexTranscriptLoader,
 } from './codexTranscriptService';
+import * as api from './api';
 import type { CodexRenderItem, CodexToolCallItem } from '@/types/codexRenderItem';
 import { extractCodexItemText } from '@/components/transcript/codex/extractCodexItemText';
 import { buildToolCallCopyText } from '@/components/transcript/codex/codexToolCallHelpers';
@@ -22,8 +23,14 @@ import type { RawCodexLine, TranscriptValidationError } from '@/schemas/codexTra
 const FIXTURE_PATH = resolve(__dirname, '../test-fixtures/codex-rollout.jsonl');
 const fixtureJsonl = readFileSync(FIXTURE_PATH, 'utf-8');
 
+vi.mock('./api', () => ({
+  syncFilesAPI: {
+    getContent: vi.fn(),
+  },
+}));
+
 beforeEach(() => {
-  _resetReportedCodexSessions();
+  codexTranscriptLoader._resetForTest();
 });
 
 // ---------------------------------------------------------------------------
@@ -1335,6 +1342,70 @@ describe('normalizeCodexLines — reasoning is informational, never additive (CF
 });
 
 // ---------------------------------------------------------------------------
+// codexTranscriptLoader (ntb2)
+// ---------------------------------------------------------------------------
+// The shared loader owns fetch/cache/offset logic (jsonlTranscriptLoader.test.ts);
+// these lock the Codex wiring: parseCodexJSONL's rawLines become `raw`, and
+// parse errors are reported under the Codex category on load and on poll.
+
+describe('codexTranscriptLoader', () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.mocked(api.syncFilesAPI.getContent).mockReset();
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"ok"}'));
+  });
+
+  afterEach(() => {
+    fetchSpy.mockRestore();
+  });
+
+  const META = '{"timestamp":"2026-05-13T01:00:00Z","type":"session_meta","payload":{"id":"x","model":"gpt-5-codex"}}';
+  const BAD = '{not json';
+
+  it('fetchInitial returns the validated raw lines and the total line count', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(fixtureJsonl);
+
+    const result = await codexTranscriptLoader.fetchInitial('s', 'rollout.jsonl');
+
+    const parsed = parseCodexJSONL(fixtureJsonl);
+    expect(result).toEqual({ raw: parsed.rawLines, totalLines: parsed.totalLines });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fetchIncremental returns new raw lines and advances the offset past bad lines', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(`${META}\n${BAD}`);
+
+    const result = await codexTranscriptLoader.fetchIncremental('s', 'rollout.jsonl', 4);
+
+    expect(api.syncFilesAPI.getContent).toHaveBeenCalledWith('s', 'rollout.jsonl', 4);
+    expect(result.newRaw).toHaveLength(1);
+    expect(result.newRaw[0]?.type).toBe('session_meta');
+    expect(result.newTotalLineCount).toBe(6);
+  });
+
+  it('reports parse errors under codex_transcript_validation, once per session', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(`${META}\n${BAD}`);
+
+    await codexTranscriptLoader.fetchInitial('s-err', 'rollout.jsonl');
+    await codexTranscriptLoader.fetchIncremental('s-err', 'rollout.jsonl', 2);
+
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body ?? ''));
+    expect(body.category).toBe('codex_transcript_validation');
+    expect(body.session_id).toBe('s-err');
+  });
+
+  it('reports parse errors that first appear during polling', async () => {
+    vi.mocked(api.syncFilesAPI.getContent).mockResolvedValue(BAD);
+
+    await codexTranscriptLoader.fetchIncremental('s-poll', 'rollout.jsonl', 3);
+
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // reportCodexTranscriptErrors
 // ---------------------------------------------------------------------------
 // Mirrors transcriptService.test.ts's reportTranscriptErrors block. Locks the
@@ -1346,7 +1417,6 @@ describe('reportCodexTranscriptErrors', () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    _resetReportedCodexSessions();
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"ok"}'));
   });
 

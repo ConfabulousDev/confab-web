@@ -1,10 +1,9 @@
 // CF-417 spec: codexAdapter satisfies the ProviderAdapter contract and
 // delegates to the existing codexTranscriptService / codexCategories APIs.
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  fetchParsedCodexTranscript,
-  fetchNewCodexLines,
+  codexTranscriptLoader,
   normalizeCodexLines,
   extractCodexModel,
   parseCodexJSONL,
@@ -18,21 +17,6 @@ import type { RawCodexLine } from '@/schemas/codexTranscript';
 import type { TokenUsage } from '@/utils/tokenStats';
 import type { CodexAssistantItem } from '@/types/codexRenderItem';
 import { codexAdapter } from './codexAdapter';
-
-vi.mock('@/services/codexTranscriptService', async () => {
-  const actual = await vi.importActual<typeof import('@/services/codexTranscriptService')>(
-    '@/services/codexTranscriptService',
-  );
-  return {
-    ...actual,
-    fetchParsedCodexTranscript: vi.fn(),
-    fetchNewCodexLines: vi.fn(),
-  };
-});
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
 
 function rawLine(jsonl: string): RawCodexLine {
   const parsed = parseCodexJSONL(jsonl);
@@ -48,46 +32,9 @@ describe('codexAdapter', () => {
     expect(codexAdapter.id).toBe('codex');
   });
 
-  it('fetchInitial delegates to fetchParsedCodexTranscript and reshapes the result', async () => {
-    const raw: RawCodexLine[] = [
-      rawLine(
-        '{"timestamp":"2026-05-13T01:00:00Z","type":"session_meta","payload":{"id":"x","model":"gpt-5-codex"}}',
-      ),
-    ];
-    vi.mocked(fetchParsedCodexTranscript).mockResolvedValue({
-      sessionId: 's',
-      items: [],
-      rawLines: raw,
-      validationErrors: [],
-      totalLines: 1,
-      metadata: { itemCount: 0, rawLineCount: 1, parseErrorCount: 0 },
-    });
-
-    const result = await codexAdapter.fetchInitial('s', 'rollout.jsonl', true);
-
-    expect(fetchParsedCodexTranscript).toHaveBeenCalledWith('s', 'rollout.jsonl', true);
-    expect(result.raw).toBe(raw);
-    expect(result.totalLines).toBe(1);
-    expect(Array.isArray(result.items)).toBe(true);
-  });
-
-  it('fetchIncremental delegates to fetchNewCodexLines', async () => {
-    const raw: RawCodexLine[] = [
-      rawLine(
-        '{"timestamp":"2026-05-13T01:01:00Z","type":"compacted","payload":{"message":"","replacement_history":[]}}',
-      ),
-    ];
-    vi.mocked(fetchNewCodexLines).mockResolvedValue({
-      newRawLines: raw,
-      newTotalLineCount: 7,
-    });
-
-    const result = await codexAdapter.fetchIncremental('s', 'rollout.jsonl', 5);
-
-    expect(fetchNewCodexLines).toHaveBeenCalledWith('s', 'rollout.jsonl', 5);
-    expect(result.newRaw).toBe(raw);
-    expect(result.newTotalLineCount).toBe(7);
-    expect(Array.isArray(result.newItems)).toBe(true);
+  it('fetches through the shared Codex JSONL loader (ntb2)', () => {
+    expect(codexAdapter.fetchInitial).toBe(codexTranscriptLoader.fetchInitial);
+    expect(codexAdapter.fetchIncremental).toBe(codexTranscriptLoader.fetchIncremental);
   });
 
   it('normalize delegates to normalizeCodexLines', () => {

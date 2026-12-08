@@ -10,7 +10,8 @@ const MAX_ERRORS_PER_REPORT = 50;
  *
  * Uses raw fetch (bypasses APIClient) so 401s don't redirect the user.
  * Fire-and-forget: errors are silently ignored. Per-session dedup is the
- * caller's responsibility (each service keeps its own reported-sessions set).
+ * caller's responsibility (`createJsonlTranscriptLoader` keeps one
+ * reported-sessions set per loader).
  */
 export function reportTranscriptErrors(
   sessionId: string,

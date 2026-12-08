@@ -20,7 +20,7 @@ import {
   type RawCursorLine,
 } from '@/schemas/cursorTranscript';
 import type { CursorRenderItem, CursorUserSection } from '@/components/session/cursorCategories';
-import { syncFilesAPI } from './api';
+import { createJsonlTranscriptLoader } from './jsonlTranscriptLoader';
 
 // ============================================================================
 // Raw entry types
@@ -326,67 +326,10 @@ export function attachCursorTimestamps(
 // Fetch + cache
 // ============================================================================
 
-interface CacheEntry {
-  rawLines: CursorRawEntry[];
-  totalLines: number;
-}
-
-const cursorCache = new Map<string, CacheEntry>();
-
-async function fetchWithCache(
-  sessionId: string,
-  fileName: string,
-  skipCache?: boolean,
-): Promise<CacheEntry> {
-  const cacheKey = `${sessionId}-${fileName}`;
-  if (!skipCache) {
-    const cached = cursorCache.get(cacheKey);
-    if (cached) return cached;
-  }
-  const content = await syncFilesAPI.getContent(sessionId, fileName);
+/** Fetch + cache + incremental loader for Cursor transcript files (ntb2).
+ *  Malformed lines are kept as entries by `parseCursorJSONL`, so there are no
+ *  validation errors to report. */
+export const cursorTranscriptLoader = createJsonlTranscriptLoader((content) => {
   const { rawLines, totalLines } = parseCursorJSONL(content);
-  const entry: CacheEntry = { rawLines, totalLines };
-  cursorCache.set(cacheKey, entry);
-  return entry;
-}
-
-interface ParsedCursorTranscript {
-  sessionId: string;
-  items: CursorRenderItem[];
-  rawLines: CursorRawEntry[];
-  totalLines: number;
-}
-
-/** Fetch + parse the full Cursor transcript for a session. */
-export async function fetchParsedCursorTranscript(
-  sessionId: string,
-  fileName: string,
-  skipCache?: boolean,
-): Promise<ParsedCursorTranscript> {
-  const entry = await fetchWithCache(sessionId, fileName, skipCache);
-  return {
-    sessionId,
-    items: normalizeCursorLines(entry.rawLines),
-    rawLines: entry.rawLines,
-    totalLines: entry.totalLines,
-  };
-}
-
-/** Fetch Cursor lines after `currentLineCount` (incremental poll). The backend
- *  serves only lines past `line_offset`; callers append the returned raw lines
- *  and re-derive items via `useMemo`. */
-export async function fetchNewCursorLines(
-  sessionId: string,
-  fileName: string,
-  currentLineCount: number,
-): Promise<{ newRawLines: CursorRawEntry[]; newTotalLineCount: number }> {
-  const content = await syncFilesAPI.getContent(sessionId, fileName, currentLineCount);
-  if (!content.trim()) {
-    return { newRawLines: [], newTotalLineCount: currentLineCount };
-  }
-  const { rawLines, totalLines } = parseCursorJSONL(content);
-  return {
-    newRawLines: rawLines,
-    newTotalLineCount: currentLineCount + totalLines,
-  };
-}
+  return { raw: rawLines, totalLines };
+});

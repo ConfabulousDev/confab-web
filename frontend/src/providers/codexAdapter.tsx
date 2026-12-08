@@ -5,8 +5,7 @@
 // `ProviderAdapter` contract. No data-layer reimplementation.
 
 import {
-  fetchParsedCodexTranscript,
-  fetchNewCodexLines,
+  codexTranscriptLoader,
   normalizeCodexLines,
   extractCodexModel,
 } from '@/services/codexTranscriptService';
@@ -64,23 +63,8 @@ function codexSessionMeta(
 
 export const codexAdapter: CodexAdapter = {
   id: 'codex',
-  async fetchInitial(sessionId, fileName, skipCache) {
-    const parsed = await fetchParsedCodexTranscript(sessionId, fileName, skipCache);
-    return { items: parsed.items, totalLines: parsed.totalLines, raw: parsed.rawLines };
-  },
-
-  async fetchIncremental(sessionId, fileName, currentLineCount) {
-    const { newRawLines, newTotalLineCount } = await fetchNewCodexLines(
-      sessionId,
-      fileName,
-      currentLineCount,
-    );
-    return {
-      newItems: normalizeCodexLines(newRawLines),
-      newRaw: newRawLines,
-      newTotalLineCount,
-    };
-  },
+  fetchInitial: codexTranscriptLoader.fetchInitial,
+  fetchIncremental: codexTranscriptLoader.fetchIncremental,
 
   normalize: normalizeCodexLines,
 

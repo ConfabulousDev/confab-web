@@ -18,7 +18,7 @@ Per-provider transcript adapters (CF-417). `SessionViewer` and
 | `useTranscriptData.ts` | Shared hook: initial fetch + visibility-gated polling for one file, every provider. `SessionViewer` calls it for the main transcript and (et0r) once more for the active subagent thread (`fileName` undefined = no fetch). Skipped when a Storybook `seed` is supplied (the seed's lines are returned as-is, following seed changes). Changing `sessionId`/`fileName` drops the previous file's lines in the same render (jgk8: even the render pass that switches returns no lines, since `SessionViewer` derives a thread's children from it); in-flight initial loads and polls for the old file are discarded. Options: `preferCache` (reuse the adapter's in-memory cache for the initial load — revisited subagent tabs). Returns `notFound: true` when the initial load 404s (`APIError.status === 404`); while set, the poll retries the initial load (not incremental) and clears `notFound`/`error` on success. Non-404 errors keep the plain `error` state. |
 | `useTranscriptData.test.ts` | et0r: skip-vs-prefer cache, no fetch without a file name, 404 → `notFound` → poll recovery, non-404 errors, same-render reset on file change (jgk8: no render pass sees the old file's lines), stale-poll discard, seed changes. |
 | `registry.test.ts` | Drift guard: every `PROVIDER_VALUES` entry must resolve to a distinct adapter; unknown providers must throw from `getAdapter` and return `undefined` from `findAdapter`. Pins each adapter's card-copy fields (wtg6). |
-| `claudeAdapter.test.ts` / `codexAdapter.test.ts` / `opencodeAdapter.test.ts` / `cursorAdapter.test.ts` | Per-adapter delegation + pure-method tests. Services are mocked with `vi.mock`. |
+| `claudeAdapter.test.ts` / `codexAdapter.test.ts` / `opencodeAdapter.test.ts` / `cursorAdapter.test.ts` | Per-adapter delegation + pure-method tests. Claude/Codex/Cursor assert their fetch methods are the service's loader methods (identity); OpenCode mocks its service's fetch functions with `vi.mock`. |
 | `deepLinkFilterReset.test.tsx` | (wqxw, 1xn8) `renderHook` spec of every adapter's `useDeepLinkFilterReset`: hidden target resets once with `{ replace: true }`, visible/unknown/empty targets don't, no re-fire across renders; Claude (etfx) reveals each default-hidden kind (away-summary, every attachment sub-chip) by turning on only its own chip and keeps the user's other choices, and leaves noise/empty targets alone; per adapter, a `?msg=` value is handled once (re-hiding the target, or hiding a target found visible, doesn't reset; a new or cleared `?msg=` re-arms; a not-yet-loaded target isn't handled). Real-`MemoryRouter` cases drive the adapters' own `useFilters()` and prove a user's toggle survives. |
 
 ## `ProviderAdapter` interface
@@ -26,8 +26,11 @@ Per-provider transcript adapters (CF-417). `SessionViewer` and
 ```ts
 interface ProviderAdapter<TRaw, TItem, TFilterState, TToggles, TCounts> {
   readonly id: ProviderId;
-  fetchInitial(sessionId, fileName, skipCache?): Promise<{ items, totalLines, raw }>;
-  fetchIncremental(sessionId, fileName, currentLineCount): Promise<{ newItems, newRaw, newTotalLineCount }>;
+  // ntb2: raw lines only — useTranscriptData derives items with normalize(raw).
+  // Claude/Codex/Cursor assign a shared jsonlTranscriptLoader's methods here;
+  // OpenCode v1 keeps its own loader (frozen, zk9n).
+  fetchInitial(sessionId, fileName, skipCache?): Promise<{ raw, totalLines }>;
+  fetchIncremental(sessionId, fileName, currentLineCount): Promise<{ newRaw, newTotalLineCount }>;
   normalize(raw): TItem[];
   extractModel(raw, items): string | undefined;
   computeMeta(items, raw, fallback): SessionMetaResult;
