@@ -76,9 +76,9 @@ const (
 //     so DurationMs stays nil when that window is absent or non-positive.
 //   - Conversation turn counts: MAIN thread only — user-perceived turn structure
 //     does not include subagent reasoning.
-//   - Tools / code activity / agents: merged across ALL rollouts (each analyzer
-//     accumulates via +=, so per-rollout dispatch composes the cross-rollout
-//     total).
+//   - Tools / code activity / agents: merged across ALL rollouts. Tools and
+//     agents accumulate via +=; code activity feeds one session accumulator, so
+//     files read/modified count distinct paths across rollouts (h207).
 //
 // Per-row estimated timestamps for transcript display are NOT computed here:
 // they are interpolated frontend-side (ce79) from these same session bounds, so
@@ -104,16 +104,20 @@ func ComputeFromCursorRollout(ctx context.Context, rollouts [][]*CursorMessage, 
 	computeCursorSession(result, main, bounds)
 	computeCursorConversation(result, main)
 
-	// Tools / code activity / agents merge across every rollout — each analyzer
-	// accumulates via +=, so per-rollout dispatch composes the cross-rollout total.
+	// Tools / code activity / agents merge across every rollout. Tools and
+	// agents accumulate via +=, so per-rollout dispatch composes the
+	// cross-rollout total; code activity feeds one session accumulator so a file
+	// counts once across rollouts (h207).
+	codeActivity := newCodeActivityAcc()
 	for _, messages := range rollouts {
 		if len(messages) == 0 {
 			continue
 		}
 		computeCursorTools(result, messages)
-		computeCursorCodeActivity(result, messages)
+		computeCursorCodeActivity(codeActivity, messages)
 		computeCursorAgents(result, messages)
 	}
+	codeActivity.ApplyTo(result)
 
 	return result
 }
@@ -206,11 +210,12 @@ func computeCursorTools(out *ComputeResult, messages []*CursorMessage) {
 }
 
 // computeCursorCodeActivity classifies file/search tools per the corrected gevp
-// mapping. The file-path field is `path` (NOT `file_path`). Searches are
+// mapping into the session's shared accumulator (h207: distinct files across
+// every rollout). The file-path field is `path` (NOT `file_path`). Searches are
 // Grep/Glob/SemanticSearch; WebSearch is a WEB search and is excluded (Codex
 // precedent). Cursor records no tool outputs, so line counts come from the tool
 // inputs (Write contents, StrReplace old/new strings).
-func computeCursorCodeActivity(out *ComputeResult, messages []*CursorMessage) {
+func computeCursorCodeActivity(acc *codeActivityAcc, messages []*CursorMessage) {
 	for _, msg := range messages {
 		if msg.Role != "assistant" {
 			continue
@@ -221,38 +226,23 @@ func computeCursorCodeActivity(out *ComputeResult, messages []*CursorMessage) {
 			}
 			switch b.Name {
 			case cursorToolRead:
-				if fp := b.stringInput("path"); fp != "" {
-					out.FilesRead++
-					recordCursorLanguage(out, fp)
-				}
+				acc.Read(b.stringInput("path"))
 			case cursorToolWrite:
 				if fp := b.stringInput("path"); fp != "" {
-					out.FilesModified++
-					recordCursorLanguage(out, fp)
-					out.LinesAdded += countLines(b.stringInput("contents"))
+					acc.Modify(fp)
+					acc.Lines(countLines(b.stringInput("contents")), 0)
 				}
 			case cursorToolStrReplace:
 				if fp := b.stringInput("path"); fp != "" {
-					out.FilesModified++
-					recordCursorLanguage(out, fp)
-					out.LinesRemoved += countLines(b.stringInput("old_string"))
-					out.LinesAdded += countLines(b.stringInput("new_string"))
+					acc.Modify(fp)
+					acc.Lines(countLines(b.stringInput("new_string")), countLines(b.stringInput("old_string")))
 				}
 			case cursorToolDelete:
-				if fp := b.stringInput("path"); fp != "" {
-					out.FilesModified++
-					recordCursorLanguage(out, fp)
-				}
+				acc.Modify(b.stringInput("path"))
 			case cursorToolGrep, cursorToolGlob, cursorToolSemanticSearch:
-				out.SearchCount++
+				acc.Search()
 			}
 		}
-	}
-}
-
-func recordCursorLanguage(out *ComputeResult, path string) {
-	if lang := languageFromPath(path); lang != "" {
-		out.LanguageBreakdown[lang]++
 	}
 }
 

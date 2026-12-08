@@ -111,11 +111,34 @@ func TestItemCompleted_FileChangeIsNotAToolCall(t *testing.T) {
 	}
 }
 
+func kindsOf(cmds []ParsedCommand) []string {
+	kinds := make([]string, len(cmds))
+	for i, c := range cmds {
+		kinds[i] = c.Kind
+	}
+	return kinds
+}
+
 func TestItemCompleted_CommandExecutionSurfacesParsedCommandKinds(t *testing.T) {
 	turn := onlyTurn(t, parseLines(t, modernTaskStartedLine, modernCommandExecutionLine, modernTaskCompleteLine))
 	want := []string{"read", "search", "unknown"}
-	if got := turn.ParsedCommandKinds; !slices.Equal(got, want) {
-		t.Errorf("ParsedCommandKinds = %v, want %v", got, want)
+	if got := kindsOf(turn.ParsedCommands); !slices.Equal(got, want) {
+		t.Errorf("ParsedCommands kinds = %v, want %v", got, want)
+	}
+}
+
+// h207: Code Activity counts distinct files read, so the parser must keep the
+// path Codex records for each classified command. A command with no path
+// (here `pwd`) keeps an empty one rather than being dropped.
+func TestItemCompleted_CommandExecutionKeepsParsedCommandPaths(t *testing.T) {
+	turn := onlyTurn(t, parseLines(t, modernTaskStartedLine, modernCommandExecutionLine, modernTaskCompleteLine))
+	want := []ParsedCommand{
+		{Kind: "read", Path: "src/app.ts"},
+		{Kind: "search", Path: "src"},
+		{Kind: "unknown", Path: ""},
+	}
+	if !slices.Equal(turn.ParsedCommands, want) {
+		t.Errorf("ParsedCommands = %+v, want %+v", turn.ParsedCommands, want)
 	}
 }
 
@@ -148,7 +171,7 @@ func TestItemCompleted_UnobservedExtensionKindIsIgnored(t *testing.T) {
 func TestItemCompleted_UnhandledItemTypesAreSkippedSilently(t *testing.T) {
 	r := parseLines(t, modernTaskStartedLine, modernImageViewLine, modernTaskCompleteLine)
 	turn := onlyTurn(t, r)
-	if len(turn.ToolCalls) != 0 || len(turn.FileEdits) != 0 || len(turn.ParsedCommandKinds) != 0 {
+	if len(turn.ToolCalls) != 0 || len(turn.FileEdits) != 0 || len(turn.ParsedCommands) != 0 {
 		t.Errorf("ImageView produced output: %+v", turn)
 	}
 }
@@ -205,8 +228,8 @@ func TestItemCompleted_OldEraRolloutGainsNoItemState(t *testing.T) {
 		if len(turn.FileEdits) != 0 {
 			t.Errorf("turn %d: FileEdits = %d, want 0", i, len(turn.FileEdits))
 		}
-		if len(turn.ParsedCommandKinds) != 0 {
-			t.Errorf("turn %d: ParsedCommandKinds = %v, want none", i, turn.ParsedCommandKinds)
+		if len(turn.ParsedCommands) != 0 {
+			t.Errorf("turn %d: ParsedCommands = %v, want none", i, turn.ParsedCommands)
 		}
 	}
 }
@@ -226,7 +249,7 @@ func TestItemCompleted_MalformedItemDoesNotPanicOrEmit(t *testing.T) {
 				t.Fatalf("ParseRollout: %v", err)
 			}
 			for _, turn := range r.Turns {
-				if len(turn.FileEdits) != 0 || len(turn.ToolCalls) != 0 || len(turn.ParsedCommandKinds) != 0 {
+				if len(turn.FileEdits) != 0 || len(turn.ToolCalls) != 0 || len(turn.ParsedCommands) != 0 {
 					t.Errorf("malformed item produced output: %+v", turn)
 				}
 			}
@@ -250,8 +273,8 @@ func TestParseRollout_ModernFixtureShape(t *testing.T) {
 		t.Errorf("FileEdits = %d, want 2", len(turn.FileEdits))
 	}
 	wantKinds := []string{"read", "list_files", "search", "unknown", "read"}
-	if !slices.Equal(turn.ParsedCommandKinds, wantKinds) {
-		t.Errorf("ParsedCommandKinds = %v, want %v", turn.ParsedCommandKinds, wantKinds)
+	if !slices.Equal(kindsOf(turn.ParsedCommands), wantKinds) {
+		t.Errorf("ParsedCommands kinds = %v, want %v", kindsOf(turn.ParsedCommands), wantKinds)
 	}
 	var names []string
 	for _, tc := range turn.ToolCalls {

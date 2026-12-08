@@ -16,7 +16,8 @@ import (
 //   - Glob: 3 calls
 //   - Grep: 1 call
 //   - FilesModified: 7 (Write + Edit, no overlap)
-//   - Extensions: css=2, ts=5, tsx=16
+//   - Languages (distinct files, read ∪ modified = 11): typescript=10 (7 tsx +
+//     3 ts), css=1
 func TestCodeActivityCollector_RealSession(t *testing.T) {
 	content, err := os.ReadFile("testdata/session_comprehensive.jsonl")
 	if err != nil {
@@ -68,10 +69,11 @@ func TestCodeActivityCollector_RealSession(t *testing.T) {
 
 	// Test language breakdown
 	t.Run("LanguageBreakdown", func(t *testing.T) {
+		// h207: language labels (not raw extensions), weighted by distinct
+		// files rather than by tool calls.
 		expectedBreakdown := map[string]int{
-			"css": 2,
-			"ts":  5,
-			"tsx": 16,
+			"css":        1,
+			"typescript": 10,
 		}
 
 		if len(result.LanguageBreakdown) != len(expectedBreakdown) {
@@ -171,8 +173,9 @@ func TestCodeActivityCollector_Deduplication(t *testing.T) {
 	if result.FilesModified != 1 {
 		t.Errorf("FilesModified = %d, want 1 (should dedupe)", result.FilesModified)
 	}
-	// Extension should be counted per operation, not per unique file
-	if result.LanguageBreakdown["go"] != 4 {
-		t.Errorf("LanguageBreakdown[go] = %d, want 4 (2 reads + 2 edits)", result.LanguageBreakdown["go"])
+	// h207 (D3): languages weigh distinct files, so one file read twice and
+	// edited twice is one go file.
+	if result.LanguageBreakdown["go"] != 1 {
+		t.Errorf("LanguageBreakdown[go] = %d, want 1 (one distinct file)", result.LanguageBreakdown["go"])
 	}
 }

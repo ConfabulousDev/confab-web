@@ -22,12 +22,17 @@ import styles from './TrendsActivityCard.module.css';
 // canonical provider id.
 const FALLBACK_STACK_KEY = '__total__';
 
+// h207: a session's Files Read/Modified count distinct files; Trends adds those
+// per-session counts up, so it is not a count of distinct files across sessions.
+const FILES_SUMMED_NOTE = 'Summed per session: a file touched in 3 sessions counts 3 times.';
+
 interface TrendsActivityCardProps {
   data: TrendsActivityCardData | null;
   // Canonical provider ids in the filtered window (TrendsResponse.providers_present).
-  // Drives the Files Read row's caveat: a ⓘ tooltip whenever a present
-  // provider's adapter defines `trendsFilesReadCaveat` (Codex: sessions from
-  // before CLI 0.149.1 contribute no file reads, m2ky). The row always renders.
+  // Drives the Files Read row's caveat: appended to that row's ⓘ tooltip
+  // whenever a present provider's adapter defines `trendsFilesReadCaveat`
+  // (Codex: sessions from before CLI 0.149.1 contribute no file reads, m2ky).
+  // The row always renders.
   providersPresent: string[];
 }
 
@@ -41,6 +46,14 @@ function formatNumber(n: number): string {
 function formatChartDate(dateStr: string): string {
   const date = new Date(dateStr + 'T00:00:00');
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function InfoIcon({ text }: { text: string }) {
+  return (
+    <span className={styles.caveatIcon} title={text} aria-label={text}>
+      ⓘ
+    </span>
+  );
 }
 
 function providerColor(providerId: string): string {
@@ -135,6 +148,9 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
   const filesReadCaveat = providersPresent
     .map((id) => findAdapter(id)?.trendsFilesReadCaveat)
     .find((caveat) => caveat != null);
+  const filesReadNote = filesReadCaveat
+    ? `${FILES_SUMMED_NOTE}\n${filesReadCaveat}`
+    : FILES_SUMMED_NOTE;
 
   const hasChartData = chartData.length > 1;
   // Fallback path always emits exactly one stack key, so length > 1 implies
@@ -148,22 +164,19 @@ export function TrendsActivityCard({ data, providersPresent }: TrendsActivityCar
         value={
           <>
             {formatNumber(data.total_files_read)}
-            {filesReadCaveat && (
-              <span
-                className={styles.caveatIcon}
-                title={filesReadCaveat}
-                aria-label={filesReadCaveat}
-              >
-                ⓘ
-              </span>
-            )}
+            <InfoIcon text={filesReadNote} />
           </>
         }
         icon={FileIcon}
       />
       <StatRow
         label="Files Modified"
-        value={formatNumber(data.total_files_modified)}
+        value={
+          <>
+            {formatNumber(data.total_files_modified)}
+            <InfoIcon text={FILES_SUMMED_NOTE} />
+          </>
+        }
         icon={FileIcon}
       />
       <StatRow

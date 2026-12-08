@@ -13,7 +13,7 @@ Cards appear in this order. A card with nothing to show (no tool calls, no subag
 - **Tokens** — input, output, and cache token totals per model, with estimated USD cost from current model pricing.
 - **Session** — message counts, duration, models used, and compaction stats.
 - **Conversation** — user and assistant turns, average response time, token speed, and utilization.
-- **Code activity** — files read and modified, lines added and removed, and a language breakdown.
+- **Code activity** — files read and modified, lines added and removed, searches, and the languages of the files touched. File counts are distinct files: a file edited 30 times counts once, including when a subagent touched it too. Languages count distinct files per language; extensions with no known language are grouped under "other". OpenCode sessions still count every file tool call.
 - **Tools** — every tool the agent invoked, with success and error counts.
 - **Agents and skills** — subagent and skill invocations, broken down by type.
 - **Workflows** — one row per workflow run, with agent count, tokens, cost, and duration.

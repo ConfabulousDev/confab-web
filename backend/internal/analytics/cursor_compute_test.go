@@ -443,8 +443,10 @@ func TestComputeFromCursorRolloutIgnoresUpdateCurrentStep(t *testing.T) {
 }
 
 // TestComputeFromCursorRolloutMergesSubagentCodeActivity verifies file/search
-// activity merges across rollouts. The subagent reads two files (Read×2) and
-// runs three searches (Glob×2 + Grep×1).
+// activity merges across rollouts. The subagent reads two files (Read×2), one
+// of which the main thread already read, and runs three searches (Glob×2 +
+// Grep×1). Files read count distinct paths across rollouts (h207); searches
+// count calls.
 func TestComputeFromCursorRolloutMergesSubagentCodeActivity(t *testing.T) {
 	main := loadCursorFixtureMessages(t)
 	sub := loadCursorSubagentMessages(t)
@@ -452,8 +454,8 @@ func TestComputeFromCursorRolloutMergesSubagentCodeActivity(t *testing.T) {
 	mainOnlyResult := ComputeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
 	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
 
-	if merged.FilesRead != mainOnlyResult.FilesRead+2 {
-		t.Errorf("FilesRead = %d, want %d (main + 2 subagent reads)", merged.FilesRead, mainOnlyResult.FilesRead+2)
+	if merged.FilesRead != mainOnlyResult.FilesRead+1 {
+		t.Errorf("FilesRead = %d, want %d (main + router.go; session_handler.go is already counted)", merged.FilesRead, mainOnlyResult.FilesRead+1)
 	}
 	if merged.SearchCount != mainOnlyResult.SearchCount+3 {
 		t.Errorf("SearchCount = %d, want %d (main + Glob×2 + Grep×1)", merged.SearchCount, mainOnlyResult.SearchCount+3)
@@ -552,5 +554,62 @@ func TestExtractCursorSearchTextIncludesSubagents(t *testing.T) {
 	const subagentOnlyPhrase = "router.go dispatch does not guard against an empty id"
 	if !strings.Contains(text, subagentOnlyPhrase) {
 		t.Errorf("search text missing subagent-only phrase %q", subagentOnlyPhrase)
+	}
+}
+
+// cursorCall is one synthetic tool_use: a Cursor tool name and its input.
+type cursorCall struct {
+	name  string
+	input map[string]string
+}
+
+// cursorToolUseMessage builds one assistant message carrying the given
+// tool_use blocks, each input marshalled from a map.
+func cursorToolUseMessage(t *testing.T, calls ...cursorCall) *CursorMessage {
+	t.Helper()
+	msg := &CursorMessage{Role: "assistant"}
+	for _, c := range calls {
+		raw, err := json.Marshal(c.input)
+		if err != nil {
+			t.Fatalf("marshal input: %v", err)
+		}
+		msg.Content = append(msg.Content, CursorBlock{Type: "tool_use", Name: c.name, Input: raw})
+	}
+	return msg
+}
+
+// h207 (D1): Files modified counts distinct files. Five StrReplace edits of
+// one file are one modified file; their lines still sum.
+func TestComputeFromCursorRolloutRepeatedEditsOfOneFileCountOnce(t *testing.T) {
+	edit := cursorCall{cursorToolStrReplace, map[string]string{"path": "/w/a.ts", "old_string": "x", "new_string": "y"}}
+	msg := cursorToolUseMessage(t, edit, edit, edit, edit, edit)
+	result := ComputeFromCursorRollout(context.Background(), mainOnly([]*CursorMessage{msg}), noBounds)
+
+	if result.FilesModified != 1 {
+		t.Errorf("FilesModified = %d, want 1 (one file edited 5 times)", result.FilesModified)
+	}
+	if result.LinesAdded != 5 || result.LinesRemoved != 5 {
+		t.Errorf("LinesAdded, LinesRemoved = %d, %d; want 5, 5", result.LinesAdded, result.LinesRemoved)
+	}
+	if got := result.LanguageBreakdown["typescript"]; got != 1 {
+		t.Errorf("LanguageBreakdown[typescript] = %d, want 1 (weighted by distinct files)", got)
+	}
+}
+
+// D1: one accumulator per session — the same file read in the main thread and
+// in a subagent counts once. D2: unknown extensions land in "other".
+func TestComputeFromCursorRolloutFileInMainAndSubagentCountsOnce(t *testing.T) {
+	read := cursorCall{cursorToolRead, map[string]string{"path": "/w/a.go"}}
+	notes := cursorCall{cursorToolWrite, map[string]string{"path": "/w/notes.txt", "contents": "n"}}
+	main := []*CursorMessage{cursorToolUseMessage(t, read, notes)}
+	sub := []*CursorMessage{cursorToolUseMessage(t, read)}
+	result := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
+
+	if result.FilesRead != 1 {
+		t.Errorf("FilesRead = %d, want 1 (a.go read in main and subagent)", result.FilesRead)
+	}
+	want := map[string]int{"go": 1, "other": 1}
+	if len(result.LanguageBreakdown) != len(want) || result.LanguageBreakdown["go"] != 1 || result.LanguageBreakdown["other"] != 1 {
+		t.Errorf("LanguageBreakdown = %v, want %v", result.LanguageBreakdown, want)
 	}
 }

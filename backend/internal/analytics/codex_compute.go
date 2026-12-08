@@ -28,14 +28,16 @@ import (
 //     per-tool stats and excluded from TotalToolCalls / ToolErrorCount (CF-438).
 //     spawn_agent / wait_agent function_calls are routed out of Turn.ToolCalls
 //     by the parser (CF-443) so they only surface in the Agents & Skills card.
-//   - Code activity: per-rollout dispatch, reading whichever shape the
-//     rollout's CLI era emitted (m2ky). <=0.130.0 apply_patch envelopes and
+//   - Code activity: every rollout feeds one session codeActivityAcc (h207),
+//     so FilesRead / FilesModified / LanguageBreakdown count distinct files
+//     across main + subagents. Each rollout is read in whichever shape its
+//     CLI era emitted (m2ky). <=0.130.0 apply_patch envelopes and
 //     >=0.149.1 item_completed FileChange items both drive FilesModified /
 //     LinesAdded / Removed and LanguageBreakdown. FilesRead and SearchCount
 //     are era-dependent: >=0.149.1 populates them from Codex's own
-//     item.parsed_cmd classification ("read" / "search"), while <=0.130.0
-//     keeps zeros because exec_command records the command but nothing about
-//     its purpose. Web searches are excluded from SearchCount in both eras —
+//     item.parsed_cmd classification ("read" paths / "search" calls), while
+//     <=0.130.0 keeps zeros because exec_command records the command but
+//     nothing about its purpose. Web searches are excluded from SearchCount in both eras —
 //     that is web search, not file search, and it counts as a tool instead
 //     (CF-439).
 //   - Agents/skills: per-rollout dispatch (CF-443). SubagentSpawns bucket by
@@ -60,17 +62,20 @@ func ComputeFromCodexRollout(ctx context.Context, rollouts []*codex.ParsedRollou
 	computeCodexConversation(result, rollouts[0])
 
 	// Remaining analyzers accumulate via += on result fields, so per-rollout
-	// dispatch produces the cross-rollout total.
+	// dispatch produces the cross-rollout total. Code activity instead feeds
+	// one session accumulator, so a file counts once across rollouts (h207).
+	codeActivity := newCodeActivityAcc()
 	for _, r := range rollouts {
 		if r == nil {
 			continue
 		}
 		computeCodexTools(result, r)
-		computeCodexCodeActivity(result, r)
+		computeCodexCodeActivity(codeActivity, r)
 		computeCodexAgentsAndSkills(result, r)
 		computeCodexRedactions(result, r)
 		result.ValidationErrorCount += len(r.ValidationErrors)
 	}
+	codeActivity.ApplyTo(result)
 
 	return result
 }

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -46,7 +47,10 @@ func TestCodexCodeActivity_ModernRolloutReportsFileEdits(t *testing.T) {
 	if out.LinesRemoved != 1 {
 		t.Errorf("LinesRemoved = %d, want 1", out.LinesRemoved)
 	}
-	wantLangs := map[string]int{"typescript": 1, "markdown": 1}
+	// Languages weigh distinct files read or modified (h207). The fixture edits
+	// /w/src/app.ts but reads it as src/app.ts; paths are not resolved against
+	// the cwd (D9), so typescript counts both spellings.
+	wantLangs := map[string]int{"typescript": 2, "markdown": 1, "json": 1}
 	for lang, want := range wantLangs {
 		if out.LanguageBreakdown[lang] != want {
 			t.Errorf("LanguageBreakdown[%s] = %d, want %d", lang, out.LanguageBreakdown[lang], want)
@@ -74,7 +78,7 @@ func TestCodexCodeActivity_ModernRolloutReportsReadsAndSearches(t *testing.T) {
 // would inflate the card. "list_files" is neither a read nor a search.
 func TestCodexCodeActivity_UnclassifiedCommandsAreNotCounted(t *testing.T) {
 	r := &codex.ParsedRollout{Turns: []codex.Turn{{
-		ParsedCommandKinds: []string{"unknown", "list_files", "webfetch", ""},
+		ParsedCommands: []codex.ParsedCommand{{Kind: "unknown"}, {Kind: "list_files", Path: "."}, {Kind: "webfetch"}, {Kind: ""}},
 	}}}
 	out := computeCodex(t, r)
 
@@ -387,5 +391,100 @@ func TestComputeFromCodexRollout_EveryCardAcrossBothEras(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// h207 (D1): Files modified counts distinct files, so one file patched in two
+// apply_patch envelopes counts once. Lines stay the sum of both patches.
+func TestCodexCodeActivity_SameFileInTwoPatchesCountsOnce(t *testing.T) {
+	patch := "*** Begin Patch\n*** Update File: /w/x.go\n-a\n+b\n*** End Patch\n"
+	r := &codex.ParsedRollout{Turns: []codex.Turn{{
+		ToolCalls: []codex.ToolCall{
+			{Name: "apply_patch", Arguments: patch, Status: "completed"},
+			{Name: "apply_patch", Arguments: patch, Status: "completed"},
+		},
+	}}}
+	out := computeCodex(t, r)
+
+	if out.FilesModified != 1 {
+		t.Errorf("FilesModified = %d, want 1 (x.go patched twice is one file)", out.FilesModified)
+	}
+	if out.LinesAdded != 2 || out.LinesRemoved != 2 {
+		t.Errorf("LinesAdded, LinesRemoved = %d, %d; want 2, 2 (summed per change)", out.LinesAdded, out.LinesRemoved)
+	}
+	if want := map[string]int{"go": 1}; !maps.Equal(out.LanguageBreakdown, want) {
+		t.Errorf("LanguageBreakdown = %v, want %v", out.LanguageBreakdown, want)
+	}
+}
+
+// The same file edited through both eras' shapes is still one file.
+func TestCodexCodeActivity_SameFileAcrossEraShapesCountsOnce(t *testing.T) {
+	r := &codex.ParsedRollout{Turns: []codex.Turn{{
+		ToolCalls: []codex.ToolCall{{
+			Name:      "apply_patch",
+			Arguments: "*** Begin Patch\n*** Update File: /w/x.go\n-a\n+b\n*** End Patch\n",
+		}},
+		FileEdits: []codex.FileEdit{{Path: "/w/x.go", ChangeType: "update", UnifiedDiff: "@@ -1 +1 @@\n-b\n+c\n"}},
+	}}}
+	out := computeCodex(t, r)
+
+	if out.FilesModified != 1 {
+		t.Errorf("FilesModified = %d, want 1", out.FilesModified)
+	}
+}
+
+// h207 (D4): reads count distinct parsed_cmd paths.
+func TestCodexCodeActivity_SamePathReadTwiceCountsOnce(t *testing.T) {
+	r := &codex.ParsedRollout{Turns: []codex.Turn{
+		{ParsedCommands: []codex.ParsedCommand{{Kind: "read", Path: "src/app.ts"}}},
+		{ParsedCommands: []codex.ParsedCommand{{Kind: "read", Path: "src/app.ts"}, {Kind: "read", Path: "src/other.ts"}}},
+	}}
+	out := computeCodex(t, r)
+
+	if out.FilesRead != 2 {
+		t.Errorf("FilesRead = %d, want 2 (app.ts twice + other.ts)", out.FilesRead)
+	}
+	if want := map[string]int{"typescript": 2}; !maps.Equal(out.LanguageBreakdown, want) {
+		t.Errorf("LanguageBreakdown = %v, want %v", out.LanguageBreakdown, want)
+	}
+}
+
+// D4: a read with no path is never dropped to 0; it counts once per call.
+func TestCodexCodeActivity_ReadWithoutPathCountsOncePerCall(t *testing.T) {
+	r := &codex.ParsedRollout{Turns: []codex.Turn{{
+		ParsedCommands: []codex.ParsedCommand{{Kind: "read"}, {Kind: "read"}},
+	}}}
+	out := computeCodex(t, r)
+
+	if out.FilesRead != 2 {
+		t.Errorf("FilesRead = %d, want 2 (two unnamed reads)", out.FilesRead)
+	}
+	if len(out.LanguageBreakdown) != 0 {
+		t.Errorf("LanguageBreakdown = %v, want empty (an unnamed read has no language)", out.LanguageBreakdown)
+	}
+}
+
+// D1: one accumulator per session — a file touched in the main rollout and a
+// subagent rollout counts once, not once per rollout.
+func TestComputeFromCodexRollout_FileTouchedInMainAndSubagentCountsOnce(t *testing.T) {
+	rollout := func() *codex.ParsedRollout {
+		return &codex.ParsedRollout{Turns: []codex.Turn{{
+			FileEdits:      []codex.FileEdit{{Path: "/w/x.go", ChangeType: "update", UnifiedDiff: "@@\n+a\n"}},
+			ParsedCommands: []codex.ParsedCommand{{Kind: "read", Path: "/w/y.go"}, {Kind: "search", Path: "/w"}},
+		}}}
+	}
+	out := ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{rollout(), rollout()})
+
+	if out.FilesModified != 1 || out.FilesRead != 1 {
+		t.Errorf("FilesModified, FilesRead = %d, %d; want 1, 1 across main + subagent", out.FilesModified, out.FilesRead)
+	}
+	if out.LinesAdded != 2 {
+		t.Errorf("LinesAdded = %d, want 2 (lines sum across rollouts)", out.LinesAdded)
+	}
+	if out.SearchCount != 2 {
+		t.Errorf("SearchCount = %d, want 2 (searches are a count of actions)", out.SearchCount)
+	}
+	if want := map[string]int{"go": 2}; !maps.Equal(out.LanguageBreakdown, want) {
+		t.Errorf("LanguageBreakdown = %v, want %v", out.LanguageBreakdown, want)
 	}
 }

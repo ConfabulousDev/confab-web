@@ -77,7 +77,7 @@ describe('TrendsActivityCard Files Read row — providersPresent branches', () =
 describe('TrendsActivityCard Files Read caveat is adapter-driven (wtg6)', () => {
   it('uses the codex adapter caveat text verbatim', () => {
     const { container } = render(<TrendsActivityCard data={makeData()} providersPresent={['codex']} />);
-    expect(container.querySelector(`[title="${codexAdapter.trendsFilesReadCaveat}"]`)).not.toBeNull();
+    expect(container.querySelector(`[title*="${codexAdapter.trendsFilesReadCaveat}"]`)).not.toBeNull();
   });
 
   it('shows no caveat for providers without one (opencode, cursor)', () => {
@@ -93,6 +93,43 @@ describe('TrendsActivityCard Files Read caveat is adapter-driven (wtg6)', () => 
     );
     expect(screen.getByText('Files Read')).toBeInTheDocument();
     expect(container.querySelector('[title*="0.149.1"]')).not.toBeNull();
+  });
+});
+
+// h207 (D6): Trends adds up each session's distinct-file counts, so a file
+// touched in several sessions counts once per session. Both file rows say so,
+// for every provider mix.
+describe('TrendsActivityCard file rows explain the per-session sum (h207)', () => {
+  // The label span's parent is the row; its ⓘ carries the native title.
+  function rowTitle(label: string): string | null | undefined {
+    return screen.getByText(label).parentElement?.querySelector('[title]')?.getAttribute('title');
+  }
+
+  const mixes: Array<{ providersPresent: string[] }> = [
+    { providersPresent: [] },
+    { providersPresent: ['claude-code'] },
+    { providersPresent: ['cursor', 'codex'] },
+  ];
+
+  it.each(mixes)(
+    'Files Read and Files Modified carry the summed-per-session note (providers $providersPresent)',
+    ({ providersPresent }) => {
+      render(<TrendsActivityCard data={makeData()} providersPresent={providersPresent} />);
+      expect(rowTitle('Files Read')).toMatch(/summed per session/i);
+      expect(rowTitle('Files Modified')).toMatch(/summed per session/i);
+    },
+  );
+
+  it('keeps the Codex caveat alongside the note on Files Read', () => {
+    render(<TrendsActivityCard data={makeData()} providersPresent={['codex']} />);
+    const title = rowTitle('Files Read') ?? '';
+    expect(title).toMatch(/summed per session/i);
+    expect(title).toContain(codexAdapter.trendsFilesReadCaveat);
+  });
+
+  it('puts no Codex caveat on Files Modified', () => {
+    render(<TrendsActivityCard data={makeData()} providersPresent={['codex']} />);
+    expect(rowTitle('Files Modified')).not.toContain('0.149.1');
   });
 });
 

@@ -506,7 +506,7 @@ describe('SessionSummaryPanel', () => {
             lines_added: 120,
             lines_removed: 30,
             search_count: 3,
-            language_breakdown: { ts: 5 },
+            language_breakdown: { typescript: 5 },
           },
         },
       };
@@ -557,7 +557,7 @@ describe('SessionSummaryPanel', () => {
           lines_added: 10,
           lines_removed: 2,
           search_count: 0,
-          language_breakdown: { ts: 1 },
+          language_breakdown: { typescript: 1 },
         },
         // Present-but-empty cards: must be gated out, not left as empty cells.
         tools: { total_calls: 0, tool_stats: {}, error_count: 0 },

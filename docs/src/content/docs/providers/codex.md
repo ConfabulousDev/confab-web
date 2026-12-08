@@ -21,7 +21,7 @@ Confabulous Code has first-class support for [OpenAI Codex](https://developers.o
 - **Cost** — using the [OpenAI pricing table](https://developers.openai.com/api/docs/pricing).
 - **Tools, Agents & Skills** — Codex-specific breakdown.
 - **Conversation** — Codex synthesizes reasoning time into active time.
-- **Code activity** — files modified and lines added/removed, from whichever edit format your Codex CLI version emits.
+- **Code activity** — distinct files read and modified, lines added/removed, and searches, from whichever format your Codex CLI version emits. A file patched several times, or touched by both the main thread and a subagent, counts once. Paths are compared as Codex wrote them, so a file named once relatively and once absolutely counts twice.
 - **Repo activity**.
 
 ## Codex CLI version differences

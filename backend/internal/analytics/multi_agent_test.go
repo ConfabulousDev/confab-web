@@ -230,12 +230,13 @@ func TestComputeFromFileCollection_MultiAgent(t *testing.T) {
 		if result.SearchCount != 1 {
 			t.Errorf("SearchCount = %d, want 1", result.SearchCount)
 		}
-		// Language breakdown: .go (main.go, agent1.go, shared.go) = 3, .ts (output.ts) = 1
+		// Language breakdown (distinct files, labels): go (main.go, agent1.go,
+		// shared.go) = 3, typescript (output.ts) = 1
 		if result.LanguageBreakdown["go"] != 3 {
 			t.Errorf("LanguageBreakdown[go] = %d, want 3", result.LanguageBreakdown["go"])
 		}
-		if result.LanguageBreakdown["ts"] != 1 {
-			t.Errorf("LanguageBreakdown[ts] = %d, want 1", result.LanguageBreakdown["ts"])
+		if result.LanguageBreakdown["typescript"] != 1 {
+			t.Errorf("LanguageBreakdown[typescript] = %d, want 1", result.LanguageBreakdown["typescript"])
 		}
 	})
 
@@ -566,12 +567,13 @@ func TestCodeActivityAnalyzer_MultipleAgents(t *testing.T) {
 	if result.SearchCount != 1 {
 		t.Errorf("SearchCount = %d, want 1", result.SearchCount)
 	}
-	// Language: .go = 3 (main read + agent1 read + agent2 edit), .py = 1
-	if result.LanguageBreakdown["go"] != 3 {
-		t.Errorf("LanguageBreakdown[go] = %d, want 3", result.LanguageBreakdown["go"])
+	// Language (distinct files across main + agents, h207): go = 1 (/main.go
+	// read twice and edited once), python = 1 (/new.py)
+	if result.LanguageBreakdown["go"] != 1 {
+		t.Errorf("LanguageBreakdown[go] = %d, want 1", result.LanguageBreakdown["go"])
 	}
-	if result.LanguageBreakdown["py"] != 1 {
-		t.Errorf("LanguageBreakdown[py] = %d, want 1", result.LanguageBreakdown["py"])
+	if result.LanguageBreakdown["python"] != 1 {
+		t.Errorf("LanguageBreakdown[python] = %d, want 1", result.LanguageBreakdown["python"])
 	}
 }
 

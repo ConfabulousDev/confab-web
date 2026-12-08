@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
-import { CodeActivityCard } from './CodeActivityCard';
+import { CodeActivityCard, LanguageTooltip } from './CodeActivityCard';
 import type { CodeActivityCardData } from '@/schemas/api';
 import { codexAdapter } from '@/providers/codexAdapter';
 
@@ -13,7 +13,7 @@ function makeData(overrides: Partial<CodeActivityCardData> = {}): CodeActivityCa
     lines_added: 200,
     lines_removed: 50,
     search_count: 3,
-    language_breakdown: { ts: 8, py: 4 },
+    language_breakdown: { typescript: 8, python: 4 },
     ...overrides,
   };
 }
@@ -30,11 +30,11 @@ describe('CodeActivityCard', () => {
     expect(getByText('Searches')).toBeInTheDocument();
   });
 
-  it('shows File extensions section and chart when language_breakdown is non-empty', () => {
+  it('shows Languages section and chart when language_breakdown is non-empty', () => {
     const { getByText, getAllByTestId } = render(
       <CodeActivityCard data={makeData()} loading={false} provider="claude-code" />
     );
-    expect(getByText('File extensions')).toBeInTheDocument();
+    expect(getByText('Languages')).toBeInTheDocument();
     expect(getAllByTestId('recharts-stub').length).toBeGreaterThan(0);
   });
 
@@ -46,8 +46,39 @@ describe('CodeActivityCard', () => {
         provider="claude-code"
       />
     );
-    expect(queryByText('File extensions')).toBeNull();
+    expect(queryByText('Languages')).toBeNull();
     expect(queryByTestId('recharts-stub')).toBeNull();
+  });
+
+  // h207: language_breakdown keys are language labels ("typescript", "other"),
+  // not raw extensions, for every provider — so no "." prefix.
+  describe('language tooltip (h207)', () => {
+    function renderTooltip(language: string, count: number) {
+      return render(
+        <LanguageTooltip
+          active
+          payload={[{ name: 'count', value: count, dataKey: 'count', payload: { language, count } }]}
+        />
+      );
+    }
+
+    it('shows the language label without a leading dot', () => {
+      const { getByText, queryByText } = renderTooltip('typescript', 3);
+      expect(getByText('typescript')).toBeInTheDocument();
+      expect(queryByText('.typescript')).toBeNull();
+      expect(getByText('3 files')).toBeInTheDocument();
+    });
+
+    it('shows the other bucket and a singular file count', () => {
+      const { getByText } = renderTooltip('other', 1);
+      expect(getByText('other')).toBeInTheDocument();
+      expect(getByText('1 file')).toBeInTheDocument();
+    });
+
+    it('renders nothing when inactive', () => {
+      const { container } = render(<LanguageTooltip active={false} payload={[]} />);
+      expect(container).toBeEmptyDOMElement();
+    });
   });
 
   it('renders loading state', () => {

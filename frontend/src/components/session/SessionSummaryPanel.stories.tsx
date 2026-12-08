@@ -127,9 +127,9 @@ const mockAnalytics = createAnalytics({
     lines_removed: 42,
     search_count: 12,
     language_breakdown: {
-      TypeScript: 180,
-      CSS: 45,
-      JSON: 12,
+      typescript: 14,
+      css: 3,
+      json: 2,
     },
   },
 });
@@ -237,12 +237,12 @@ const largeAnalytics = createAnalytics({
     lines_removed: 892,
     search_count: 78,
     language_breakdown: {
-      TypeScript: 1850,
-      Go: 720,
-      CSS: 340,
-      JSON: 180,
-      Markdown: 120,
-      YAML: 45,
+      typescript: 120,
+      go: 64,
+      css: 18,
+      json: 11,
+      markdown: 9,
+      yaml: 4,
     },
   },
 });
