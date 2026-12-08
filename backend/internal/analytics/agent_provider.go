@@ -12,6 +12,14 @@ type AgentFileInfo struct {
 	AgentID  string
 }
 
+// MaxAgentFiles is the maximum number of agent files to download per session.
+// For providers that materialize every agent in memory (Codex, OpenCode,
+// Cursor — see 8gp1) it is an OOM guard; Claude streams one agent at a time,
+// so for Claude it bounds compute time and S3 traffic instead. Agents past the
+// cap are skipped: Claude falls back to toolUseResult.usage for their tokens,
+// which background launches (status "async_launched") do not carry.
+const MaxAgentFiles = 500
+
 // AgentDownloader downloads raw JSONL content for an agent file.
 // This interface decouples the analytics package from the storage package.
 type AgentDownloader func(ctx context.Context, fileName string) ([]byte, error)

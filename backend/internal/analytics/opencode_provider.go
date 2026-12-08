@@ -8,7 +8,6 @@ import (
 	"log/slog"
 
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
 
 type opencodeProvider struct{}
@@ -82,14 +81,14 @@ func (p *opencodeProvider) Intake() IntakeSpec {
 // First call downloads + parses each subagent (logging + appending a
 // LineValidationError for any per-file failure to r.validationErrors);
 // subsequent calls replay the cached slice without further S3 traffic. The
-// cap (storage.MaxAgentFiles) is enforced silently — Codex parity, just log.
+// cap (MaxAgentFiles) is enforced silently — Codex parity, just log.
 func (r *opencodeRollout) materialize(ctx context.Context) [][]*OpenCodeMessage {
 	if r.cachedAgents == nil {
 		limit := len(r.agentFileNames)
-		if limit > storage.MaxAgentFiles {
+		if limit > MaxAgentFiles {
 			slog.WarnContext(ctx, "opencode subagent file count exceeds cap; dropping overflow",
-				"cap", storage.MaxAgentFiles, "count", limit)
-			limit = storage.MaxAgentFiles
+				"cap", MaxAgentFiles, "count", limit)
+			limit = MaxAgentFiles
 		}
 		r.cachedAgents = make([][]*OpenCodeMessage, 0, limit)
 		for _, fileName := range r.agentFileNames[:limit] {

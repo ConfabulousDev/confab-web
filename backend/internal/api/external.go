@@ -102,7 +102,7 @@ func (s *Server) handleCondensedTranscript(w http.ResponseWriter, r *http.Reques
 	// Stream agent files one at a time (same pattern as analytics handler)
 	agentInfos := agentInfosFromFiles(files)
 	download := newAPIAgentDownloader(s.storage, owner.userID, owner.provider, owner.externalID)
-	provider := analytics.NewAgentProvider(agentInfos, download, storage.MaxAgentFiles)
+	provider := analytics.NewAgentProvider(agentInfos, download, analytics.MaxAgentFiles)
 	for {
 		agent, err := provider(r.Context())
 		if err == io.EOF {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
 
 type cursorProvider struct{}
@@ -100,15 +99,15 @@ func (p *cursorProvider) PrepareTranscript(ctx context.Context, rollout Rollout)
 // first call downloads + parses each subagent file (logging + appending a
 // LineValidationError for any per-file failure to r.validationErrors, prefixing
 // per-line error paths with the file name); subsequent calls replay the cached
-// slice without further S3 traffic. The cap (storage.MaxAgentFiles) is enforced
+// slice without further S3 traffic. The cap (MaxAgentFiles) is enforced
 // silently — OpenCode/Codex parity, just log. Mirrors opencodeRollout.materialize.
 func (r *cursorRollout) materialize(ctx context.Context) [][]*CursorMessage {
 	if r.cachedAgents == nil {
 		limit := len(r.agentFileNames)
-		if limit > storage.MaxAgentFiles {
+		if limit > MaxAgentFiles {
 			slog.WarnContext(ctx, "cursor subagent file count exceeds cap; dropping overflow",
-				"cap", storage.MaxAgentFiles, "count", limit)
-			limit = storage.MaxAgentFiles
+				"cap", MaxAgentFiles, "count", limit)
+			limit = MaxAgentFiles
 		}
 		r.cachedAgents = make([][]*CursorMessage, 0, limit)
 		for _, fileName := range r.agentFileNames[:limit] {

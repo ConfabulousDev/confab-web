@@ -7,7 +7,6 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/codex"
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/ConfabulousDev/confab-web/internal/storage"
 )
 
 type codexProvider struct{}
@@ -82,10 +81,10 @@ func (p *codexProvider) Intake() IntakeSpec {
 func (r *codexRollout) materialize(ctx context.Context) []*codex.ParsedRollout {
 	if r.cachedAgents == nil {
 		limit := len(r.agentFileNames)
-		if limit > storage.MaxAgentFiles {
+		if limit > MaxAgentFiles {
 			slog.WarnContext(ctx, "codex subagent file count exceeds cap; dropping overflow",
-				"cap", storage.MaxAgentFiles, "count", limit)
-			limit = storage.MaxAgentFiles
+				"cap", MaxAgentFiles, "count", limit)
+			limit = MaxAgentFiles
 		}
 		r.cachedAgents = make([]*codex.ParsedRollout, 0, limit)
 		for _, fileName := range r.agentFileNames[:limit] {
