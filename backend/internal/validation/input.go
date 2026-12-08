@@ -33,8 +33,9 @@ const (
 // errMaxLength builds the standard "<field> exceeds maximum length" error used
 // by the single-field length validators below (and the codex metadata loop).
 // Centralizing the format keeps the wire-facing message identical across fields.
+// Every limit here is counted with len(), so the message says bytes.
 func errMaxLength(field string, max int) error {
-	return fmt.Errorf("%s exceeds maximum length of %d characters", field, max)
+	return fmt.Errorf("%s exceeds maximum length of %d bytes", field, max)
 }
 
 // ValidateFilterValues validates a filter parameter's value count and individual lengths.
@@ -257,31 +258,44 @@ func ValidateCursorModel(model string) error {
 	return nil
 }
 
+// CodexRolloutMetadata is the codex_rollout sub-block of POST
+// /api/v1/sync/chunk, as validated here. Its fields match
+// api.SyncCodexRolloutMetadata name for name and type for type, so the handler
+// passes validation.CodexRolloutMetadata(*req) and any drift between the two
+// structs is a compile error.
+//
+// ParentThreadUUID is a pointer: nil means "field omitted" (root rollout);
+// a pointer to an empty string is treated as a client bug and rejected.
+type CodexRolloutMetadata struct {
+	ThreadUUID       string
+	ParentThreadUUID *string
+	RolloutPath      string
+	CWD              string
+	Model            string
+	Source           string
+	ThreadSource     string
+	AgentPath        string
+	AgentRole        string
+	AgentNickname    string
+}
+
 // ValidateCodexRolloutMetadata enforces the codex_rollout sub-block contract
 // from POST /api/v1/sync/chunk. The handler calls this only when the request
 // carries the block; the provider-mismatch check (codex sessions only) is
 // handled separately in the handler after session ownership is verified.
-//
-// parentThreadUUID is a pointer: nil means "field omitted" (root rollout);
-// a pointer to an empty string is treated as a client bug and rejected.
-func ValidateCodexRolloutMetadata(
-	threadUUID string,
-	parentThreadUUID *string,
-	rolloutPath, cwd, model, source, threadSource,
-	agentPath, agentRole, agentNickname string,
-) error {
-	if threadUUID == "" {
+func ValidateCodexRolloutMetadata(m CodexRolloutMetadata) error {
+	if m.ThreadUUID == "" {
 		return fmt.Errorf("thread_uuid is required")
 	}
-	tid, err := uuid.Parse(threadUUID)
+	tid, err := uuid.Parse(m.ThreadUUID)
 	if err != nil {
 		return fmt.Errorf("thread_uuid must be a valid UUID")
 	}
-	if parentThreadUUID != nil {
-		if *parentThreadUUID == "" {
+	if m.ParentThreadUUID != nil {
+		if *m.ParentThreadUUID == "" {
 			return fmt.Errorf("parent_thread_uuid must not be empty when provided (omit the field for root rollouts)")
 		}
-		pid, err := uuid.Parse(*parentThreadUUID)
+		pid, err := uuid.Parse(*m.ParentThreadUUID)
 		if err != nil {
 			return fmt.Errorf("parent_thread_uuid must be a valid UUID")
 		}
@@ -292,24 +306,24 @@ func ValidateCodexRolloutMetadata(
 			return fmt.Errorf("parent_thread_uuid must not equal thread_uuid")
 		}
 	}
-	if rolloutPath == "" {
+	if m.RolloutPath == "" {
 		return fmt.Errorf("rollout_path is required")
 	}
-	// Length checks ordered to match the wire field order. Each pair is
+	// Length checks ordered to match the wire field order. Each entry is
 	// (field-name-in-error, value, max).
 	maxChecks := []struct {
 		name  string
 		value string
 		max   int
 	}{
-		{"rollout_path", rolloutPath, MaxCodexRolloutPathLength},
-		{"cwd", cwd, MaxCodexCWDLength},
-		{"model", model, MaxCodexModelLength},
-		{"source", source, MaxCodexSourceLength},
-		{"thread_source", threadSource, MaxCodexThreadSourceLength},
-		{"agent_path", agentPath, MaxCodexAgentPathLength},
-		{"agent_role", agentRole, MaxCodexAgentRoleLength},
-		{"agent_nickname", agentNickname, MaxCodexAgentNicknameLength},
+		{"rollout_path", m.RolloutPath, MaxCodexRolloutPathLength},
+		{"cwd", m.CWD, MaxCodexCWDLength},
+		{"model", m.Model, MaxCodexModelLength},
+		{"source", m.Source, MaxCodexSourceLength},
+		{"thread_source", m.ThreadSource, MaxCodexThreadSourceLength},
+		{"agent_path", m.AgentPath, MaxCodexAgentPathLength},
+		{"agent_role", m.AgentRole, MaxCodexAgentRoleLength},
+		{"agent_nickname", m.AgentNickname, MaxCodexAgentNicknameLength},
 	}
 	for _, c := range maxChecks {
 		if len(c.value) > c.max {

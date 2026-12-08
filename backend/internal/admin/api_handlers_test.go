@@ -1444,7 +1444,7 @@ func TestAdminSmartRecapPrompt_PutValidation(t *testing.T) {
 		ts := setupTestServer(t, env)
 		client := adminClient(t, env, ts, adminUser.ID)
 
-		// Create a string that exceeds 50000 chars
+		// One byte over the 50,000-byte limit
 		longString := strings.Repeat("a", 50001)
 
 		resp, err := client.Request("PUT", "/api/v1/admin/settings/smart-recap-prompt", map[string]string{
@@ -1454,7 +1454,11 @@ func TestAdminSmartRecapPrompt_PutValidation(t *testing.T) {
 			t.Fatalf("PUT request failed: %v", err)
 		}
 		testutil.RequireStatus(t, resp, http.StatusBadRequest)
-		resp.Body.Close()
+		var body map[string]string
+		testutil.ParseJSON(t, resp, &body)
+		if want := "Instructions exceed maximum length of 50,000 bytes"; body["error"] != want {
+			t.Errorf("error = %q, want %q", body["error"], want)
+		}
 	})
 }
 

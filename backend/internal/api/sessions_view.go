@@ -331,7 +331,7 @@ func HandleUpdateSessionTitle(database *db.DB) http.HandlerFunc {
 
 		// Validate custom title length if provided
 		if req.CustomTitle != nil && len(*req.CustomTitle) > db.MaxCustomTitleLength {
-			respondError(w, http.StatusBadRequest, fmt.Sprintf("Custom title exceeds maximum length of %d characters", db.MaxCustomTitleLength))
+			respondError(w, http.StatusBadRequest, fmt.Sprintf("Custom title exceeds maximum length of %d bytes", db.MaxCustomTitleLength))
 			return
 		}
 

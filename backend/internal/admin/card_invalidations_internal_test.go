@@ -78,14 +78,14 @@ func TestParseInvalidateCardsRequest_ReasonLengthBoundary(t *testing.T) {
 	ok := base
 	ok.Reason = strings.Repeat("a", maxReasonLen)
 	if _, _, _, err := parseInvalidateCardsRequest(&ok); err != nil {
-		t.Errorf("reason of exactly %d chars: unexpected error %v", maxReasonLen, err)
+		t.Errorf("reason of exactly %d bytes: unexpected error %v", maxReasonLen, err)
 	}
 
 	tooLong := base
 	tooLong.Reason = strings.Repeat("a", maxReasonLen+1)
 	_, _, _, err := parseInvalidateCardsRequest(&tooLong)
-	if err == nil || err.Error() != "reason too long (max 500 chars)" {
-		t.Errorf("reason of %d chars: err = %v, want %q", maxReasonLen+1, err, "reason too long (max 500 chars)")
+	if err == nil || err.Error() != "reason too long (max 500 bytes)" {
+		t.Errorf("reason of %d bytes: err = %v, want %q", maxReasonLen+1, err, "reason too long (max 500 bytes)")
 	}
 }
 

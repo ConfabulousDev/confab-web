@@ -684,7 +684,7 @@ func (h *Handlers) HandleSetSmartRecapPrompt(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if len(req.Instructions) > maxPromptLength {
-		httputil.RespondError(w, http.StatusBadRequest, "Instructions exceed maximum length of 50,000 characters")
+		httputil.RespondError(w, http.StatusBadRequest, "Instructions exceed maximum length of 50,000 bytes")
 		return
 	}
 

@@ -313,11 +313,18 @@ func TestValidateCodexRolloutMetadata(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateCodexRolloutMetadata(
-				tt.threadUUID, tt.parentThreadUUID,
-				tt.rolloutPath, tt.cwd, tt.model, tt.source, tt.threadSource,
-				tt.agentPath, tt.agentRole, tt.agentNickname,
-			)
+			err := ValidateCodexRolloutMetadata(CodexRolloutMetadata{
+				ThreadUUID:       tt.threadUUID,
+				ParentThreadUUID: tt.parentThreadUUID,
+				RolloutPath:      tt.rolloutPath,
+				CWD:              tt.cwd,
+				Model:            tt.model,
+				Source:           tt.source,
+				ThreadSource:     tt.threadSource,
+				AgentPath:        tt.agentPath,
+				AgentRole:        tt.agentRole,
+				AgentNickname:    tt.agentNickname,
+			})
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ValidateCodexRolloutMetadata() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -356,10 +363,11 @@ func TestValidateCodexRolloutMetadataSelfParentComparesParsedUUIDs(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			parent := tt.parentUUID
-			err := ValidateCodexRolloutMetadata(
-				tt.threadUUID, &parent,
-				"/path", "", "", "", "", "", "", "",
-			)
+			err := ValidateCodexRolloutMetadata(CodexRolloutMetadata{
+				ThreadUUID:       tt.threadUUID,
+				ParentThreadUUID: &parent,
+				RolloutPath:      "/path",
+			})
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("distinct thread/parent UUIDs must be accepted, got error: %v", err)
@@ -501,7 +509,7 @@ func TestSingleFieldLengthValidators(t *testing.T) {
 			if err == nil {
 				t.Fatal("value over max length: expected error")
 			}
-			want := fmt.Sprintf("%s exceeds maximum length of %d characters", tt.field, tt.max)
+			want := fmt.Sprintf("%s exceeds maximum length of %d bytes", tt.field, tt.max)
 			if err.Error() != want {
 				t.Errorf("error = %q, want %q", err.Error(), want)
 			}
@@ -551,5 +559,42 @@ func TestValidateSearchQuery(t *testing.T) {
 	want := fmt.Sprintf("search query exceeds maximum length of %d", MaxSearchQueryLen)
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
+	}
+}
+
+// Each codex_rollout length check names its wire field and its byte limit,
+// accepts a value at exactly the limit and rejects one byte more.
+func TestValidateCodexRolloutMetadataLengthErrorsNameFieldAndBytes(t *testing.T) {
+	const validUUID = "11111111-1111-1111-1111-111111111111"
+	cases := []struct {
+		field string
+		max   int
+		set   func(m *CodexRolloutMetadata, v string)
+	}{
+		{"rollout_path", MaxCodexRolloutPathLength, func(m *CodexRolloutMetadata, v string) { m.RolloutPath = v }},
+		{"cwd", MaxCodexCWDLength, func(m *CodexRolloutMetadata, v string) { m.CWD = v }},
+		{"model", MaxCodexModelLength, func(m *CodexRolloutMetadata, v string) { m.Model = v }},
+		{"source", MaxCodexSourceLength, func(m *CodexRolloutMetadata, v string) { m.Source = v }},
+		{"thread_source", MaxCodexThreadSourceLength, func(m *CodexRolloutMetadata, v string) { m.ThreadSource = v }},
+		{"agent_path", MaxCodexAgentPathLength, func(m *CodexRolloutMetadata, v string) { m.AgentPath = v }},
+		{"agent_role", MaxCodexAgentRoleLength, func(m *CodexRolloutMetadata, v string) { m.AgentRole = v }},
+		{"agent_nickname", MaxCodexAgentNicknameLength, func(m *CodexRolloutMetadata, v string) { m.AgentNickname = v }},
+	}
+	for _, c := range cases {
+		t.Run(c.field, func(t *testing.T) {
+			m := CodexRolloutMetadata{ThreadUUID: validUUID, RolloutPath: "/path"}
+			c.set(&m, strings.Repeat("a", c.max))
+			if err := ValidateCodexRolloutMetadata(m); err != nil {
+				t.Errorf("value at max length: unexpected error %v", err)
+			}
+			// A multi-byte rune pushes the byte count over the limit with
+			// fewer than max+1 characters: the limit is bytes, not runes.
+			c.set(&m, strings.Repeat("a", c.max-1)+"é")
+			err := ValidateCodexRolloutMetadata(m)
+			want := fmt.Sprintf("%s exceeds maximum length of %d bytes", c.field, c.max)
+			if err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+		})
 	}
 }

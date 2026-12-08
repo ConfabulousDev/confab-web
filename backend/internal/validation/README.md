@@ -25,20 +25,20 @@ Input validation and sanitization utilities for field length limits, email forma
 Each function returns `nil` if valid, or an error describing the violation:
 
 - **`ValidateExternalID(externalID string) error`** -- Checks non-empty, length between 1-512, and valid UTF-8.
-- **`ValidateCWD(cwd string) error`** -- Max 8192 characters.
-- **`ValidateTranscriptPath(path string) error`** -- Max 8192 characters.
-- **`ValidateSyncFileName(fileName string) error`** -- Max 512 characters.
-- **`ValidateSummary(summary string) error`** -- Max 2048 characters.
-- **`ValidateFirstUserMessage(msg string) error`** -- Max 8192 characters.
-- **`ValidateAPIKeyName(name string) error`** -- Max 255 characters.
-- **`ValidateHostname(hostname string) error`** -- Max 255 characters.
-- **`ValidateUsername(username string) error`** -- Max 255 characters.
-- **`ValidateCursorModel(model string) error`** -- Cursor sync-chunk `metadata.model`; max 255 (`MaxCursorModelLength`). Empty is valid.
+- **`ValidateCWD(cwd string) error`** -- Max 8192 bytes.
+- **`ValidateTranscriptPath(path string) error`** -- Max 8192 bytes.
+- **`ValidateSyncFileName(fileName string) error`** -- Max 512 bytes.
+- **`ValidateSummary(summary string) error`** -- Max 2048 bytes.
+- **`ValidateFirstUserMessage(msg string) error`** -- Max 8192 bytes.
+- **`ValidateAPIKeyName(name string) error`** -- Max 255 bytes.
+- **`ValidateHostname(hostname string) error`** -- Max 255 bytes.
+- **`ValidateUsername(username string) error`** -- Max 255 bytes.
+- **`ValidateCursorModel(model string) error`** -- Cursor sync-chunk `metadata.model`; max 255 bytes (`MaxCursorModelLength`). Empty is valid.
 - **`ValidateFilterValues(name string, values []string) error`** -- Session-list/Trends filter params: at most `MaxFilterCount` (50) values, each at most `FilterMaxLen` (512) bytes.
 - **`ValidateSearchQuery(q string) error`** -- Max `MaxSearchQueryLen` (1024) bytes.
 - **`ValidateGitInfo(gitInfo []byte) error`** -- CF-494 wire caps on `git_info.remotes` (max `MaxGitRemotesCount` entries; each needs a `name` and a `fetch_url` or `push_url`; per-field length caps) and `tracking_remote`. Empty or unparseable JSON is tolerated (returns nil).
 - **`ValidateProvider(provider string) error`** -- Strict exact-match against `models.CanonicalProviders` (`"claude-code"`, `"codex"`, `"opencode"`, `"cursor"`). No trimming, no case folding. An empty string is rejected — the HTTP handler is responsible for defaulting a missing API field to `ProviderClaudeCode` before calling.
-- **`ValidateCodexRolloutMetadata(threadUUID string, parentThreadUUID *string, rolloutPath, cwd, model, source, threadSource, agentPath, agentRole, agentNickname string) error`** -- The `codex_rollout` sub-block of `POST /api/v1/sync/chunk`. `thread_uuid` is required and must parse as a UUID; `parent_thread_uuid` is optional (nil = root), but an empty string, an unparseable value, or the same UUID as `thread_uuid` is rejected. The self-parent check compares parsed `uuid.UUID` values, not strings, so case, unhyphenated, braced and URN spellings of one UUID count as equal. `rollout_path` is required, and every field has a `MaxCodex*Length` cap.
+- **`ValidateCodexRolloutMetadata(m CodexRolloutMetadata) error`** -- The `codex_rollout` sub-block of `POST /api/v1/sync/chunk`. `CodexRolloutMetadata` has the same field names and types as `api.SyncCodexRolloutMetadata` (without JSON tags), so the handler passes `validation.CodexRolloutMetadata(*cr)` and a field added to one struct but not the other fails to compile. `thread_uuid` is required and must parse as a UUID; `parent_thread_uuid` is optional (nil = root), but an empty string, an unparseable value, or the same UUID as `thread_uuid` is rejected. The self-parent check compares parsed `uuid.UUID` values, not strings, so case, unhyphenated, braced and URN spellings of one UUID count as equal. `rollout_path` is required, and every field has a `MaxCodex*Length` byte cap.
 
 ### Truncation (`input.go`)
 
@@ -70,7 +70,7 @@ All `Max*Length` constants match `VARCHAR` column widths: the session/sync/API-k
 
 **Validation returns errors, not booleans.** Validation functions return descriptive `error` values so callers can pass them directly to HTTP error responses without constructing their own messages. The exception is `IsValidEmail` and `IsAllowedEmailDomain` which return booleans because the caller typically constructs a custom error message.
 
-**Byte-length validation, not rune-length.** Length checks use `len(s)` (byte count) because PostgreSQL `VARCHAR(n)` counts characters but the Go-side check is conservative -- byte count is always >= character count for UTF-8 strings.
+**Byte-length validation, not rune-length.** Length checks use `len(s)` (byte count) because PostgreSQL `VARCHAR(n)` counts characters but the Go-side check is conservative -- byte count is always >= character count for UTF-8 strings. The shared error text (`errMaxLength`) therefore says `<field> exceeds maximum length of N bytes`. The CLI and frontend never match on it.
 
 ## Testing
 

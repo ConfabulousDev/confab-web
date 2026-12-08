@@ -63,7 +63,7 @@ Admin API handlers, middleware, and audit logging for super-admin user managemen
 | `HandleCreateSystemShareAPI` | `POST /api/v1/admin/system-shares` | Creates a system-wide share |
 | `HandleGetSmartRecapPrompt` | `GET /api/v1/admin/settings/smart-recap-prompt` | Returns current prompt (custom or default) plus fixed sections |
 | `HandleGetSmartRecapPromptDefault` | `GET /api/v1/admin/settings/smart-recap-prompt/default` | Returns the hardcoded default instructions |
-| `HandleSetSmartRecapPrompt` | `PUT /api/v1/admin/settings/smart-recap-prompt` | Saves custom instructions (validates UTF-8, max 50k chars) |
+| `HandleSetSmartRecapPrompt` | `PUT /api/v1/admin/settings/smart-recap-prompt` | Saves custom instructions (validates UTF-8, max 50,000 bytes) |
 | `HandleDeleteSmartRecapPrompt` | `DELETE /api/v1/admin/settings/smart-recap-prompt` | Resets to default by deleting the custom setting |
 | `HandleGetSmartRecapRegenerateCount` | `GET /api/v1/admin/settings/smart-recap-prompt/regenerate-count` | Returns count of sessions with smart recap cards |
 | `HandleRegenerateAllSmartRecaps` | `POST /api/v1/admin/settings/smart-recap-prompt/regenerate-all` | Triggers bulk regeneration via a timestamp in `admin_settings` (key `analytics.SmartRecapRegenRequestedAtSettingKey`; the prompt itself is `analytics.SmartRecapPromptSettingKey`) |

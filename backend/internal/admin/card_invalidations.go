@@ -148,7 +148,7 @@ func parseInvalidateCardsRequest(req *InvalidateCardsRequest) (dbadmincardinvali
 		return out, false, "", errors.New("reason is required")
 	}
 	if len(reason) > maxReasonLen {
-		return out, false, "", errors.New("reason too long (max 500 chars)")
+		return out, false, "", errors.New("reason too long (max 500 bytes)")
 	}
 
 	dryRun := true

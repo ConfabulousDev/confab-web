@@ -103,8 +103,8 @@ silently. Fields:
 | `commit_message` | string | Optional commit subject line. |
 | `author` | string | Optional commit author. |
 | `is_dirty` | bool | Optional working-tree-dirty flag. |
-| `remotes` | array | Optional list of git remotes (CF-494). Max 50 entries. Each entry: `name` (string, ≤256 chars, required, non-empty), `fetch_url` (string, ≤2048 chars), `push_url` (string, ≤2048 chars). At least one of `fetch_url`/`push_url` must be non-empty per entry. Malformed entries return 400. |
-| `tracking_remote` | string | Optional name of the entry in `remotes` that points to the upstream (CF-494). Max 256 chars. When set and resolvable, the backend resolves the upstream live at read time (`db.RepoRootExpr`) so it's shown in the repo filter instead of the fork (CF-510). Stored verbatim in `git_info`; nothing is precomputed. |
+| `remotes` | array | Optional list of git remotes (CF-494). Max 50 entries. Each entry: `name` (string, ≤256 bytes, required, non-empty), `fetch_url` (string, ≤2048 bytes), `push_url` (string, ≤2048 bytes). At least one of `fetch_url`/`push_url` must be non-empty per entry. Malformed entries return 400. |
+| `tracking_remote` | string | Optional name of the entry in `remotes` that points to the upstream (CF-494). Max 256 bytes. When set and resolvable, the backend resolves the upstream live at read time (`db.RepoRootExpr`) so it's shown in the repo filter instead of the fork (CF-510). Stored verbatim in `git_info`; nothing is precomputed. |
 
 **Deprecated fields (backward compatibility):**
 
@@ -261,14 +261,14 @@ parent-child tree shape and per-thread metadata.
 |-------|------|----------|-------------|
 | `thread_uuid` | string | Yes | UUID identifying the thread. Required, must be a valid UUID. |
 | `parent_thread_uuid` | string | No | UUID of the parent thread. Omit for root rollouts. If provided: must be a valid UUID and must not equal `thread_uuid`, compared as parsed UUIDs (so differently-cased, unhyphenated or braced spellings of the same UUID count as equal). An explicit empty string is rejected. Orphan parents (referencing UUIDs not yet uploaded) are allowed. |
-| `rollout_path` | string | Yes | Filesystem path to the Codex rollout JSONL on the CLI host. ≤ 8192 chars. |
-| `cwd` | string | No | Working directory. ≤ 8192 chars. |
-| `model` | string | No | Model name. ≤ 255 chars. |
-| `source` | string | No | Producer label. ≤ 64 chars. |
-| `thread_source` | string | No | Origin label for the thread. ≤ 255 chars. |
-| `agent_path` | string | No | Agent definition path (subagents only). ≤ 8192 chars. |
-| `agent_role` | string | No | Agent role (subagents only). ≤ 255 chars. |
-| `agent_nickname` | string | No | Agent display name. ≤ 255 chars. |
+| `rollout_path` | string | Yes | Filesystem path to the Codex rollout JSONL on the CLI host. ≤ 8192 bytes. |
+| `cwd` | string | No | Working directory. ≤ 8192 bytes. |
+| `model` | string | No | Model name. ≤ 255 bytes. |
+| `source` | string | No | Producer label. ≤ 64 bytes. |
+| `thread_source` | string | No | Origin label for the thread. ≤ 255 bytes. |
+| `agent_path` | string | No | Agent definition path (subagents only). ≤ 8192 bytes. |
+| `agent_role` | string | No | Agent role (subagents only). ≤ 255 bytes. |
+| `agent_nickname` | string | No | Agent display name. ≤ 255 bytes. |
 
 **Validation errors (400):**
 - `codex_rollout` on a non-codex session
@@ -566,7 +566,7 @@ Endpoints used by the web dashboard. All require [session cookie authentication]
 | `GET` | `/api/v1/keys` | Session | List the caller's API keys (`id`, `user_id`, `name`, `created_at`, `last_used_at`; never the key). |
 | `DELETE` | `/api/v1/keys/{id}` | Session | Delete one of the caller's API keys. `204`; `404` if not found; `500` on a database error. |
 | `GET` | `/api/v1/sessions` | Session | Cursor-paginated list of sessions visible to the caller (owned, recipient-shared, system-shared, or all sessions with `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`), plus filter options. Query: `repo`, `branch`, `owner`, `pr`, `provider` (comma-separated), `q`, `cursor`, `scope`. `scope=all` (admins only: `SUPER_ADMIN_EMAILS` or `users.is_admin`) lists and builds filter options from every session on the instance, exactly like share-all mode: rows the caller doesn't own carry `access_type: "system_share"` (or `private_share` when the caller is a recipient). Sessions whose owner has been deactivated are omitted from the list and from `filter_options`, except for the owner's own sessions and for an admin's `scope=all` (an admin without `scope=all` doesn't see them either, even with share-all on). Each row's `access_type` is `owner`, `private_share` or `system_share`; see [`access_type` vocabularies](#access_type-vocabularies). A non-admin `scope=all` returns `403`, any other `scope` value `400`. `400` on an invalid `cursor` (one the server did not issue: undecodable, or a non-UUID session id); an empty `cursor` means the first page. With `SHARE_ALL_SESSIONS_TO_AUTHENTICATED=true`, `scope=all` only adds deactivated owners' sessions. |
-| `PATCH` | `/api/v1/sessions/{id}/title` | Session, owner | Set `custom_title` (max 255 chars after trimming surrounding whitespace), or `null` to revert to the derived title. An empty or whitespace-only string also reverts (stored as `NULL`; the response has no `custom_title`). Returns the updated session detail. |
+| `PATCH` | `/api/v1/sessions/{id}/title` | Session, owner | Set `custom_title` (max 255 bytes after trimming surrounding whitespace; over the limit returns `400` `"Custom title exceeds maximum length of 255 bytes"`), or `null` to revert to the derived title. An empty or whitespace-only string also reverts (stored as `NULL`; the response has no `custom_title`). Returns the updated session detail. |
 | `DELETE` | `/api/v1/sessions/{id}` | Session, owner | Delete a session, its stored transcript chunks, and dependent rows (sync files, shares). |
 | `POST` | `/api/v1/sessions/{id}/share` | Session, owner | Create a share from `is_public`, `recipients` (required unless public), `expires_in_days`, `skip_notifications`. Emails recipients unless skipped. `403` when `ENABLE_SHARE_CREATION` is off; `429` on the daily share or email quota. |
 | `GET` | `/api/v1/sessions/{id}/shares` | Session, owner | List the session's unexpired shares. Each item: `id`, `session_id`, `external_id`, `provider` (canonical), `is_public`, `expires_at`, `created_at`, `last_accessed_at`, and `recipients` (emails; recipient shares only). |
@@ -642,7 +642,7 @@ Returns aggregated analytics across sessions **visible to the authenticated user
 
 **Constraints:**
 - Maximum date range: 90 days
-- Maximum repo, provider, owner and model values: 50 each (per `validation.MaxFilterCount`); each value at most 512 characters (`validation.FilterMaxLen`). Exceeding either returns `400`, e.g. `{"error": "repo filter exceeds maximum of 50 values"}`. The `repos` / `include_no_repo` / `provider` parsing is shared with `GET /api/v1/org/analytics`.
+- Maximum repo, provider, owner and model values: 50 each (per `validation.MaxFilterCount`); each value at most 512 bytes (`validation.FilterMaxLen`). Exceeding either returns `400`, e.g. `{"error": "repo filter exceeds maximum of 50 values"}`. The `repos` / `include_no_repo` / `provider` parsing is shared with `GET /api/v1/org/analytics`.
 
 **Response:**
 ```json
@@ -860,7 +860,7 @@ Returns per-user aggregated analytics across all sessions in the organization. R
 
 **Constraints:**
 - Maximum date range: 90 days
-- Maximum repo and provider values: 50 each, each at most 512 characters (`400` otherwise; same parsing as `GET /api/v1/trends`)
+- Maximum repo and provider values: 50 each, each at most 512 bytes (`400` otherwise; same parsing as `GET /api/v1/trends`)
 - Route returns 404 when `ENABLE_ORG_ANALYTICS` is not enabled
 
 **Response:**
@@ -1468,7 +1468,7 @@ Sets custom instructions for the smart recap system prompt. The fixed sections (
 }
 ```
 
-**Errors:** 400 (invalid UTF-8, null bytes, exceeds 50,000 character limit)
+**Errors:** 400 (invalid UTF-8, null bytes, exceeds the 50,000-byte limit)
 
 ### Reset Smart Recap Prompt
 ```
@@ -1539,7 +1539,7 @@ Deletes `session_card_*` rows for sessions in a date window so the precompute wo
 | `end_date` | string | Optional. Same format as `start_date`. Filter: `last_message_at < end_date`. Must be after `start_date`. |
 | `card_types` | string[] | Required, non-empty. Each entry must be one of: `session_card_tokens_v2`, `session_card_session`, `session_card_tools`, `session_card_code_activity`, `session_card_conversation`, `session_card_agents_and_skills`, `session_card_redactions`, `session_card_workflows`, `session_card_smart_recap`, `session_title` (see below). Unknown values → `400 unknown card_type: X`. |
 | `providers` | string[] | Optional. Canonical providers (`claude-code`, `codex`, `opencode`, `cursor`) to scope **every** selected target to; legacy `session_type` aliases (e.g. `Claude Code`) are matched server-side. Omitted or empty = all providers. Non-canonical values → `400 unknown provider: X`. |
-| `reason` | string | Required, 1–500 chars. Stored in the audit row. |
+| `reason` | string | Required, 1–500 bytes. Stored in the audit row. |
 | `dry_run` | bool | Defaults to `true`. `false` to actually delete. |
 | `confirm` | string | Required on execute (`dry_run: false`) — a typed-confirmation echo (kyrr) of the affected-session count. The server **re-counts** affected sessions at execute time and rejects with `400` unless `confirm` equals that fresh count, binding the action to the current blast radius (a stale preview is rejected too). Ignored on dry-run. |
 

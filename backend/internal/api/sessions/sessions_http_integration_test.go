@@ -840,6 +840,11 @@ func TestUpdateSessionTitle_HTTP_Integration(t *testing.T) {
 		defer resp.Body.Close()
 
 		testutil.RequireStatus(t, resp, http.StatusBadRequest)
+		var errBody map[string]string
+		testutil.ParseJSON(t, resp, &errBody)
+		if want := fmt.Sprintf("Custom title exceeds maximum length of %d bytes", db.MaxCustomTitleLength); errBody["error"] != want {
+			t.Errorf("error = %q, want %q", errBody["error"], want)
+		}
 	})
 
 	t.Run("returns 403 for session owned by another user", func(t *testing.T) {
