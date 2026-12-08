@@ -2,12 +2,9 @@ package analytics
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
 // TestTokensV2Data_CacheScalarsRoundTrip is the pjnz contract: TokensV2Data must
@@ -196,61 +193,6 @@ func TestSmartRecapCardRecord_CanAcquireLock(t *testing.T) {
 	}
 }
 
-func TestRegularCardRecord_IsValid(t *testing.T) {
-	const upTo = int64(100)
-
-	tests := []struct {
-		name    string
-		card    cardValidator
-		current int64
-		want    bool
-	}{
-		{"tokens_v2 nil", (*TokensV2CardRecord)(nil), upTo, false},
-		{"tokens_v2 valid", &TokensV2CardRecord{Version: TokensV2CardVersion, UpToLine: upTo}, upTo, true},
-		{"tokens_v2 wrong version", &TokensV2CardRecord{Version: TokensV2CardVersion - 1, UpToLine: upTo}, upTo, false},
-		{"tokens_v2 stale line count", &TokensV2CardRecord{Version: TokensV2CardVersion, UpToLine: upTo - 1}, upTo, false},
-		{"tokens_v2 future line count", &TokensV2CardRecord{Version: TokensV2CardVersion, UpToLine: upTo + 1}, upTo, false},
-
-		{"session nil", (*SessionCardRecord)(nil), upTo, false},
-		{"session valid", &SessionCardRecord{Version: SessionCardVersion, UpToLine: upTo}, upTo, true},
-		{"session wrong version", &SessionCardRecord{Version: SessionCardVersion - 1, UpToLine: upTo}, upTo, false},
-		{"session stale line count", &SessionCardRecord{Version: SessionCardVersion, UpToLine: upTo - 1}, upTo, false},
-
-		{"tools nil", (*ToolsCardRecord)(nil), upTo, false},
-		{"tools valid", &ToolsCardRecord{Version: ToolsCardVersion, UpToLine: upTo}, upTo, true},
-		{"tools wrong version", &ToolsCardRecord{Version: ToolsCardVersion - 1, UpToLine: upTo}, upTo, false},
-
-		{"code activity nil", (*CodeActivityCardRecord)(nil), upTo, false},
-		{"code activity valid", &CodeActivityCardRecord{Version: CodeActivityCardVersion, UpToLine: upTo}, upTo, true},
-		{"code activity wrong version", &CodeActivityCardRecord{Version: CodeActivityCardVersion - 1, UpToLine: upTo}, upTo, false},
-
-		{"conversation nil", (*ConversationCardRecord)(nil), upTo, false},
-		{"conversation valid", &ConversationCardRecord{Version: ConversationCardVersion, UpToLine: upTo}, upTo, true},
-		{"conversation wrong version", &ConversationCardRecord{Version: ConversationCardVersion - 1, UpToLine: upTo}, upTo, false},
-
-		{"agents+skills nil", (*AgentsAndSkillsCardRecord)(nil), upTo, false},
-		{"agents+skills valid", &AgentsAndSkillsCardRecord{Version: AgentsAndSkillsCardVersion, UpToLine: upTo}, upTo, true},
-		{"agents+skills wrong version", &AgentsAndSkillsCardRecord{Version: AgentsAndSkillsCardVersion + 1, UpToLine: upTo}, upTo, false},
-
-		{"redactions nil", (*RedactionsCardRecord)(nil), upTo, false},
-		{"redactions valid", &RedactionsCardRecord{Version: RedactionsCardVersion, UpToLine: upTo}, upTo, true},
-		{"redactions wrong version", &RedactionsCardRecord{Version: RedactionsCardVersion - 1, UpToLine: upTo}, upTo, false},
-
-		{"workflows nil", (*WorkflowsCardRecord)(nil), upTo, false},
-		{"workflows valid", &WorkflowsCardRecord{Version: WorkflowsCardVersion, UpToLine: upTo}, upTo, true},
-		{"workflows wrong version", &WorkflowsCardRecord{Version: WorkflowsCardVersion + 1, UpToLine: upTo}, upTo, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.card.IsValid(tt.current)
-			if got != tt.want {
-				t.Errorf("IsValid(%d) = %v, want %v", tt.current, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestCards_AllValid(t *testing.T) {
 	const upTo = int64(50)
 
@@ -296,21 +238,4 @@ func TestCards_AllValid(t *testing.T) {
 			t.Errorf("AllValid should be false when one card has stale Version")
 		}
 	})
-}
-
-// TestAllCardTableNames_MatchesCardOps pins the admin invalidation list to the
-// tables the store actually reads and writes: one session_card_<name> table per
-// cardOps entry, plus smart_recap (stored outside the cardOps fan-out). A
-// retired table left in the list would make every invalidation DELETE from it.
-func TestAllCardTableNames_MatchesCardOps(t *testing.T) {
-	want := []string{"session_card_smart_recap"}
-	for _, op := range cardOps {
-		want = append(want, "session_card_"+op.name)
-	}
-	got := slices.Clone(db.AllCardTableNames)
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("db.AllCardTableNames = %v, want cardOps tables + smart_recap = %v", got, want)
-	}
 }

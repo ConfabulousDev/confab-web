@@ -17,12 +17,12 @@ import (
 // Every card table shares the same four-column header (session_id, version,
 // computed_at, up_to_line) and an ON CONFLICT (session_id) DO UPDATE upsert.
 // The machinery below generates the SQL from a per-card column list and binds
-// rows through per-card scan/bind closures, collapsing 18 near-identical
-// methods (and the two hand-written GetCards/UpsertCards fan-outs) into one
-// small generic core plus a card registry (4thv).
+// rows through one per-card column-target list (headerCols plus the card's
+// cols func, see newRegularCard), used for both reads and writes. The cards
+// themselves are listed once, in the regularCards registry (card_registry.go).
 //
-// JSONB and DECIMAL columns are handled by sql.Scanner/driver.Valuer wrappers
-// so a single closure works for both reads and writes.
+// JSONB columns are handled by sql.Scanner/driver.Valuer wrappers so the same
+// target works for both reads and writes.
 // =============================================================================
 
 // jsonCol adapts a pointer to a JSON-serializable value to a JSONB column,
@@ -66,6 +66,11 @@ func (c jsonSliceCol[E]) Value() (driver.Value, error) {
 // cardHeaderCols are the columns every session_card_* table shares, in order.
 var cardHeaderCols = []string{"session_id", "version", "computed_at", "up_to_line"}
 
+// headerCols returns the column targets for cardHeaderCols, in order.
+func headerCols(h *CardHeader) []any {
+	return []any{&h.SessionID, &h.Version, &h.ComputedAt, &h.UpToLine}
+}
+
 // cardTable describes one session_card_* table for SQL generation.
 type cardTable struct {
 	name     string   // table name, e.g. "session_card_tokens_v2"
@@ -99,12 +104,12 @@ func (ct cardTable) upsertSQL() string {
 		strings.Join(sets, ", "))
 }
 
-// getCard runs the table's SELECT and binds the row via scanTargets. Returns
-// (nil, nil) when the session has no row in this table.
+// getCard runs the table's SELECT and scans the row into cols' targets.
+// Returns (nil, nil) when the session has no row in this table.
 func getCard[T any](ctx context.Context, s *Store, ct cardTable, sessionID string,
-	scanTargets func(*T) []any) (*T, error) {
+	cols func(*T) []any) (*T, error) {
 	var record T
-	err := s.db.QueryRowContext(ctx, ct.selectSQL(), sessionID).Scan(scanTargets(&record)...)
+	err := s.db.QueryRowContext(ctx, ct.selectSQL(), sessionID).Scan(cols(&record)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -114,291 +119,18 @@ func getCard[T any](ctx context.Context, s *Store, ct cardTable, sessionID strin
 	return &record, nil
 }
 
-// upsertCard inserts or updates a single card row, binding values via bindValues.
+// upsertCard inserts or updates a single card row, binding cols' targets.
+// They are pointers: the pgx driver binds the value they point to, and a nil
+// pointer field (a nil *int64 reached through **int64) as NULL.
 func upsertCard[T any](ctx context.Context, s *Store, ct cardTable, record *T,
-	bindValues func(*T) []any) error {
-	_, err := s.db.ExecContext(ctx, ct.upsertSQL(), bindValues(record)...)
+	cols func(*T) []any) error {
+	_, err := s.db.ExecContext(ctx, ct.upsertSQL(), cols(record)...)
 	return err
 }
 
 // =============================================================================
-// Per-card tables and bindings
+// Parallel GetCards/UpsertCards over the registry
 // =============================================================================
-
-var tokensV2Table = cardTable{name: "session_card_tokens_v2", dataCols: []string{"data"}}
-
-func tokensV2Scan(r *TokensV2CardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine, jsonCol[TokensV2Data]{&r.Data}}
-}
-
-func tokensV2Bind(r *TokensV2CardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine, jsonCol[TokensV2Data]{&r.Data}}
-}
-
-func (s *Store) getTokensV2Card(ctx context.Context, sessionID string) (*TokensV2CardRecord, error) {
-	return getCard(ctx, s, tokensV2Table, sessionID, tokensV2Scan)
-}
-
-func (s *Store) upsertTokensV2Card(ctx context.Context, record *TokensV2CardRecord) error {
-	return upsertCard(ctx, s, tokensV2Table, record, tokensV2Bind)
-}
-
-var sessionTable = cardTable{name: "session_card_session", dataCols: []string{
-	"total_messages", "user_messages", "assistant_messages",
-	"human_prompts", "tool_results", "text_responses", "tool_calls", "thinking_blocks",
-	"duration_ms", "models_used",
-	"compaction_auto", "compaction_manual", "compaction_avg_time_ms"}}
-
-func sessionScan(r *SessionCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.Data.TotalMessages, &r.Data.UserMessages, &r.Data.AssistantMessages,
-		&r.Data.HumanPrompts, &r.Data.ToolResults, &r.Data.TextResponses, &r.Data.ToolCalls, &r.Data.ThinkingBlocks,
-		&r.Data.DurationMs, jsonCol[[]string]{&r.Data.ModelsUsed},
-		&r.Data.CompactionAuto, &r.Data.CompactionManual, &r.Data.CompactionAvgTimeMs}
-}
-
-func sessionBind(r *SessionCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.Data.TotalMessages, r.Data.UserMessages, r.Data.AssistantMessages,
-		r.Data.HumanPrompts, r.Data.ToolResults, r.Data.TextResponses, r.Data.ToolCalls, r.Data.ThinkingBlocks,
-		r.Data.DurationMs, jsonCol[[]string]{&r.Data.ModelsUsed},
-		r.Data.CompactionAuto, r.Data.CompactionManual, r.Data.CompactionAvgTimeMs}
-}
-
-func (s *Store) getSessionCard(ctx context.Context, sessionID string) (*SessionCardRecord, error) {
-	return getCard(ctx, s, sessionTable, sessionID, sessionScan)
-}
-
-func (s *Store) upsertSessionCard(ctx context.Context, record *SessionCardRecord) error {
-	return upsertCard(ctx, s, sessionTable, record, sessionBind)
-}
-
-var toolsTable = cardTable{name: "session_card_tools", dataCols: []string{
-	"total_calls", "tool_breakdown", "error_count"}}
-
-func toolsScan(r *ToolsCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.Data.TotalToolCalls, jsonCol[map[string]*ToolStats]{&r.Data.ToolStats}, &r.Data.ToolErrorCount}
-}
-
-func toolsBind(r *ToolsCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.Data.TotalToolCalls, jsonCol[map[string]*ToolStats]{&r.Data.ToolStats}, r.Data.ToolErrorCount}
-}
-
-func (s *Store) getToolsCard(ctx context.Context, sessionID string) (*ToolsCardRecord, error) {
-	return getCard(ctx, s, toolsTable, sessionID, toolsScan)
-}
-
-func (s *Store) upsertToolsCard(ctx context.Context, record *ToolsCardRecord) error {
-	return upsertCard(ctx, s, toolsTable, record, toolsBind)
-}
-
-var codeActivityTable = cardTable{name: "session_card_code_activity", dataCols: []string{
-	"files_read", "files_modified", "lines_added", "lines_removed", "search_count",
-	"language_breakdown"}}
-
-func codeActivityScan(r *CodeActivityCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.Data.FilesRead, &r.Data.FilesModified, &r.Data.LinesAdded, &r.Data.LinesRemoved, &r.Data.SearchCount,
-		jsonCol[map[string]int]{&r.Data.LanguageBreakdown}}
-}
-
-func codeActivityBind(r *CodeActivityCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.Data.FilesRead, r.Data.FilesModified, r.Data.LinesAdded, r.Data.LinesRemoved, r.Data.SearchCount,
-		jsonCol[map[string]int]{&r.Data.LanguageBreakdown}}
-}
-
-func (s *Store) getCodeActivityCard(ctx context.Context, sessionID string) (*CodeActivityCardRecord, error) {
-	return getCard(ctx, s, codeActivityTable, sessionID, codeActivityScan)
-}
-
-func (s *Store) upsertCodeActivityCard(ctx context.Context, record *CodeActivityCardRecord) error {
-	return upsertCard(ctx, s, codeActivityTable, record, codeActivityBind)
-}
-
-var conversationTable = cardTable{name: "session_card_conversation", dataCols: []string{
-	"user_turns", "assistant_turns", "avg_assistant_turn_ms", "avg_user_thinking_ms",
-	"total_assistant_duration_ms", "total_user_duration_ms", "assistant_utilization_pct"}}
-
-func conversationScan(r *ConversationCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.Data.UserTurns, &r.Data.AssistantTurns, &r.Data.AvgAssistantTurnMs, &r.Data.AvgUserThinkingMs,
-		&r.Data.TotalAssistantDurationMs, &r.Data.TotalUserDurationMs, &r.Data.AssistantUtilizationPct}
-}
-
-func conversationBind(r *ConversationCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.Data.UserTurns, r.Data.AssistantTurns, r.Data.AvgAssistantTurnMs, r.Data.AvgUserThinkingMs,
-		r.Data.TotalAssistantDurationMs, r.Data.TotalUserDurationMs, r.Data.AssistantUtilizationPct}
-}
-
-func (s *Store) getConversationCard(ctx context.Context, sessionID string) (*ConversationCardRecord, error) {
-	return getCard(ctx, s, conversationTable, sessionID, conversationScan)
-}
-
-func (s *Store) upsertConversationCard(ctx context.Context, record *ConversationCardRecord) error {
-	return upsertCard(ctx, s, conversationTable, record, conversationBind)
-}
-
-var agentsAndSkillsTable = cardTable{name: "session_card_agents_and_skills", dataCols: []string{
-	"agent_invocations", "skill_invocations", "agent_stats", "skill_stats"}}
-
-func agentsAndSkillsScan(r *AgentsAndSkillsCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.Data.TotalAgentInvocations, &r.Data.TotalSkillInvocations,
-		jsonCol[map[string]*AgentStats]{&r.Data.AgentStats}, jsonCol[map[string]*SkillStats]{&r.Data.SkillStats}}
-}
-
-func agentsAndSkillsBind(r *AgentsAndSkillsCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.Data.TotalAgentInvocations, r.Data.TotalSkillInvocations,
-		jsonCol[map[string]*AgentStats]{&r.Data.AgentStats}, jsonCol[map[string]*SkillStats]{&r.Data.SkillStats}}
-}
-
-func (s *Store) getAgentsAndSkillsCard(ctx context.Context, sessionID string) (*AgentsAndSkillsCardRecord, error) {
-	return getCard(ctx, s, agentsAndSkillsTable, sessionID, agentsAndSkillsScan)
-}
-
-func (s *Store) upsertAgentsAndSkillsCard(ctx context.Context, record *AgentsAndSkillsCardRecord) error {
-	return upsertCard(ctx, s, agentsAndSkillsTable, record, agentsAndSkillsBind)
-}
-
-var redactionsTable = cardTable{name: "session_card_redactions", dataCols: []string{
-	"total_redactions", "redaction_counts"}}
-
-func redactionsScan(r *RedactionsCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine,
-		&r.Data.TotalRedactions, jsonCol[map[string]int]{&r.Data.RedactionCounts}}
-}
-
-func redactionsBind(r *RedactionsCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine,
-		r.Data.TotalRedactions, jsonCol[map[string]int]{&r.Data.RedactionCounts}}
-}
-
-func (s *Store) getRedactionsCard(ctx context.Context, sessionID string) (*RedactionsCardRecord, error) {
-	return getCard(ctx, s, redactionsTable, sessionID, redactionsScan)
-}
-
-func (s *Store) upsertRedactionsCard(ctx context.Context, record *RedactionsCardRecord) error {
-	return upsertCard(ctx, s, redactionsTable, record, redactionsBind)
-}
-
-var workflowsTable = cardTable{name: "session_card_workflows", dataCols: []string{"runs"}}
-
-func workflowsScan(r *WorkflowsCardRecord) []any {
-	return []any{&r.SessionID, &r.Version, &r.ComputedAt, &r.UpToLine, jsonSliceCol[WorkflowRun]{&r.Data.Runs}}
-}
-
-func workflowsBind(r *WorkflowsCardRecord) []any {
-	return []any{r.SessionID, r.Version, r.ComputedAt, r.UpToLine, jsonSliceCol[WorkflowRun]{&r.Data.Runs}}
-}
-
-func (s *Store) getWorkflowsCard(ctx context.Context, sessionID string) (*WorkflowsCardRecord, error) {
-	return getCard(ctx, s, workflowsTable, sessionID, workflowsScan)
-}
-
-func (s *Store) upsertWorkflowsCard(ctx context.Context, record *WorkflowsCardRecord) error {
-	return upsertCard(ctx, s, workflowsTable, record, workflowsBind)
-}
-
-// =============================================================================
-// Card registry + parallel GetCards/UpsertCards
-// =============================================================================
-
-// cardOp wires one card into the parallel GetCards/UpsertCards fan-outs.
-// fetch reads the card and returns a closure that assigns it into Cards (run
-// under the shared mutex); present reports whether the card is set for upsert,
-// and upsert writes it.
-type cardOp struct {
-	name    string
-	fetch   func(ctx context.Context, s *Store, sessionID string) (func(*Cards), error)
-	present func(*Cards) bool
-	upsert  func(ctx context.Context, s *Store, c *Cards) error
-}
-
-var cardOps = []cardOp{
-	{
-		name: "tokens_v2",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getTokensV2Card(ctx, id)
-			return func(c *Cards) { c.TokensV2 = r }, err
-		},
-		present: func(c *Cards) bool { return c.TokensV2 != nil },
-		upsert:  func(ctx context.Context, s *Store, c *Cards) error { return s.upsertTokensV2Card(ctx, c.TokensV2) },
-	},
-	{
-		name: "session",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getSessionCard(ctx, id)
-			return func(c *Cards) { c.Session = r }, err
-		},
-		present: func(c *Cards) bool { return c.Session != nil },
-		upsert:  func(ctx context.Context, s *Store, c *Cards) error { return s.upsertSessionCard(ctx, c.Session) },
-	},
-	{
-		name: "tools",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getToolsCard(ctx, id)
-			return func(c *Cards) { c.Tools = r }, err
-		},
-		present: func(c *Cards) bool { return c.Tools != nil },
-		upsert:  func(ctx context.Context, s *Store, c *Cards) error { return s.upsertToolsCard(ctx, c.Tools) },
-	},
-	{
-		name: "code_activity",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getCodeActivityCard(ctx, id)
-			return func(c *Cards) { c.CodeActivity = r }, err
-		},
-		present: func(c *Cards) bool { return c.CodeActivity != nil },
-		upsert: func(ctx context.Context, s *Store, c *Cards) error {
-			return s.upsertCodeActivityCard(ctx, c.CodeActivity)
-		},
-	},
-	{
-		name: "conversation",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getConversationCard(ctx, id)
-			return func(c *Cards) { c.Conversation = r }, err
-		},
-		present: func(c *Cards) bool { return c.Conversation != nil },
-		upsert: func(ctx context.Context, s *Store, c *Cards) error {
-			return s.upsertConversationCard(ctx, c.Conversation)
-		},
-	},
-	{
-		name: "agents_and_skills",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getAgentsAndSkillsCard(ctx, id)
-			return func(c *Cards) { c.AgentsAndSkills = r }, err
-		},
-		present: func(c *Cards) bool { return c.AgentsAndSkills != nil },
-		upsert: func(ctx context.Context, s *Store, c *Cards) error {
-			return s.upsertAgentsAndSkillsCard(ctx, c.AgentsAndSkills)
-		},
-	},
-	{
-		name: "redactions",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getRedactionsCard(ctx, id)
-			return func(c *Cards) { c.Redactions = r }, err
-		},
-		present: func(c *Cards) bool { return c.Redactions != nil },
-		upsert:  func(ctx context.Context, s *Store, c *Cards) error { return s.upsertRedactionsCard(ctx, c.Redactions) },
-	},
-	{
-		name: "workflows",
-		fetch: func(ctx context.Context, s *Store, id string) (func(*Cards), error) {
-			r, err := s.getWorkflowsCard(ctx, id)
-			return func(c *Cards) { c.Workflows = r }, err
-		},
-		present: func(c *Cards) bool { return c.Workflows != nil },
-		upsert:  func(ctx context.Context, s *Store, c *Cards) error { return s.upsertWorkflowsCard(ctx, c.Workflows) },
-	},
-}
 
 // GetCards retrieves all cached card data for a session.
 // Returns a Cards struct with nil fields for cards that don't exist.
@@ -407,13 +139,13 @@ func (s *Store) GetCards(ctx context.Context, sessionID string) (*Cards, error) 
 	cards := &Cards{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	errs := make(chan error, len(cardOps))
+	errs := make(chan error, len(regularCards))
 
-	for _, op := range cardOps {
+	for _, rc := range regularCards {
 		wg.Go(func() {
-			assign, err := op.fetch(ctx, s, sessionID)
+			assign, err := rc.fetch(ctx, s, sessionID)
 			if err != nil {
-				errs <- fmt.Errorf("%s: %w", op.name, err)
+				errs <- fmt.Errorf("%s: %w", rc.key, err)
 				return
 			}
 			mu.Lock()
@@ -435,15 +167,15 @@ func (s *Store) GetCards(ctx context.Context, sessionID string) (*Cards, error) 
 // All card upserts run in parallel to minimize latency.
 func (s *Store) UpsertCards(ctx context.Context, cards *Cards) error {
 	var wg sync.WaitGroup
-	errs := make(chan error, len(cardOps))
+	errs := make(chan error, len(regularCards))
 
-	for _, op := range cardOps {
-		if !op.present(cards) {
+	for _, rc := range regularCards {
+		if rc.header(cards) == nil {
 			continue
 		}
 		wg.Go(func() {
-			if err := op.upsert(ctx, s, cards); err != nil {
-				errs <- fmt.Errorf("%s: %w", op.name, err)
+			if err := rc.upsert(ctx, s, cards); err != nil {
+				errs <- fmt.Errorf("%s: %w", rc.key, err)
 			}
 		})
 	}

@@ -3,8 +3,6 @@ package analytics
 import (
 	"slices"
 	"testing"
-
-	"github.com/ConfabulousDev/confab-web/internal/db"
 )
 
 // Unit tests for the store_cards.go SQL generator and JSON column adapters.
@@ -27,36 +25,6 @@ func TestCardTable_UpsertSQL(t *testing.T) {
 		"up_to_line = EXCLUDED.up_to_line, a = EXCLUDED.a, b = EXCLUDED.b"
 	if got := ct.upsertSQL(); got != want {
 		t.Errorf("upsertSQL() =\n%s\nwant\n%s", got, want)
-	}
-}
-
-// TestCardBindings_MatchColumns guards each card's scan/bind closures against
-// drifting from its column list: both must yield one value per column.
-func TestCardBindings_MatchColumns(t *testing.T) {
-	cases := []struct {
-		table      cardTable
-		scan, bind int
-	}{
-		{tokensV2Table, len(tokensV2Scan(&TokensV2CardRecord{})), len(tokensV2Bind(&TokensV2CardRecord{}))},
-		{sessionTable, len(sessionScan(&SessionCardRecord{})), len(sessionBind(&SessionCardRecord{}))},
-		{toolsTable, len(toolsScan(&ToolsCardRecord{})), len(toolsBind(&ToolsCardRecord{}))},
-		{codeActivityTable, len(codeActivityScan(&CodeActivityCardRecord{})), len(codeActivityBind(&CodeActivityCardRecord{}))},
-		{conversationTable, len(conversationScan(&ConversationCardRecord{})), len(conversationBind(&ConversationCardRecord{}))},
-		{agentsAndSkillsTable, len(agentsAndSkillsScan(&AgentsAndSkillsCardRecord{})), len(agentsAndSkillsBind(&AgentsAndSkillsCardRecord{}))},
-		{redactionsTable, len(redactionsScan(&RedactionsCardRecord{})), len(redactionsBind(&RedactionsCardRecord{}))},
-		{workflowsTable, len(workflowsScan(&WorkflowsCardRecord{})), len(workflowsBind(&WorkflowsCardRecord{}))},
-	}
-	for _, tc := range cases {
-		cols := len(tc.table.allCols())
-		if tc.scan != cols || tc.bind != cols {
-			t.Errorf("%s: %d columns, scan yields %d, bind yields %d", tc.table.name, cols, tc.scan, tc.bind)
-		}
-		if !db.IsKnownCardTableName(tc.table.name) {
-			t.Errorf("%s is not in db.AllCardTableNames", tc.table.name)
-		}
-	}
-	if len(cases) != len(cardOps) {
-		t.Errorf("tested %d tables, cardOps has %d entries", len(cases), len(cardOps))
 	}
 }
 

@@ -72,8 +72,8 @@ type CardHeader struct {
 }
 
 // isValid reports whether the header exists, was computed at version and
-// covers exactly line transcript lines. Nil-safe, so a missing card (nil
-// record, nil header()) is never valid.
+// covers exactly line transcript lines. Nil-safe, so a missing card (a nil
+// regularCard.header) is never valid.
 func (h *CardHeader) isValid(version int, line int64) bool {
 	return h != nil && h.Version == version && h.UpToLine == line
 }
@@ -321,125 +321,6 @@ type SmartRecapQuotaInfo struct {
 // Validation helpers
 // =============================================================================
 
-// cardValidator is the interface that all regular card records implement.
-// Each card must check both its version constant and line count watermark.
-type cardValidator interface {
-	IsValid(currentLineCount int64) bool
-}
-
-// Compile-time checks that all card types implement cardValidator.
-var (
-	_ cardValidator = (*TokensV2CardRecord)(nil)
-	_ cardValidator = (*SessionCardRecord)(nil)
-	_ cardValidator = (*ToolsCardRecord)(nil)
-	_ cardValidator = (*CodeActivityCardRecord)(nil)
-	_ cardValidator = (*ConversationCardRecord)(nil)
-	_ cardValidator = (*AgentsAndSkillsCardRecord)(nil)
-	_ cardValidator = (*RedactionsCardRecord)(nil)
-	_ cardValidator = (*WorkflowsCardRecord)(nil)
-)
-
-// Per-record accessors. header returns the record's CardHeader, or nil for a
-// nil record (a promoted method or field on a nil record would panic). IsValid
-// reports whether the card exists at its current version and covers exactly
-// currentLineCount lines.
-
-func (c *TokensV2CardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the TokensV2 card is current (see CardHeader.isValid).
-func (c *TokensV2CardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(TokensV2CardVersion, currentLineCount)
-}
-
-func (c *SessionCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the Session card is current (see CardHeader.isValid).
-func (c *SessionCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(SessionCardVersion, currentLineCount)
-}
-
-func (c *ToolsCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the Tools card is current (see CardHeader.isValid).
-func (c *ToolsCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(ToolsCardVersion, currentLineCount)
-}
-
-func (c *CodeActivityCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the CodeActivity card is current (see CardHeader.isValid).
-func (c *CodeActivityCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(CodeActivityCardVersion, currentLineCount)
-}
-
-func (c *ConversationCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the Conversation card is current (see CardHeader.isValid).
-func (c *ConversationCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(ConversationCardVersion, currentLineCount)
-}
-
-func (c *AgentsAndSkillsCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the AgentsAndSkills card is current (see CardHeader.isValid).
-func (c *AgentsAndSkillsCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(AgentsAndSkillsCardVersion, currentLineCount)
-}
-
-func (c *RedactionsCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the Redactions card is current (see CardHeader.isValid).
-func (c *RedactionsCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(RedactionsCardVersion, currentLineCount)
-}
-
-func (c *WorkflowsCardRecord) header() *CardHeader {
-	if c == nil {
-		return nil
-	}
-	return &c.CardHeader
-}
-
-// IsValid reports whether the Workflows card is current (see CardHeader.isValid).
-func (c *WorkflowsCardRecord) IsValid(currentLineCount int64) bool {
-	return c.header().isValid(WorkflowsCardVersion, currentLineCount)
-}
-
 // SearchText flattens the recap's human-readable text for the search index
 // (Weight B): Recap, then the Text of every item in WentWell, WentBad,
 // HumanSuggestions, EnvironmentSuggestions and DefaultContextSuggestions,
@@ -488,19 +369,18 @@ func (c *SmartRecapCardRecord) CanAcquireLock(lockTimeoutSeconds int) bool {
 	return time.Since(*c.ComputingStartedAt).Seconds() >= float64(lockTimeoutSeconds)
 }
 
-// AllValid checks if all cards are valid for the current line count.
+// AllValid reports whether every regular card exists at its current version
+// and covers exactly currentLineCount lines.
 func (c *Cards) AllValid(currentLineCount int64) bool {
 	if c == nil {
 		return false
 	}
-	return c.TokensV2.IsValid(currentLineCount) &&
-		c.Session.IsValid(currentLineCount) &&
-		c.Tools.IsValid(currentLineCount) &&
-		c.CodeActivity.IsValid(currentLineCount) &&
-		c.Conversation.IsValid(currentLineCount) &&
-		c.AgentsAndSkills.IsValid(currentLineCount) &&
-		c.Redactions.IsValid(currentLineCount) &&
-		c.Workflows.IsValid(currentLineCount)
+	for _, rc := range regularCards {
+		if !rc.header(c).isValid(rc.version, currentLineCount) {
+			return false
+		}
+	}
+	return true
 }
 
 // ServableStale reports whether the cards may be served while a newer
@@ -509,32 +389,17 @@ func (c *Cards) AllValid(currentLineCount int64) bool {
 // bump is never servable. When servable, it also returns the oldest card's
 // ComputedAt (the age that gates a background refresh).
 func (c *Cards) ServableStale() (oldestComputedAt time.Time, ok bool) {
-	if c == nil || c.TokensV2 == nil || c.Session == nil || c.Tools == nil ||
-		c.CodeActivity == nil || c.Conversation == nil || c.AgentsAndSkills == nil ||
-		c.Redactions == nil || c.Workflows == nil {
+	if c == nil {
 		return time.Time{}, false
 	}
-	// IsValid(own UpToLine) == "present at the current version".
-	stamps := []struct {
-		currentVersion bool
-		computedAt     time.Time
-	}{
-		{c.TokensV2.IsValid(c.TokensV2.UpToLine), c.TokensV2.ComputedAt},
-		{c.Session.IsValid(c.Session.UpToLine), c.Session.ComputedAt},
-		{c.Tools.IsValid(c.Tools.UpToLine), c.Tools.ComputedAt},
-		{c.CodeActivity.IsValid(c.CodeActivity.UpToLine), c.CodeActivity.ComputedAt},
-		{c.Conversation.IsValid(c.Conversation.UpToLine), c.Conversation.ComputedAt},
-		{c.AgentsAndSkills.IsValid(c.AgentsAndSkills.UpToLine), c.AgentsAndSkills.ComputedAt},
-		{c.Redactions.IsValid(c.Redactions.UpToLine), c.Redactions.ComputedAt},
-		{c.Workflows.IsValid(c.Workflows.UpToLine), c.Workflows.ComputedAt},
-	}
-	oldestComputedAt = stamps[0].computedAt
-	for _, s := range stamps {
-		if !s.currentVersion {
+	for i, rc := range regularCards {
+		h := rc.header(c)
+		// isValid(own UpToLine) == "present at the current version".
+		if h == nil || !h.isValid(rc.version, h.UpToLine) {
 			return time.Time{}, false
 		}
-		if s.computedAt.Before(oldestComputedAt) {
-			oldestComputedAt = s.computedAt
+		if i == 0 || h.ComputedAt.Before(oldestComputedAt) {
+			oldestComputedAt = h.ComputedAt
 		}
 	}
 	return oldestComputedAt, true

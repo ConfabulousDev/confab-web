@@ -192,6 +192,71 @@ func TestStore_UpsertGetCards_RoundTrip(t *testing.T) {
 	assertCardJSONEqual(t, "workflows", in.Workflows, got.Workflows)
 }
 
+// TestStore_UpsertGetCards_RoundTrip_NullablePointers pins the D2 contract of
+// the single per-card column list: the same pointer targets serve Scan and the
+// INSERT binds, so a nil nullable field (**T on bind) must store SQL NULL and
+// read back nil, while a non-nil zero must store 0 and read back non-nil.
+func TestStore_UpsertGetCards_RoundTrip_NullablePointers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	env := testutil.SetupTestEnvironment(t)
+	store := analytics.NewStore(env.DB.Conn())
+	ctx := context.Background()
+
+	cases := []struct {
+		name string
+		set  func(c *analytics.Cards)
+	}{
+		{"nil pointers", func(c *analytics.Cards) {
+			c.Session.Data.DurationMs = nil
+			c.Session.Data.CompactionAvgTimeMs = nil
+			c.Conversation.Data.ConversationTiming = analytics.ConversationTiming{}
+		}},
+		{"zero-valued pointers", func(c *analytics.Cards) {
+			c.Session.Data.DurationMs = new(int64(0))
+			c.Session.Data.CompactionAvgTimeMs = new(0)
+			c.Conversation.Data.ConversationTiming = analytics.ConversationTiming{
+				AvgAssistantTurnMs:       new(int64(0)),
+				AvgUserThinkingMs:        new(int64(0)),
+				TotalAssistantDurationMs: new(int64(0)),
+				TotalUserDurationMs:      new(int64(0)),
+				AssistantUtilizationPct:  new(0.0),
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env.CleanDB(t)
+			user := testutil.CreateTestUser(t, env, "rtnil@test.com", "RTNil User")
+			sessionID := testutil.CreateTestSession(t, env, user.ID, "rtnil-external-id")
+
+			in := buildAllCards(sessionID)
+			tc.set(in)
+			if err := store.UpsertCards(ctx, in); err != nil {
+				t.Fatalf("UpsertCards: %v", err)
+			}
+			got, err := store.GetCards(ctx, sessionID)
+			if err != nil {
+				t.Fatalf("GetCards: %v", err)
+			}
+
+			normalizeTimes(in)
+			normalizeTimes(got)
+			assertCardJSONEqual(t, "session", in.Session, got.Session)
+			assertCardJSONEqual(t, "conversation", in.Conversation, got.Conversation)
+			if (in.Session.Data.DurationMs == nil) != (got.Session.Data.DurationMs == nil) {
+				t.Errorf("session duration_ms nil-ness changed in the round trip: in %v, got %v",
+					in.Session.Data.DurationMs, got.Session.Data.DurationMs)
+			}
+			if (in.Conversation.Data.AssistantUtilizationPct == nil) != (got.Conversation.Data.AssistantUtilizationPct == nil) {
+				t.Errorf("conversation assistant_utilization_pct nil-ness changed in the round trip: in %v, got %v",
+					in.Conversation.Data.AssistantUtilizationPct, got.Conversation.Data.AssistantUtilizationPct)
+			}
+		})
+	}
+}
+
 func TestStore_UpsertWorkflowsCard_NilRunsStoredAsEmpty(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
