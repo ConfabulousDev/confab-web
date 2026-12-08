@@ -80,7 +80,9 @@ map in the same change.
 
   storage      ─→ validation, logger  (ValidateProvider for object-key provider segments)
 
-  db, updatecheck ─→ logger
+  db           ─→ logger, models  (db.UserScanTargets fills models.User)
+
+  updatecheck  ─→ logger
 
   pricingsource ─→ envparse, logger
 
@@ -183,7 +185,7 @@ Client (browser / CLI)
 2. **`auth`** handles authentication concerns. It imports `db`, `db/dbauth`, `db/user`, `models`, `clientip`, `httputil`, `logger`, `validation`.
 3. **`analytics`** handles computation. It imports `storage`, `anthropic`, `openai`, `recapquota` but NOT `api` or `auth`.
 4. **`db` sub-packages** (`access`, `codex`, `cursor`, `dbadmincardinvalidations`, `dbadminsettings`, `dbauth`, `events`, `github`, `migrations`, `session`, `user`) may import only `db` root (for the `DB` struct and shared types), `models` and `logger`. They do NOT import each other. Shared knowledge a sub-package needs goes in `db` root (for example the admin invalidation targets in `db/invalidation_targets.go`), not in a higher layer.
-5. **Leaf packages** (`logger`, `clientip`, `httputil`, `models`, `anthropic`, `openai`, `recapquota`, `codex`, `envparse`, `db/migrations`) have zero internal dependencies. `storage` imports `validation` and `logger`. `validation` imports `models` for the canonical provider list. `ratelimit` has minimal deps (`clientip`, `logger`); `db` (root) and `updatecheck` import only `logger`; `pricingsource` imports `envparse` and `logger`; `email` imports `logger` and `models`. None of these, and no `db` sub-package, may import `api`, `auth`, `admin`, or `analytics`.
+5. **Leaf packages** (`logger`, `clientip`, `httputil`, `models`, `anthropic`, `openai`, `recapquota`, `codex`, `envparse`, `db/migrations`) have zero internal dependencies. `storage` imports `validation` and `logger`. `validation` imports `models` for the canonical provider list. `ratelimit` has minimal deps (`clientip`, `logger`); `db` (root) imports `logger` and `models` (the shared `models.User` column list); `updatecheck` imports only `logger`; `pricingsource` imports `envparse` and `logger`; `email` imports `logger` and `models`. None of these, and no `db` sub-package, may import `api`, `auth`, `admin`, or `analytics`.
 6. **`testutil`** is test infrastructure. Production code must not import it; the only non-test importer is `api/apitest`, itself a test helper.
 7. **No circular imports.** If two packages need to share a type, put it in `db/types.go` or `models/models.go`.
 

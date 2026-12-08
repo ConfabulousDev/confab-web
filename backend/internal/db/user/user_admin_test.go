@@ -421,3 +421,53 @@ func TestDeleteUser_CascadesSessions(t *testing.T) {
 		t.Errorf("expected 0 sessions after user deletion, got %d", len(sessionIDs))
 	}
 }
+
+// TestListAllUsers_ReturnsFullUserColumns pins that ListAllUsers loads every
+// users column (6njv). It used to omit read_only, so a demo row came back
+// with ReadOnly=false.
+func TestListAllUsers_ReturnsFullUserColumns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbuser.Store{DB: env.DB}
+	ctx := context.Background()
+
+	demo, _, err := store.UpsertDemoIdentity(ctx, "list-demo@example.com")
+	if err != nil {
+		t.Fatalf("UpsertDemoIdentity: %v", err)
+	}
+	admin := testutil.CreateTestUser(t, env, "list-admin@example.com", "List Admin")
+	if err := store.SetUserAdmin(ctx, admin.ID, true); err != nil {
+		t.Fatalf("SetUserAdmin: %v", err)
+	}
+
+	users, err := store.ListAllUsers(ctx)
+	if err != nil {
+		t.Fatalf("ListAllUsers: %v", err)
+	}
+	if len(users) != 2 {
+		t.Fatalf("got %d users, want 2", len(users))
+	}
+	for i := range users {
+		testutil.AssertUserMatchesRow(t, env, &users[i].User)
+		switch users[i].ID {
+		case demo.ID:
+			if !users[i].ReadOnly {
+				t.Error("demo row must list with ReadOnly=true")
+			}
+			if users[i].IsAdmin {
+				t.Error("demo row listed with IsAdmin=true")
+			}
+		case admin.ID:
+			if !users[i].IsAdmin {
+				t.Error("admin row must list with IsAdmin=true")
+			}
+			if users[i].ReadOnly {
+				t.Error("admin row listed with ReadOnly=true")
+			}
+		}
+	}
+}

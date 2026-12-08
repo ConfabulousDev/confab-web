@@ -39,7 +39,7 @@ var allowedImports = map[string][]string{
 	"auth":                        {"clientip", "db", "db/dbauth", "db/user", "httputil", "logger", "models", "validation"},
 	"clientip":                    {},
 	"codex":                       {},
-	"db":                          {"logger"},
+	"db":                          {"logger", "models"},
 	"db/access":                   {"db", "models"},
 	"db/codex":                    {"db"},
 	"db/cursor":                   {"db"},

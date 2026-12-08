@@ -650,3 +650,73 @@ func TestBootstrapPasswordAdmin(t *testing.T) {
 		}
 	})
 }
+
+// TestPasswordPaths_ReturnFullUserRow pins that the password create,
+// bootstrap and login paths load the full users column set (6njv), so
+// is_admin and read_only reach the caller instead of staying zero.
+func TestPasswordPaths_ReturnFullUserRow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	defer env.Cleanup(t)
+	store := &dbauth.Store{DB: env.DB}
+	ctx := context.Background()
+
+	t.Run("CreatePasswordUser returns is_admin", func(t *testing.T) {
+		env.CleanDB(t)
+		admin, err := store.CreatePasswordUser(ctx, "full-admin@example.com", hashPassword(t, "pw"), true)
+		if err != nil {
+			t.Fatalf("CreatePasswordUser(admin): %v", err)
+		}
+		if !admin.IsAdmin {
+			t.Error("CreatePasswordUser(isAdmin=true) must return IsAdmin=true")
+		}
+		testutil.AssertUserMatchesRow(t, env, admin)
+
+		plain, err := store.CreatePasswordUser(ctx, "full-plain@example.com", hashPassword(t, "pw"), false)
+		if err != nil {
+			t.Fatalf("CreatePasswordUser(plain): %v", err)
+		}
+		if plain.IsAdmin {
+			t.Error("CreatePasswordUser(isAdmin=false) returned IsAdmin=true")
+		}
+		testutil.AssertUserMatchesRow(t, env, plain)
+	})
+
+	t.Run("BootstrapPasswordAdmin returns is_admin", func(t *testing.T) {
+		env.CleanDB(t)
+		user, created, err := store.BootstrapPasswordAdmin(ctx, "full-boot@example.com", hashPassword(t, "pw"))
+		if err != nil || !created {
+			t.Fatalf("BootstrapPasswordAdmin: created=%v err=%v", created, err)
+		}
+		if !user.IsAdmin {
+			t.Error("BootstrapPasswordAdmin must return IsAdmin=true")
+		}
+		testutil.AssertUserMatchesRow(t, env, user)
+	})
+
+	t.Run("AuthenticatePassword returns is_admin and read_only", func(t *testing.T) {
+		env.CleanDB(t)
+		created, err := store.CreatePasswordUser(ctx, "full-login@example.com", hashPassword(t, "pw"), true)
+		if err != nil {
+			t.Fatalf("CreatePasswordUser: %v", err)
+		}
+		if _, err := env.DB.Exec(ctx, `UPDATE users SET read_only = true WHERE id = $1`, created.ID); err != nil {
+			t.Fatalf("set read_only: %v", err)
+		}
+
+		user, err := store.AuthenticatePassword(ctx, "full-login@example.com", "pw")
+		if err != nil {
+			t.Fatalf("AuthenticatePassword: %v", err)
+		}
+		if !user.IsAdmin {
+			t.Error("AuthenticatePassword must return IsAdmin=true for an admin row")
+		}
+		if !user.ReadOnly {
+			t.Error("AuthenticatePassword must return ReadOnly=true for a read-only row")
+		}
+		testutil.AssertUserMatchesRow(t, env, user)
+	})
+}
