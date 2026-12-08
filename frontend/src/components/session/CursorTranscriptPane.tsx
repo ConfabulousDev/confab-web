@@ -20,6 +20,7 @@ import { cx } from '@/utils/utils';
 import {
   addCmdFListener,
   buildSameKeyNav,
+  buildTimeDividedRows,
   firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
@@ -35,7 +36,6 @@ import { renderTextWithHighlight } from '@/utils/renderHighlight';
 import RowActions from '@/components/transcript/RowActions';
 import type { CursorRenderItem } from './cursorCategories';
 import { attachCursorTimestamps } from '@/services/cursorTranscriptService';
-import { buildVirtualItems } from './cursorVirtualItems';
 import { cursorRowKindLabel, buildCursorRowCopyText } from './cursorRowNav';
 import CursorContextSections from './CursorContextSections';
 import CursorMessageBody from './CursorMessageBody';
@@ -208,12 +208,17 @@ export default function CursorTranscriptPane({
   );
 
   // 6h7m: virtual-list layer — filtered rows + injected day/idle-gap dividers
-  // (always `estimated`, since Cursor's timestamps are interpolated —
-  // Decision 8). Cursor previously had NO separator rows at all, so the
-  // filtered index WAS the virtual index everywhere; now that a divider can
-  // precede any row, every consumer that used to scroll to (or report) a raw
-  // filtered index must go through `filteredIndexToVirtualIndex` below.
-  const virtualItems = useMemo(() => buildVirtualItems(stampedFilteredItems), [stampedFilteredItems]);
+  // (shared `buildTimeDividedRows`, y1rn). With unknown bounds no row has a
+  // time, so no divider is injected. A divider can precede any row, so every
+  // consumer that scrolls to (or reports) a filtered index goes through
+  // `filteredIndexToVirtualIndex` below.
+  const virtualItems = useMemo(
+    () =>
+      buildTimeDividedRows(stampedFilteredItems, (it) =>
+        it.timestamp ? Date.parse(it.timestamp) : undefined,
+      ),
+    [stampedFilteredItems],
+  );
 
   const filteredIndexToVirtualIndex = useMemo(() => {
     const map = new Map<number, number>();
@@ -371,7 +376,7 @@ export default function CursorTranscriptPane({
             const slotStyle = { transform: `translateY(${virtualItem.start}px)` };
 
             // 6h7m: injected day/idle-gap divider — always `estimated` since
-            // Cursor's timestamps are interpolated, never real (Decision 8).
+            // Cursor's timestamps are interpolated, never real (Decision 8, D6).
             if (vi.type === 'separator') {
               return (
                 <div
@@ -381,7 +386,7 @@ export default function CursorTranscriptPane({
                   className={styles.slot}
                   style={slotStyle}
                 >
-                  <TimeSeparator label={vi.label} estimated={vi.estimated} />
+                  <TimeSeparator label={vi.label} estimated />
                 </div>
               );
             }

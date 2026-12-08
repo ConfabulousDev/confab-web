@@ -1,9 +1,9 @@
 // Helpers shared between all 4 transcript providers (Claude, Codex, Cursor,
-// OpenCode): divider decision/labels, same-key skip-nav maps, and the
-// virtualized-scroll helpers. Each provider's own `*VirtualItems.ts` builder
-// owns the loop that calls the divider helpers (6h7m), and each pane keeps its
-// own index translation and selection state around the scroll helpers (cca0).
-// OpenCode (frozen, zk9n) keeps its own skip-nav.
+// OpenCode): divider decision/labels, the divider-injecting row builder
+// (`buildTimeDividedRows`), same-key skip-nav maps, and the virtualized-scroll
+// helpers. Each pane keeps its own index translation and selection state around
+// the scroll helpers (cca0). OpenCode (frozen, zk9n) still runs its own divider
+// loop and skip-nav.
 
 import type { Virtualizer } from '@tanstack/react-virtual';
 
@@ -101,6 +101,45 @@ function formatTimeSeparator(ms: number): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/**
+ * y1rn: one virtual-list row. `index` is always the item's position in the
+ * array passed to `buildTimeDividedRows` (the pane's filtered list).
+ */
+export type TimeDividedRow<T> =
+  | { type: 'item'; item: T; index: number }
+  | { type: 'separator'; label: string };
+
+/**
+ * y1rn: the virtual-list layer shared by the Claude, Codex and Cursor panes:
+ * every item as a row, with a divider row injected wherever
+ * `shouldShowDivider` fires (day change or idle gap, 6h7m).
+ *
+ * Each timed item is compared with the last item that HAD a time, not the
+ * immediately previous one (Decision 7), so a timeless item (Claude's
+ * `summary` lines; every Cursor row when the session bounds are unknown)
+ * never swallows a real boundary. `timeMsOf` returns epoch ms, or `undefined`
+ * (or NaN) when the item has no usable time.
+ */
+export function buildTimeDividedRows<T>(
+  items: readonly T[],
+  timeMsOf: (item: T) => number | undefined,
+): TimeDividedRow<T>[] {
+  const rows: TimeDividedRow<T>[] = [];
+  let lastKnownMs: number | undefined;
+
+  items.forEach((item, index) => {
+    const currentMs = timeMsOf(item);
+    if (currentMs !== undefined && !Number.isNaN(currentMs)) {
+      const { show, dayChanged } = shouldShowDivider(currentMs, lastKnownMs);
+      if (show) rows.push({ type: 'separator', label: formatDividerLabel(currentMs, dayChanged) });
+      lastKnownMs = currentMs;
+    }
+    rows.push({ type: 'item', item, index });
+  });
+
+  return rows;
 }
 
 /**
