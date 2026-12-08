@@ -1,16 +1,5 @@
 package analytics
 
-// ConversationResult contains conversation metrics.
-type ConversationResult struct {
-	// Turn counts
-	UserTurns      int
-	AssistantTurns int
-
-	// Timing: avg/total assistant turn and user thinking ms, and utilization
-	// (assistant time / total time * 100), from the shared turnTimer walk.
-	conversationTiming
-}
-
 // ConversationAnalyzer extracts conversation metrics from transcripts.
 // It only processes the main transcript for conversation flow.
 //
@@ -25,7 +14,7 @@ type ConversationResult struct {
 //     before the next user prompt (total response time including tool calls).
 //   - User Thinking Time: Time from the last assistant message to the next user prompt.
 type ConversationAnalyzer struct {
-	result ConversationResult
+	result ConversationCardData
 }
 
 // ProcessFile processes a single file. Only the main file is used.
@@ -73,13 +62,13 @@ func (a *ConversationAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 	if timer.responded() {
 		a.result.AssistantTurns++
 	}
-	a.result.conversationTiming = timer.finish()
+	a.result.ConversationTiming = timer.finish()
 }
 
 // Finalize is a no-op for conversation (main-only analyzer).
 func (a *ConversationAnalyzer) Finalize(hasAgentFile func(string) bool) {}
 
-// Result returns the accumulated conversation metrics.
-func (a *ConversationAnalyzer) Result() *ConversationResult {
+// Result returns the accumulated conversation card data.
+func (a *ConversationAnalyzer) Result() *ConversationCardData {
 	return &a.result
 }

@@ -60,6 +60,24 @@ type TokensV2Data struct {
 	ByProvider         map[string]TokensV2Provider `json:"by_provider"`
 }
 
+// CardHeader is the identity and freshness stamp every regular card record
+// carries: the session, the card's compute version, when it was computed and
+// the transcript line count it covers. Each XCardRecord is a CardHeader plus
+// Data, the card's API wire shape (XCardData), which ToResponse serves as is.
+type CardHeader struct {
+	SessionID  string    `json:"session_id"`
+	Version    int       `json:"version"`
+	ComputedAt time.Time `json:"computed_at"`
+	UpToLine   int64     `json:"up_to_line"`
+}
+
+// isValid reports whether the header exists, was computed at version and
+// covers exactly line transcript lines. Nil-safe, so a missing card (nil
+// record, nil header()) is never valid.
+func (h *CardHeader) isValid(version int, line int64) bool {
+	return h != nil && h.Version == version && h.UpToLine == line
+}
+
 // TokensV2CardRecord is the DB record for the hierarchical (per-provider /
 // per-model) tokens card. It is a universal card written for every session and
 // participates in Cards.AllValid and the staleness gate exactly like the others
@@ -70,21 +88,13 @@ type TokensV2Data struct {
 // total_output/total_cache_creation/total_cache_read/total_cost_usd) are the
 // source for every per-session cost/token reader.
 type TokensV2CardRecord struct {
-	SessionID  string       `json:"session_id"`
-	Version    int          `json:"version"`
-	ComputedAt time.Time    `json:"computed_at"`
-	UpToLine   int64        `json:"up_to_line"`
-	Data       TokensV2Data `json:"data"`
+	CardHeader
+	Data TokensV2Data `json:"data"`
 }
 
-// SessionCardRecord is the DB record for the session card (includes compaction and message breakdown).
-// Note: Turn counts are in the Conversation card.
-type SessionCardRecord struct {
-	SessionID  string    `json:"session_id"`
-	Version    int       `json:"version"`
-	ComputedAt time.Time `json:"computed_at"`
-	UpToLine   int64     `json:"up_to_line"`
-
+// SessionCardData is the session card's wire shape (includes compaction and
+// message breakdown). Note: Turn counts are in the Conversation card.
+type SessionCardData struct {
 	// Message counts (raw line counts)
 	TotalMessages     int `json:"total_messages"`
 	UserMessages      int `json:"user_messages"`
@@ -107,45 +117,55 @@ type SessionCardRecord struct {
 	CompactionAvgTimeMs *int `json:"compaction_avg_time_ms,omitempty"`
 }
 
-// ToolsCardRecord is the DB record for the tools card.
-type ToolsCardRecord struct {
-	SessionID  string                `json:"session_id"`
-	Version    int                   `json:"version"`
-	ComputedAt time.Time             `json:"computed_at"`
-	UpToLine   int64                 `json:"up_to_line"`
-	TotalCalls int                   `json:"total_calls"`
-	ToolStats  map[string]*ToolStats `json:"tool_stats"` // Per-tool success/error counts
-	ErrorCount int                   `json:"error_count"`
+// SessionCardRecord is the DB record for the session card.
+type SessionCardRecord struct {
+	CardHeader
+	Data SessionCardData `json:"data"`
 }
 
-// CodeActivityCardRecord is the DB record for the code activity card.
-type CodeActivityCardRecord struct {
-	SessionID         string         `json:"session_id"`
-	Version           int            `json:"version"`
-	ComputedAt        time.Time      `json:"computed_at"`
-	UpToLine          int64          `json:"up_to_line"`
+// ToolsCardData is the tools card's wire shape. The Go names carry the
+// ComputeResult spelling (it embeds this type), so they differ from the json
+// names: TotalToolCalls is total_calls, ToolErrorCount is error_count.
+type ToolsCardData struct {
+	TotalToolCalls int                   `json:"total_calls"`
+	ToolStats      map[string]*ToolStats `json:"tool_stats"` // Per-tool success/error counts
+	ToolErrorCount int                   `json:"error_count"`
+}
+
+// ToolsCardRecord is the DB record for the tools card.
+type ToolsCardRecord struct {
+	CardHeader
+	Data ToolsCardData `json:"data"`
+}
+
+// CodeActivityCardData is the code activity card's wire shape.
+type CodeActivityCardData struct {
 	FilesRead         int            `json:"files_read"`
 	FilesModified     int            `json:"files_modified"`
 	LinesAdded        int            `json:"lines_added"`
 	LinesRemoved      int            `json:"lines_removed"`
 	SearchCount       int            `json:"search_count"`
-	LanguageBreakdown map[string]int `json:"language_breakdown"` // extension -> count
+	LanguageBreakdown map[string]int `json:"language_breakdown"` // language label -> distinct files
+}
+
+// CodeActivityCardRecord is the DB record for the code activity card.
+type CodeActivityCardRecord struct {
+	CardHeader
+	Data CodeActivityCardData `json:"data"`
+}
+
+// ConversationCardData is the conversation card's wire shape: turn counts plus
+// the shared ConversationTiming fields.
+type ConversationCardData struct {
+	UserTurns      int `json:"user_turns"`      // Count of human prompts
+	AssistantTurns int `json:"assistant_turns"` // Count of prompt-triggered response sequences
+	ConversationTiming
 }
 
 // ConversationCardRecord is the DB record for the conversation card.
-// It tracks turn counts and timing metrics for conversational turns.
 type ConversationCardRecord struct {
-	SessionID                string    `json:"session_id"`
-	Version                  int       `json:"version"`
-	ComputedAt               time.Time `json:"computed_at"`
-	UpToLine                 int64     `json:"up_to_line"`
-	UserTurns                int       `json:"user_turns"`                            // Count of human prompts
-	AssistantTurns           int       `json:"assistant_turns"`                       // Count of text responses
-	AvgAssistantTurnMs       *int64    `json:"avg_assistant_turn_ms,omitempty"`       // Average assistant turn duration
-	AvgUserThinkingMs        *int64    `json:"avg_user_thinking_ms,omitempty"`        // Average user thinking time
-	TotalAssistantDurationMs *int64    `json:"total_assistant_duration_ms,omitempty"` // Total assistant turn duration
-	TotalUserDurationMs      *int64    `json:"total_user_duration_ms,omitempty"`      // Total user thinking time
-	AssistantUtilizationPct  *float64  `json:"assistant_utilization_pct,omitempty"`   // % of time Claude was working (0-100)
+	CardHeader
+	Data ConversationCardData `json:"data"`
 }
 
 // AgentStats holds success and error counts for a single agent type.
@@ -160,26 +180,33 @@ type SkillStats struct {
 	Errors  int `json:"errors"`
 }
 
+// AgentsAndSkillsCardData is the combined agents and skills card's wire shape.
+// The Go names carry the ComputeResult spelling (it embeds this type):
+// TotalAgentInvocations is agent_invocations, TotalSkillInvocations is
+// skill_invocations.
+type AgentsAndSkillsCardData struct {
+	TotalAgentInvocations int                    `json:"agent_invocations"`
+	TotalSkillInvocations int                    `json:"skill_invocations"`
+	AgentStats            map[string]*AgentStats `json:"agent_stats"` // Per-agent-type success/error counts
+	SkillStats            map[string]*SkillStats `json:"skill_stats"` // Per-skill success/error counts
+}
+
 // AgentsAndSkillsCardRecord is the DB record for the combined agents and skills card.
 type AgentsAndSkillsCardRecord struct {
-	SessionID        string                 `json:"session_id"`
-	Version          int                    `json:"version"`
-	ComputedAt       time.Time              `json:"computed_at"`
-	UpToLine         int64                  `json:"up_to_line"`
-	AgentInvocations int                    `json:"agent_invocations"`
-	SkillInvocations int                    `json:"skill_invocations"`
-	AgentStats       map[string]*AgentStats `json:"agent_stats"` // Per-agent-type success/error counts
-	SkillStats       map[string]*SkillStats `json:"skill_stats"` // Per-skill success/error counts
+	CardHeader
+	Data AgentsAndSkillsCardData `json:"data"`
+}
+
+// RedactionsCardData is the redactions card's wire shape.
+type RedactionsCardData struct {
+	TotalRedactions int            `json:"total_redactions"`
+	RedactionCounts map[string]int `json:"redaction_counts"` // Type -> count (e.g., "GITHUB_TOKEN" -> 5)
 }
 
 // RedactionsCardRecord is the DB record for the redactions card.
 type RedactionsCardRecord struct {
-	SessionID       string         `json:"session_id"`
-	Version         int            `json:"version"`
-	ComputedAt      time.Time      `json:"computed_at"`
-	UpToLine        int64          `json:"up_to_line"`
-	TotalRedactions int            `json:"total_redactions"`
-	RedactionCounts map[string]int `json:"redaction_counts"` // Type -> count (e.g., "GITHUB_TOKEN" -> 5)
+	CardHeader
+	Data RedactionsCardData `json:"data"`
 }
 
 // WorkflowRun is a single workflow run's aggregate. It is both the JSONB
@@ -201,13 +228,15 @@ type WorkflowRun struct {
 	StartedAt       time.Time `json:"-"` // compute-time ordering only; not persisted/served
 }
 
+// WorkflowsCardData is the workflows card's wire shape.
+type WorkflowsCardData struct {
+	Runs []WorkflowRun `json:"runs"`
+}
+
 // WorkflowsCardRecord is the DB record for the workflows card.
 type WorkflowsCardRecord struct {
-	SessionID  string        `json:"session_id"`
-	Version    int           `json:"version"`
-	ComputedAt time.Time     `json:"computed_at"`
-	UpToLine   int64         `json:"up_to_line"`
-	Runs       []WorkflowRun `json:"runs"`
+	CardHeader
+	Data WorkflowsCardData `json:"data"`
 }
 
 // SmartRecapCardRecord is the DB record for the AI-generated smart recap card.
@@ -265,77 +294,8 @@ type Cards struct {
 // API response types (returned in JSON)
 // =============================================================================
 
-// SessionCardData is the API response format for the session card (includes compaction and message breakdown).
-// Note: Turn counts are in the Conversation card.
-type SessionCardData struct {
-	// Message counts (raw line counts)
-	TotalMessages     int `json:"total_messages"`
-	UserMessages      int `json:"user_messages"`
-	AssistantMessages int `json:"assistant_messages"`
-
-	// Message type breakdown
-	HumanPrompts   int `json:"human_prompts"`
-	ToolResults    int `json:"tool_results"`
-	TextResponses  int `json:"text_responses"`
-	ToolCalls      int `json:"tool_calls"`
-	ThinkingBlocks int `json:"thinking_blocks"`
-
-	// Session metadata
-	DurationMs *int64   `json:"duration_ms,omitempty"`
-	ModelsUsed []string `json:"models_used"`
-
-	// Compaction stats
-	CompactionAuto      int  `json:"compaction_auto"`
-	CompactionManual    int  `json:"compaction_manual"`
-	CompactionAvgTimeMs *int `json:"compaction_avg_time_ms,omitempty"`
-}
-
-// ToolsCardData is the API response format for the tools card.
-type ToolsCardData struct {
-	TotalCalls int                   `json:"total_calls"`
-	ToolStats  map[string]*ToolStats `json:"tool_stats"` // Per-tool success/error counts
-	ErrorCount int                   `json:"error_count"`
-}
-
-// CodeActivityCardData is the API response format for the code activity card.
-type CodeActivityCardData struct {
-	FilesRead         int            `json:"files_read"`
-	FilesModified     int            `json:"files_modified"`
-	LinesAdded        int            `json:"lines_added"`
-	LinesRemoved      int            `json:"lines_removed"`
-	SearchCount       int            `json:"search_count"`
-	LanguageBreakdown map[string]int `json:"language_breakdown"`
-}
-
-// ConversationCardData is the API response format for the conversation card.
-type ConversationCardData struct {
-	UserTurns                int      `json:"user_turns"`
-	AssistantTurns           int      `json:"assistant_turns"`
-	AvgAssistantTurnMs       *int64   `json:"avg_assistant_turn_ms,omitempty"`
-	AvgUserThinkingMs        *int64   `json:"avg_user_thinking_ms,omitempty"`
-	TotalAssistantDurationMs *int64   `json:"total_assistant_duration_ms,omitempty"`
-	TotalUserDurationMs      *int64   `json:"total_user_duration_ms,omitempty"`
-	AssistantUtilizationPct  *float64 `json:"assistant_utilization_pct,omitempty"`
-}
-
-// AgentsAndSkillsCardData is the API response format for the combined agents and skills card.
-type AgentsAndSkillsCardData struct {
-	AgentInvocations int                    `json:"agent_invocations"`
-	SkillInvocations int                    `json:"skill_invocations"`
-	AgentStats       map[string]*AgentStats `json:"agent_stats"` // Per-agent-type success/error counts
-	SkillStats       map[string]*SkillStats `json:"skill_stats"` // Per-skill success/error counts
-}
-
-// RedactionsCardData is the API response format for the redactions card.
-type RedactionsCardData struct {
-	TotalRedactions int            `json:"total_redactions"`
-	RedactionCounts map[string]int `json:"redaction_counts"` // Type -> count
-}
-
-// WorkflowsCardData is the API response format for the workflows card.
-type WorkflowsCardData struct {
-	Runs []WorkflowRun `json:"runs"`
-}
+// The regular cards' wire shapes are their XCardData types above (each card
+// record's Data); ToResponse serves them as is.
 
 // SmartRecapCardData is the API response format for the AI-generated smart recap card.
 type SmartRecapCardData struct {
@@ -379,44 +339,105 @@ var (
 	_ cardValidator = (*WorkflowsCardRecord)(nil)
 )
 
-// IsValid checks if a tokens_v2 card record is valid for the current line count.
+// Per-record accessors. header returns the record's CardHeader, or nil for a
+// nil record (a promoted method or field on a nil record would panic). IsValid
+// reports whether the card exists at its current version and covers exactly
+// currentLineCount lines.
+
+func (c *TokensV2CardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the TokensV2 card is current (see CardHeader.isValid).
 func (c *TokensV2CardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == TokensV2CardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(TokensV2CardVersion, currentLineCount)
 }
 
-// IsValid checks if a session card record is valid for the current line count.
+func (c *SessionCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the Session card is current (see CardHeader.isValid).
 func (c *SessionCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == SessionCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(SessionCardVersion, currentLineCount)
 }
 
-// IsValid checks if a tools card record is valid for the current line count.
+func (c *ToolsCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the Tools card is current (see CardHeader.isValid).
 func (c *ToolsCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == ToolsCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(ToolsCardVersion, currentLineCount)
 }
 
-// IsValid checks if a code activity card record is valid for the current line count.
+func (c *CodeActivityCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the CodeActivity card is current (see CardHeader.isValid).
 func (c *CodeActivityCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == CodeActivityCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(CodeActivityCardVersion, currentLineCount)
 }
 
-// IsValid checks if a conversation card record is valid for the current line count.
+func (c *ConversationCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the Conversation card is current (see CardHeader.isValid).
 func (c *ConversationCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == ConversationCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(ConversationCardVersion, currentLineCount)
 }
 
-// IsValid checks if an agents and skills card record is valid for the current line count.
+func (c *AgentsAndSkillsCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the AgentsAndSkills card is current (see CardHeader.isValid).
 func (c *AgentsAndSkillsCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == AgentsAndSkillsCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(AgentsAndSkillsCardVersion, currentLineCount)
 }
 
-// IsValid checks if a redactions card record is valid for the current line count.
+func (c *RedactionsCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the Redactions card is current (see CardHeader.isValid).
 func (c *RedactionsCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == RedactionsCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(RedactionsCardVersion, currentLineCount)
 }
 
-// IsValid checks if a workflows card record is valid for the current line count.
+func (c *WorkflowsCardRecord) header() *CardHeader {
+	if c == nil {
+		return nil
+	}
+	return &c.CardHeader
+}
+
+// IsValid reports whether the Workflows card is current (see CardHeader.isValid).
 func (c *WorkflowsCardRecord) IsValid(currentLineCount int64) bool {
-	return c != nil && c.Version == WorkflowsCardVersion && c.UpToLine == currentLineCount
+	return c.header().isValid(WorkflowsCardVersion, currentLineCount)
 }
 
 // SearchText flattens the recap's human-readable text for the search index

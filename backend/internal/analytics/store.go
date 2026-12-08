@@ -24,9 +24,14 @@ func NewStore(db *sql.DB) *Store {
 // Conversion helpers
 // =============================================================================
 
-// ToCards converts a ComputeResult to Cards for storage. Every card is written.
+// ToCards converts a ComputeResult to Cards for storage. Every card is written:
+// each record is a fresh CardHeader plus the result's embedded data for that
+// card.
 func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 	now := time.Now().UTC()
+	header := func(version int) CardHeader {
+		return CardHeader{SessionID: sessionID, Version: version, ComputedAt: now, UpToLine: lineCount}
+	}
 
 	// tokens_v2 is always written (empty data for a token-less session), so it
 	// participates in AllValid and the staleness gate exactly like the other
@@ -39,142 +44,97 @@ func (r *ComputeResult) ToCards(sessionID string, lineCount int64) *Cards {
 
 	// Workflows is always written (empty runs for non-workflow sessions), so the
 	// card participates in the all-cards-exist staleness gate like the others.
-	runs := r.Workflows
-	if runs == nil {
-		runs = []WorkflowRun{}
+	workflows := r.WorkflowsCardData
+	if workflows.Runs == nil {
+		workflows.Runs = []WorkflowRun{}
 	}
 
 	return &Cards{
-		TokensV2: &TokensV2CardRecord{
-			SessionID:  sessionID,
-			Version:    TokensV2CardVersion,
-			ComputedAt: now,
-			UpToLine:   lineCount,
-			Data:       tokensV2,
-		},
-		Session: &SessionCardRecord{
-			SessionID:  sessionID,
-			Version:    SessionCardVersion,
-			ComputedAt: now,
-			UpToLine:   lineCount,
-			// Message counts
-			TotalMessages:     r.TotalMessages,
-			UserMessages:      r.UserMessages,
-			AssistantMessages: r.AssistantMessages,
-			// Message type breakdown
-			HumanPrompts:   r.HumanPrompts,
-			ToolResults:    r.ToolResults,
-			TextResponses:  r.TextResponses,
-			ToolCalls:      r.ToolCalls,
-			ThinkingBlocks: r.ThinkingBlocks,
-			// Metadata
-			DurationMs: r.DurationMs,
-			ModelsUsed: r.ModelsUsed,
-			// Compaction
-			CompactionAuto:      r.CompactionAuto,
-			CompactionManual:    r.CompactionManual,
-			CompactionAvgTimeMs: r.CompactionAvgTimeMs,
-		},
-		Tools: &ToolsCardRecord{
-			SessionID:  sessionID,
-			Version:    ToolsCardVersion,
-			ComputedAt: now,
-			UpToLine:   lineCount,
-			TotalCalls: r.TotalToolCalls,
-			ToolStats:  r.ToolStats,
-			ErrorCount: r.ToolErrorCount,
-		},
-		CodeActivity: &CodeActivityCardRecord{
-			SessionID:         sessionID,
-			Version:           CodeActivityCardVersion,
-			ComputedAt:        now,
-			UpToLine:          lineCount,
-			FilesRead:         r.FilesRead,
-			FilesModified:     r.FilesModified,
-			LinesAdded:        r.LinesAdded,
-			LinesRemoved:      r.LinesRemoved,
-			SearchCount:       r.SearchCount,
-			LanguageBreakdown: r.LanguageBreakdown,
-		},
-		Conversation: &ConversationCardRecord{
-			SessionID:                sessionID,
-			Version:                  ConversationCardVersion,
-			ComputedAt:               now,
-			UpToLine:                 lineCount,
-			UserTurns:                r.UserTurns,
-			AssistantTurns:           r.AssistantTurns,
-			AvgAssistantTurnMs:       r.AvgAssistantTurnMs,
-			AvgUserThinkingMs:        r.AvgUserThinkingMs,
-			TotalAssistantDurationMs: r.TotalAssistantDurationMs,
-			TotalUserDurationMs:      r.TotalUserDurationMs,
-			AssistantUtilizationPct:  r.AssistantUtilizationPct,
-		},
-		AgentsAndSkills: &AgentsAndSkillsCardRecord{
-			SessionID:        sessionID,
-			Version:          AgentsAndSkillsCardVersion,
-			ComputedAt:       now,
-			UpToLine:         lineCount,
-			AgentInvocations: r.TotalAgentInvocations,
-			SkillInvocations: r.TotalSkillInvocations,
-			AgentStats:       r.AgentStats,
-			SkillStats:       r.SkillStats,
-		},
-		Redactions: &RedactionsCardRecord{
-			SessionID:       sessionID,
-			Version:         RedactionsCardVersion,
-			ComputedAt:      now,
-			UpToLine:        lineCount,
-			TotalRedactions: r.TotalRedactions,
-			RedactionCounts: r.RedactionCounts,
-		},
-		Workflows: &WorkflowsCardRecord{
-			SessionID:  sessionID,
-			Version:    WorkflowsCardVersion,
-			ComputedAt: now,
-			UpToLine:   lineCount,
-			Runs:       runs,
-		},
+		TokensV2:        &TokensV2CardRecord{header(TokensV2CardVersion), tokensV2},
+		Session:         &SessionCardRecord{header(SessionCardVersion), r.SessionCardData},
+		Tools:           &ToolsCardRecord{header(ToolsCardVersion), r.ToolsCardData},
+		CodeActivity:    &CodeActivityCardRecord{header(CodeActivityCardVersion), r.CodeActivityCardData},
+		Conversation:    &ConversationCardRecord{header(ConversationCardVersion), r.ConversationCardData},
+		AgentsAndSkills: &AgentsAndSkillsCardRecord{header(AgentsAndSkillsCardVersion), r.AgentsAndSkillsCardData},
+		Redactions:      &RedactionsCardRecord{header(RedactionsCardVersion), r.RedactionsCardData},
+		Workflows:       &WorkflowsCardRecord{header(WorkflowsCardVersion), workflows},
 	}
 }
 
-// ToResponse converts Cards to an AnalyticsResponse for the API.
+// ToResponse converts Cards to an AnalyticsResponse for the API. Each present
+// card's Data is served as is (a value, not a pointer: prepareStats
+// type-asserts the values), except for the per-card rules below.
 func (c *Cards) ToResponse() *AnalyticsResponse {
 	response := &AnalyticsResponse{
 		Cards: make(map[string]any),
 	}
 
-	// Get ComputedAt and ComputedLines from the first available card
-	// (tokens_v2 preferred, falling back to the others if it is missing)
-	switch {
-	case c.TokensV2 != nil:
-		response.ComputedAt = c.TokensV2.ComputedAt
-		response.ComputedLines = c.TokensV2.UpToLine
-	case c.Session != nil:
-		response.ComputedAt = c.Session.ComputedAt
-		response.ComputedLines = c.Session.UpToLine
-	case c.Tools != nil:
-		response.ComputedAt = c.Tools.ComputedAt
-		response.ComputedLines = c.Tools.UpToLine
-	case c.CodeActivity != nil:
-		response.ComputedAt = c.CodeActivity.ComputedAt
-		response.ComputedLines = c.CodeActivity.UpToLine
-	case c.Conversation != nil:
-		response.ComputedAt = c.Conversation.ComputedAt
-		response.ComputedLines = c.Conversation.UpToLine
-	case c.AgentsAndSkills != nil:
-		response.ComputedAt = c.AgentsAndSkills.ComputedAt
-		response.ComputedLines = c.AgentsAndSkills.UpToLine
-	case c.Redactions != nil:
-		response.ComputedAt = c.Redactions.ComputedAt
-		response.ComputedLines = c.Redactions.UpToLine
-	case c.Workflows != nil:
-		response.ComputedAt = c.Workflows.ComputedAt
-		response.ComputedLines = c.Workflows.UpToLine
+	// ComputedAt and ComputedLines come from the first present card, in this
+	// order (tokens_v2 preferred).
+	for _, h := range []*CardHeader{
+		c.TokensV2.header(), c.Session.header(), c.Tools.header(), c.CodeActivity.header(),
+		c.Conversation.header(), c.AgentsAndSkills.header(), c.Redactions.header(), c.Workflows.header(),
+	} {
+		if h != nil {
+			response.ComputedAt = h.ComputedAt
+			response.ComputedLines = h.UpToLine
+			break
+		}
 	}
 
 	// tokens_v2 is the sole tokens card: served only when it carries provider
-	// data (i.e. a token-bearing session). The deprecated top-level Tokens/Cost
-	// are derived from its top-level scalars.
+	// data (i.e. a token-bearing session).
+	if c.TokensV2 != nil && len(c.TokensV2.Data.ByProvider) > 0 {
+		response.Cards["tokens_v2"] = c.TokensV2.Data
+	}
+
+	if c.Session != nil {
+		// Defensive coerce: models_used is a required, non-nullable array on the
+		// frontend (SessionCardDataSchema). A nil slice marshals to JSON null and
+		// fails the whole Summary parse, so guarantee a non-nil slice on the wire
+		// for any provider — including cards stored before a provider set it (y0kc).
+		// Coerce a copy: the cached *Cards may be shared.
+		session := c.Session.Data
+		if session.ModelsUsed == nil {
+			session.ModelsUsed = []string{}
+		}
+		response.Cards["session"] = session
+	}
+
+	if c.Tools != nil {
+		response.Cards["tools"] = c.Tools.Data
+	}
+
+	if c.CodeActivity != nil {
+		response.Cards["code_activity"] = c.CodeActivity.Data
+	}
+
+	if c.Conversation != nil {
+		response.Cards["conversation"] = c.Conversation.Data
+	}
+
+	if c.AgentsAndSkills != nil {
+		response.Cards["agents_and_skills"] = c.AgentsAndSkills.Data
+	}
+
+	// Only include redactions card if there are redactions (hide if empty)
+	if c.Redactions != nil && c.Redactions.Data.TotalRedactions > 0 {
+		response.Cards["redactions"] = c.Redactions.Data
+	}
+
+	// Only include workflows card if the session has workflow runs (hide if empty)
+	if c.Workflows != nil && len(c.Workflows.Data.Runs) > 0 {
+		response.Cards["workflows"] = c.Workflows.Data
+	}
+
+	c.setLegacyFlatFields(response)
+	return response
+}
+
+// setLegacyFlatFields fills the deprecated top-level Tokens/Cost (from
+// tokens_v2's scalars, only when it has provider data) and Compaction (from
+// the session card). Isolated so its removal is a pure delete.
+func (c *Cards) setLegacyFlatFields(response *AnalyticsResponse) {
 	if c.TokensV2 != nil && len(c.TokensV2.Data.ByProvider) > 0 {
 		v2 := c.TokensV2.Data
 		response.Tokens = TokenStats{
@@ -185,110 +145,14 @@ func (c *Cards) ToResponse() *AnalyticsResponse {
 		}
 		estimatedCost, _ := decimal.NewFromString(v2.TotalCostUSD)
 		response.Cost = CostStats{EstimatedUSD: estimatedCost}
-
-		// tokens_v2: hierarchical per-provider/per-model breakdown. The stored
-		// Data is already the API wire shape.
-		response.Cards["tokens_v2"] = v2
 	}
-
 	if c.Session != nil {
-		// Legacy flat format (deprecated)
 		response.Compaction = CompactionInfo{
-			Auto:      c.Session.CompactionAuto,
-			Manual:    c.Session.CompactionManual,
-			AvgTimeMs: c.Session.CompactionAvgTimeMs,
-		}
-
-		// Defensive coerce: models_used is a required, non-nullable array on the
-		// frontend (SessionCardDataSchema). A nil slice marshals to JSON null and
-		// fails the whole Summary parse, so guarantee a non-nil slice on the wire
-		// for any provider — including cards stored before a provider set it (y0kc).
-		modelsUsed := c.Session.ModelsUsed
-		if modelsUsed == nil {
-			modelsUsed = []string{}
-		}
-
-		// Cards format - session includes message breakdown and compaction
-		response.Cards["session"] = SessionCardData{
-			// Message counts
-			TotalMessages:     c.Session.TotalMessages,
-			UserMessages:      c.Session.UserMessages,
-			AssistantMessages: c.Session.AssistantMessages,
-			// Message type breakdown
-			HumanPrompts:   c.Session.HumanPrompts,
-			ToolResults:    c.Session.ToolResults,
-			TextResponses:  c.Session.TextResponses,
-			ToolCalls:      c.Session.ToolCalls,
-			ThinkingBlocks: c.Session.ThinkingBlocks,
-			// Metadata
-			DurationMs: c.Session.DurationMs,
-			ModelsUsed: modelsUsed,
-			// Compaction
-			CompactionAuto:      c.Session.CompactionAuto,
-			CompactionManual:    c.Session.CompactionManual,
-			CompactionAvgTimeMs: c.Session.CompactionAvgTimeMs,
+			Auto:      c.Session.Data.CompactionAuto,
+			Manual:    c.Session.Data.CompactionManual,
+			AvgTimeMs: c.Session.Data.CompactionAvgTimeMs,
 		}
 	}
-
-	if c.Tools != nil {
-		// Cards format only (no legacy format for tools)
-		response.Cards["tools"] = ToolsCardData{
-			TotalCalls: c.Tools.TotalCalls,
-			ToolStats:  c.Tools.ToolStats,
-			ErrorCount: c.Tools.ErrorCount,
-		}
-	}
-
-	if c.CodeActivity != nil {
-		// Cards format only (no legacy format for code activity)
-		response.Cards["code_activity"] = CodeActivityCardData{
-			FilesRead:         c.CodeActivity.FilesRead,
-			FilesModified:     c.CodeActivity.FilesModified,
-			LinesAdded:        c.CodeActivity.LinesAdded,
-			LinesRemoved:      c.CodeActivity.LinesRemoved,
-			SearchCount:       c.CodeActivity.SearchCount,
-			LanguageBreakdown: c.CodeActivity.LanguageBreakdown,
-		}
-	}
-
-	if c.Conversation != nil {
-		// Cards format only (no legacy format for conversation)
-		response.Cards["conversation"] = ConversationCardData{
-			UserTurns:                c.Conversation.UserTurns,
-			AssistantTurns:           c.Conversation.AssistantTurns,
-			AvgAssistantTurnMs:       c.Conversation.AvgAssistantTurnMs,
-			AvgUserThinkingMs:        c.Conversation.AvgUserThinkingMs,
-			TotalAssistantDurationMs: c.Conversation.TotalAssistantDurationMs,
-			TotalUserDurationMs:      c.Conversation.TotalUserDurationMs,
-			AssistantUtilizationPct:  c.Conversation.AssistantUtilizationPct,
-		}
-	}
-
-	if c.AgentsAndSkills != nil {
-		response.Cards["agents_and_skills"] = AgentsAndSkillsCardData{
-			AgentInvocations: c.AgentsAndSkills.AgentInvocations,
-			SkillInvocations: c.AgentsAndSkills.SkillInvocations,
-			AgentStats:       c.AgentsAndSkills.AgentStats,
-			SkillStats:       c.AgentsAndSkills.SkillStats,
-		}
-	}
-
-	// Only include redactions card if there are redactions (hide if empty)
-	if c.Redactions != nil && c.Redactions.TotalRedactions > 0 {
-		response.Cards["redactions"] = RedactionsCardData{
-			TotalRedactions: c.Redactions.TotalRedactions,
-			RedactionCounts: c.Redactions.RedactionCounts,
-		}
-	}
-
-	// Only include workflows card if the session has workflow runs (hide if empty)
-	if c.Workflows != nil && len(c.Workflows.Runs) > 0 {
-		response.Cards["workflows"] = WorkflowsCardData{
-			Runs: c.Workflows.Runs,
-		}
-	}
-
-	return response
 }
 
 // =============================================================================

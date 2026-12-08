@@ -5,16 +5,6 @@ import (
 	"strings"
 )
 
-// CodeActivityResult contains code activity metrics.
-type CodeActivityResult struct {
-	FilesRead         int
-	FilesModified     int
-	LinesAdded        int
-	LinesRemoved      int
-	SearchCount       int
-	LanguageBreakdown map[string]int
-}
-
 // otherLanguage buckets files whose extension languageFromPath doesn't know,
 // so the language chart never silently drops part of a session.
 const otherLanguage = "other"
@@ -85,13 +75,13 @@ func (a *codeActivityAcc) record(set map[string]struct{}, path string) {
 	a.langFiles[lang][path] = struct{}{}
 }
 
-// Result returns the accumulated metrics.
-func (a *codeActivityAcc) Result() *CodeActivityResult {
+// Result returns the accumulated code activity card data.
+func (a *codeActivityAcc) Result() *CodeActivityCardData {
 	langs := make(map[string]int, len(a.langFiles))
 	for lang, files := range a.langFiles {
 		langs[lang] = len(files)
 	}
-	return &CodeActivityResult{
+	return &CodeActivityCardData{
 		FilesRead:         len(a.read) + a.unnamedReads,
 		FilesModified:     len(a.modified),
 		LinesAdded:        a.added,
@@ -102,15 +92,9 @@ func (a *codeActivityAcc) Result() *CodeActivityResult {
 }
 
 // ApplyTo writes the accumulated metrics into out, replacing its code activity
-// fields. Call it once per session, after every rollout has been fed.
+// card data. Call it once per session, after every rollout has been fed.
 func (a *codeActivityAcc) ApplyTo(out *ComputeResult) {
-	r := a.Result()
-	out.FilesRead = r.FilesRead
-	out.FilesModified = r.FilesModified
-	out.LinesAdded = r.LinesAdded
-	out.LinesRemoved = r.LinesRemoved
-	out.SearchCount = r.SearchCount
-	out.LanguageBreakdown = r.LanguageBreakdown
+	out.CodeActivityCardData = *a.Result()
 }
 
 // languageFromPath returns a language label from a file extension, shared by

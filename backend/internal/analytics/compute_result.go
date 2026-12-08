@@ -4,7 +4,7 @@ package analytics
 // It is the provider-agnostic aggregate produced by each provider's
 // orchestrator (computeStreaming for Claude Code, computeFromCodexRollout,
 // ComputeFromOpenCodeRollout, computeFromCursorRollout), then mapped onto the
-// per-card DB records by store.go.
+// per-card DB records by ToCards (store.go).
 type ComputeResult struct {
 	// Hierarchical per-provider/per-model token breakdown (from TokensAnalyzer):
 	// the sole token and cost output.
@@ -17,62 +17,17 @@ type ComputeResult struct {
 	// the API serialization omits it when it has no provider data.
 	TokensV2 *TokensV2Data
 
-	// Message counts (from SessionAnalyzer)
-	TotalMessages     int
-	UserMessages      int
-	AssistantMessages int
-
-	// Message type breakdown (from SessionAnalyzer)
-	HumanPrompts   int
-	ToolResults    int
-	TextResponses  int
-	ToolCalls      int
-	ThinkingBlocks int
-
-	// Actual conversational turns (from ConversationAnalyzer)
-	UserTurns      int
-	AssistantTurns int
-
-	// Session metadata (from SessionAnalyzer)
-	DurationMs *int64
-	ModelsUsed []string
-
-	// Compaction stats (from SessionAnalyzer)
-	CompactionAuto      int
-	CompactionManual    int
-	CompactionAvgTimeMs *int
-
-	// Tools stats (from ToolsAnalyzer)
-	TotalToolCalls int
-	ToolStats      map[string]*ToolStats
-	ToolErrorCount int
-
-	// Code activity stats (from CodeActivityAnalyzer)
-	FilesRead         int
-	FilesModified     int
-	LinesAdded        int
-	LinesRemoved      int
-	SearchCount       int
-	LanguageBreakdown map[string]int
-
-	// Conversation timing (avg/total assistant turn and user thinking ms,
-	// utilization %), promoted from the shared turnTimer walk's result.
-	conversationTiming
-
-	// Agent stats (from AgentsAnalyzer)
-	TotalAgentInvocations int
-	AgentStats            map[string]*AgentStats
-
-	// Skill stats (from SkillsAnalyzer)
-	TotalSkillInvocations int
-	SkillStats            map[string]*SkillStats
-
-	// Redaction stats (from RedactionsAnalyzer)
-	TotalRedactions int
-	RedactionCounts map[string]int
-
-	// Workflow runs (from WorkflowsAnalyzer; empty for non-workflow sessions)
-	Workflows []WorkflowRun
+	// One embedded wire-shape type per card. Their fields are promoted, so
+	// providers write them flat (out.TotalMessages, out.ToolStats, ...), and
+	// ToCards copies each struct whole into its card record's Data. No field
+	// name may occur in two of them (TestComputeResult_NoPromotedNameCollisions).
+	SessionCardData         // from SessionAnalyzer
+	ToolsCardData           // from ToolsAnalyzer
+	CodeActivityCardData    // from CodeActivityAnalyzer / codeActivityAcc
+	ConversationCardData    // turns + ConversationTiming (shared turnTimer walk)
+	AgentsAndSkillsCardData // from AgentsAnalyzer + SkillsAnalyzer
+	RedactionsCardData      // from RedactionsAnalyzer
+	WorkflowsCardData       // Runs, from WorkflowsAnalyzer (empty for non-workflow sessions)
 
 	// Validation stats (from parsing)
 	ValidationErrorCount int

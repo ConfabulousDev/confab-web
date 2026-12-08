@@ -112,16 +112,15 @@ func TestGetTrends_WithSessions(t *testing.T) {
 
 	// Insert code activity for session 1
 	codeActivityCard := &analytics.CodeActivityCardRecord{
-		SessionID:         sessionID1,
-		Version:           analytics.CodeActivityCardVersion,
-		ComputedAt:        time.Now().UTC(),
-		UpToLine:          100,
-		FilesRead:         10,
-		FilesModified:     5,
-		LinesAdded:        100,
-		LinesRemoved:      50,
-		SearchCount:       3,
-		LanguageBreakdown: map[string]int{"go": 8, "ts": 2},
+		SessionID: sessionID1, Version: analytics.CodeActivityCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+		Data: analytics.CodeActivityCardData{
+			FilesRead:         10,
+			FilesModified:     5,
+			LinesAdded:        100,
+			LinesRemoved:      50,
+			SearchCount:       3,
+			LanguageBreakdown: map[string]int{"go": 8, "ts": 2},
+		},
 	}
 	err = store.UpsertCards(ctx, &analytics.Cards{CodeActivity: codeActivityCard})
 	if err != nil {
@@ -130,16 +129,15 @@ func TestGetTrends_WithSessions(t *testing.T) {
 
 	// Insert tools card for session 1
 	toolsCard := &analytics.ToolsCardRecord{
-		SessionID:  sessionID1,
-		Version:    analytics.ToolsCardVersion,
-		ComputedAt: time.Now().UTC(),
-		UpToLine:   100,
-		TotalCalls: 20,
-		ToolStats: map[string]*analytics.ToolStats{
-			"Read":  {Success: 10, Errors: 0},
-			"Write": {Success: 8, Errors: 2},
+		SessionID: sessionID1, Version: analytics.ToolsCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+		Data: analytics.ToolsCardData{
+			TotalToolCalls: 20,
+			ToolStats: map[string]*analytics.ToolStats{
+				"Read":  {Success: 10, Errors: 0},
+				"Write": {Success: 8, Errors: 2},
+			},
+			ToolErrorCount: 2,
 		},
-		ErrorCount: 2,
 	}
 	err = store.UpsertCards(ctx, &analytics.Cards{Tools: toolsCard})
 	if err != nil {
@@ -148,18 +146,17 @@ func TestGetTrends_WithSessions(t *testing.T) {
 
 	// Insert agents and skills card for session 1
 	agentsCard1 := &analytics.AgentsAndSkillsCardRecord{
-		SessionID:        sessionID1,
-		Version:          analytics.AgentsAndSkillsCardVersion,
-		ComputedAt:       time.Now().UTC(),
-		UpToLine:         100,
-		AgentInvocations: 5,
-		SkillInvocations: 3,
-		AgentStats: map[string]*analytics.AgentStats{
-			"Explore": {Success: 3, Errors: 0},
-			"Plan":    {Success: 2, Errors: 0},
-		},
-		SkillStats: map[string]*analytics.SkillStats{
-			"commit": {Success: 2, Errors: 1},
+		SessionID: sessionID1, Version: analytics.AgentsAndSkillsCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+		Data: analytics.AgentsAndSkillsCardData{
+			TotalAgentInvocations: 5,
+			TotalSkillInvocations: 3,
+			AgentStats: map[string]*analytics.AgentStats{
+				"Explore": {Success: 3, Errors: 0},
+				"Plan":    {Success: 2, Errors: 0},
+			},
+			SkillStats: map[string]*analytics.SkillStats{
+				"commit": {Success: 2, Errors: 1},
+			},
 		},
 	}
 	err = store.UpsertCards(ctx, &analytics.Cards{AgentsAndSkills: agentsCard1})
@@ -753,19 +750,18 @@ func TestGetTrends_AgentsAndSkillsAggregation(t *testing.T) {
 	// Session 1: agents and skills
 	err := store.UpsertCards(ctx, &analytics.Cards{
 		AgentsAndSkills: &analytics.AgentsAndSkillsCardRecord{
-			SessionID:        sessionID1,
-			Version:          analytics.AgentsAndSkillsCardVersion,
-			ComputedAt:       time.Now().UTC(),
-			UpToLine:         100,
-			AgentInvocations: 5,
-			SkillInvocations: 3,
-			AgentStats: map[string]*analytics.AgentStats{
-				"Explore": {Success: 3, Errors: 1},
-				"Plan":    {Success: 1, Errors: 0},
-			},
-			SkillStats: map[string]*analytics.SkillStats{
-				"commit":    {Success: 2, Errors: 0},
-				"review-pr": {Success: 1, Errors: 0},
+			SessionID: sessionID1, Version: analytics.AgentsAndSkillsCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+			Data: analytics.AgentsAndSkillsCardData{
+				TotalAgentInvocations: 5,
+				TotalSkillInvocations: 3,
+				AgentStats: map[string]*analytics.AgentStats{
+					"Explore": {Success: 3, Errors: 1},
+					"Plan":    {Success: 1, Errors: 0},
+				},
+				SkillStats: map[string]*analytics.SkillStats{
+					"commit":    {Success: 2, Errors: 0},
+					"review-pr": {Success: 1, Errors: 0},
+				},
 			},
 		},
 	})
@@ -776,18 +772,17 @@ func TestGetTrends_AgentsAndSkillsAggregation(t *testing.T) {
 	// Session 2: same agent names should merge
 	err = store.UpsertCards(ctx, &analytics.Cards{
 		AgentsAndSkills: &analytics.AgentsAndSkillsCardRecord{
-			SessionID:        sessionID2,
-			Version:          analytics.AgentsAndSkillsCardVersion,
-			ComputedAt:       time.Now().UTC(),
-			UpToLine:         50,
-			AgentInvocations: 8,
-			SkillInvocations: 2,
-			AgentStats: map[string]*analytics.AgentStats{
-				"Explore": {Success: 5, Errors: 0},
-				"Bash":    {Success: 3, Errors: 0},
-			},
-			SkillStats: map[string]*analytics.SkillStats{
-				"commit": {Success: 1, Errors: 1},
+			SessionID: sessionID2, Version: analytics.AgentsAndSkillsCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 50,
+			Data: analytics.AgentsAndSkillsCardData{
+				TotalAgentInvocations: 8,
+				TotalSkillInvocations: 2,
+				AgentStats: map[string]*analytics.AgentStats{
+					"Explore": {Success: 5, Errors: 0},
+					"Bash":    {Success: 3, Errors: 0},
+				},
+				SkillStats: map[string]*analytics.SkillStats{
+					"commit": {Success: 1, Errors: 1},
+				},
 			},
 		},
 	})
@@ -1017,11 +1012,10 @@ func TestGetTrends_TopSessions(t *testing.T) {
 	err := store.UpsertCards(ctx, &analytics.Cards{
 		TokensV2: v2TokensCard(session1, 50000, 25000, 0, 0, 5.00),
 		Session: &analytics.SessionCardRecord{
-			SessionID:  session1,
-			Version:    analytics.SessionCardVersion,
-			ComputedAt: time.Now().UTC(),
-			UpToLine:   100,
-			DurationMs: new(int64(3600000)), // 1 hour
+			SessionID: session1, Version: analytics.SessionCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+			Data: analytics.SessionCardData{
+				DurationMs: new(int64(3600000)),
+			},
 		},
 	})
 	if err != nil {
@@ -1720,14 +1714,13 @@ func TestGetTrends_CodexCodeActivityAggregation(t *testing.T) {
 		t.Helper()
 		err := store.UpsertCards(ctx, &analytics.Cards{
 			CodeActivity: &analytics.CodeActivityCardRecord{
-				SessionID:     sessionID,
-				Version:       analytics.CodeActivityCardVersion,
-				ComputedAt:    time.Now().UTC(),
-				UpToLine:      100,
-				FilesRead:     read,
-				FilesModified: modified,
-				LinesAdded:    added,
-				LinesRemoved:  removed,
+				SessionID: sessionID, Version: analytics.CodeActivityCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+				Data: analytics.CodeActivityCardData{
+					FilesRead:     read,
+					FilesModified: modified,
+					LinesAdded:    added,
+					LinesRemoved:  removed,
+				},
 			},
 		})
 		if err != nil {
@@ -1823,14 +1816,13 @@ func TestGetTrends_CodexOnlyFilesReadZero(t *testing.T) {
 
 	err := store.UpsertCards(ctx, &analytics.Cards{
 		CodeActivity: &analytics.CodeActivityCardRecord{
-			SessionID:     codexSession,
-			Version:       analytics.CodeActivityCardVersion,
-			ComputedAt:    time.Now().UTC(),
-			UpToLine:      100,
-			FilesRead:     0,
-			FilesModified: 3,
-			LinesAdded:    80,
-			LinesRemoved:  30,
+			SessionID: codexSession, Version: analytics.CodeActivityCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+			Data: analytics.CodeActivityCardData{
+				FilesRead:     0,
+				FilesModified: 3,
+				LinesAdded:    80,
+				LinesRemoved:  30,
+			},
 		},
 	})
 	if err != nil {

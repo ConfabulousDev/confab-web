@@ -108,67 +108,23 @@ func computeStreaming(ctx context.Context, main *TranscriptFile, agentProvider A
 		workflowRuns = workflowsAnalyzer.Result()
 	}
 
-	// Build result from analyzer outputs
-	tokens := tokensAnalyzer.Result()
-	session := sessionAnalyzer.Result()
-	tools := toolsAnalyzer.Result()
-	codeActivity := codeActivityAnalyzer.Result()
-	conversation := conversationAnalyzer.Result()
+	// Build result from analyzer outputs. Each 1:1 analyzer already yields its
+	// card's Data; Agents and Skills are two analyzers feeding one card.
 	agents := agentsAnalyzer.Result()
 	skills := skillsAnalyzer.Result()
-	redactions := redactionsAnalyzer.Result()
 
 	return &ComputeResult{
-		// Tokens and cost
-		TokensV2: tokens.TokensV2,
-
-		// Session
-		TotalMessages:       session.TotalMessages,
-		UserMessages:        session.UserMessages,
-		AssistantMessages:   session.AssistantMessages,
-		HumanPrompts:        session.HumanPrompts,
-		ToolResults:         session.ToolResults,
-		TextResponses:       session.TextResponses,
-		ToolCalls:           session.ToolCalls,
-		ThinkingBlocks:      session.ThinkingBlocks,
-		DurationMs:          session.DurationMs,
-		ModelsUsed:          session.ModelsUsed,
-		CompactionAuto:      session.CompactionAuto,
-		CompactionManual:    session.CompactionManual,
-		CompactionAvgTimeMs: session.CompactionAvgTimeMs,
-
-		// Tools
-		TotalToolCalls: tools.TotalCalls,
-		ToolStats:      tools.ToolStats,
-		ToolErrorCount: tools.ErrorCount,
-
-		// Code activity
-		FilesRead:         codeActivity.FilesRead,
-		FilesModified:     codeActivity.FilesModified,
-		LinesAdded:        codeActivity.LinesAdded,
-		LinesRemoved:      codeActivity.LinesRemoved,
-		SearchCount:       codeActivity.SearchCount,
-		LanguageBreakdown: codeActivity.LanguageBreakdown,
-
-		// Conversation
-		UserTurns:          conversation.UserTurns,
-		AssistantTurns:     conversation.AssistantTurns,
-		conversationTiming: conversation.conversationTiming,
-
-		// Agents and skills
+		TokensV2:              tokensAnalyzer.Result().TokensV2,
+		SessionCardData:       *sessionAnalyzer.Result(),
+		ToolsCardData:         *toolsAnalyzer.Result(),
+		CodeActivityCardData:  *codeActivityAnalyzer.Result(),
+		ConversationCardData:  *conversationAnalyzer.Result(),
 		TotalAgentInvocations: agents.TotalInvocations,
 		AgentStats:            agents.AgentStats,
 		TotalSkillInvocations: skills.TotalInvocations,
 		SkillStats:            skills.SkillStats,
-
-		// Redactions
-		TotalRedactions: redactions.TotalRedactions,
-		RedactionCounts: redactions.RedactionCounts,
-
-		// Workflows
-		Workflows: workflowRuns,
-
-		// Metadata
-		ValidationErrorCount: validationErrorCount,
+		RedactionsCardData:    *redactionsAnalyzer.Result(),
+		Runs:                  workflowRuns,
+		ValidationErrorCount:  validationErrorCount,
 	}
 }

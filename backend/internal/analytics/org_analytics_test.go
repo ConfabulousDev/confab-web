@@ -86,21 +86,19 @@ func TestGetOrgAnalytics_MultipleUsers(t *testing.T) {
 		err := store.UpsertCards(ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sessionID, cost),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sessionID,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				UserTurns:                5,
-				AssistantTurns:           5,
-				TotalAssistantDurationMs: &claudeMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sessionID, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					UserTurns:                5,
+					AssistantTurns:           5,
+					TotalAssistantDurationMs: &claudeMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 			Session: &analytics.SessionCardRecord{
-				SessionID:  sessionID,
-				Version:    analytics.SessionCardVersion,
-				ComputedAt: now,
-				UpToLine:   100,
-				DurationMs: &durationMs,
+				SessionID: sessionID, Version: analytics.SessionCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.SessionCardData{
+					DurationMs: &durationMs,
+				},
 			},
 		})
 		if err != nil {
@@ -205,12 +203,11 @@ func TestGetOrgAnalytics_ReadsV2Cost(t *testing.T) {
 	userMs := int64(20000)
 	conversation := func(sessionID string) *analytics.ConversationCardRecord {
 		return &analytics.ConversationCardRecord{
-			SessionID:                sessionID,
-			Version:                  analytics.ConversationCardVersion,
-			ComputedAt:               now,
-			UpToLine:                 100,
-			TotalAssistantDurationMs: &claudeMs,
-			TotalUserDurationMs:      &userMs,
+			SessionID: sessionID, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+			Data: analytics.ConversationCardData{
+				TotalAssistantDurationMs: &claudeMs,
+				TotalUserDurationMs:      &userMs,
+			},
 		}
 	}
 
@@ -277,12 +274,11 @@ func TestGetOrgAnalytics_DateRangeFiltering(t *testing.T) {
 	err := store.UpsertCards(ctx, &analytics.Cards{
 		TokensV2: v2CostCard(sid, 1.00),
 		Conversation: &analytics.ConversationCardRecord{
-			SessionID:                sid,
-			Version:                  analytics.ConversationCardVersion,
-			ComputedAt:               now,
-			UpToLine:                 100,
-			TotalAssistantDurationMs: &claudeMs,
-			TotalUserDurationMs:      &userMs,
+			SessionID: sid, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+			Data: analytics.ConversationCardData{
+				TotalAssistantDurationMs: &claudeMs,
+				TotalUserDurationMs:      &userMs,
+			},
 		},
 	})
 	if err != nil {
@@ -354,12 +350,11 @@ func TestGetOrgAnalytics_DeactivatedUsersExcluded(t *testing.T) {
 		err := store.UpsertCards(ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sid, 1.00),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sid,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &claudeMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sid, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &claudeMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		})
 		if err != nil {
@@ -413,12 +408,11 @@ func TestGetOrgAnalytics_SessionsMissingOneCardExcluded(t *testing.T) {
 	err := store.UpsertCards(ctx, &analytics.Cards{
 		TokensV2: v2CostCard(sid1, 1.00),
 		Conversation: &analytics.ConversationCardRecord{
-			SessionID:                sid1,
-			Version:                  analytics.ConversationCardVersion,
-			ComputedAt:               now,
-			UpToLine:                 100,
-			TotalAssistantDurationMs: &claudeMs,
-			TotalUserDurationMs:      &userMs,
+			SessionID: sid1, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+			Data: analytics.ConversationCardData{
+				TotalAssistantDurationMs: &claudeMs,
+				TotalUserDurationMs:      &userMs,
+			},
 		},
 	})
 	if err != nil {
@@ -487,12 +481,11 @@ func TestGetOrgAnalytics_ProviderFilter(t *testing.T) {
 		err := store.UpsertCards(ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sessionID, cost),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sessionID,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &claudeMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sessionID, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &claudeMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		})
 		if err != nil {
@@ -602,12 +595,11 @@ func TestGetOrgAnalytics_RepoFilter(t *testing.T) {
 		err := store.UpsertCards(ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sessionID, cost),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sessionID,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &assistantMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sessionID, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &assistantMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		})
 		if err != nil {
@@ -735,12 +727,11 @@ func TestGetOrgAnalytics_RepoAndProviderCoFilter(t *testing.T) {
 		err := store.UpsertCards(ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sid, s.cost),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sid,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &assistantMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sid, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &assistantMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		})
 		if err != nil {

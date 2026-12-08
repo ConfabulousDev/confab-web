@@ -2,14 +2,16 @@ package analytics
 
 import "time"
 
-// conversationTiming holds the Conversation card's five timing fields, which
-// ConversationResult (Claude) and ComputeResult share by name.
-type conversationTiming struct {
-	AvgAssistantTurnMs       *int64
-	TotalAssistantDurationMs *int64
-	AvgUserThinkingMs        *int64
-	TotalUserDurationMs      *int64
-	AssistantUtilizationPct  *float64
+// ConversationTiming holds the Conversation card's five timing fields. It is
+// embedded in ConversationCardData (and so promoted into ComputeResult), which
+// makes it part of the card's wire shape: the field order below is the JSON
+// key order, and every field is omitted when nil.
+type ConversationTiming struct {
+	AvgAssistantTurnMs       *int64   `json:"avg_assistant_turn_ms,omitempty"`       // Average assistant turn duration
+	AvgUserThinkingMs        *int64   `json:"avg_user_thinking_ms,omitempty"`        // Average user thinking time
+	TotalAssistantDurationMs *int64   `json:"total_assistant_duration_ms,omitempty"` // Total assistant turn duration
+	TotalUserDurationMs      *int64   `json:"total_user_duration_ms,omitempty"`      // Total user thinking time
+	AssistantUtilizationPct  *float64 `json:"assistant_utilization_pct,omitempty"`   // % of time the assistant was working (0-100)
 }
 
 // turnTimer is the shared conversation-timing walk for Claude and Codex. Feed
@@ -63,9 +65,9 @@ func (t *turnTimer) closeWindow() {
 	}
 }
 
-func (t *turnTimer) finish() conversationTiming {
+func (t *turnTimer) finish() ConversationTiming {
 	t.closeWindow()
-	var out conversationTiming
+	var out ConversationTiming
 	out.AvgAssistantTurnMs, out.TotalAssistantDurationMs = avgAndTotal(t.asstDurs)
 	out.AvgUserThinkingMs, out.TotalUserDurationMs = avgAndTotal(t.userDurs)
 	if out.TotalAssistantDurationMs != nil && out.TotalUserDurationMs != nil {

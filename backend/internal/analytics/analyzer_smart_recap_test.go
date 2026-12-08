@@ -549,8 +549,8 @@ func TestPrepareStats_AllCards(t *testing.T) {
 			UserTurns: 3, AssistantTurns: 4, AvgUserThinkingMs: &avgThinking, AssistantUtilizationPct: &utilization,
 		},
 		"code_activity":     CodeActivityCardData{FilesRead: 5, FilesModified: 2, LinesAdded: 10, LinesRemoved: 4},
-		"tools":             ToolsCardData{TotalCalls: 8, ErrorCount: 2},
-		"agents_and_skills": AgentsAndSkillsCardData{AgentInvocations: 1, SkillInvocations: 2},
+		"tools":             ToolsCardData{TotalToolCalls: 8, ToolErrorCount: 2},
+		"agents_and_skills": AgentsAndSkillsCardData{TotalAgentInvocations: 1, TotalSkillInvocations: 2},
 		"redactions":        RedactionsCardData{TotalRedactions: 3},
 	}
 
@@ -605,7 +605,7 @@ func TestPrepareStats_OmitsUnremarkableValues(t *testing.T) {
 		"session":           SessionCardData{DurationMs: &zero},
 		"conversation":      ConversationCardData{UserTurns: 1, AssistantTurns: 1, AvgUserThinkingMs: &shortThinking},
 		"code_activity":     CodeActivityCardData{LinesAdded: 7}, // no files read/modified → whole section omitted
-		"tools":             ToolsCardData{TotalCalls: 0, ErrorCount: 0},
+		"tools":             ToolsCardData{TotalToolCalls: 0, ToolErrorCount: 0},
 		"agents_and_skills": AgentsAndSkillsCardData{},
 		"redactions":        RedactionsCardData{},
 		"unknown_card":      "ignored",
@@ -631,7 +631,7 @@ func TestPrepareStats_OmitsUnremarkableValues(t *testing.T) {
 // TestPrepareStats_IgnoresPointerCardValues documents that only the value
 // types ToResponse().Cards produces are recognized.
 func TestPrepareStats_IgnoresPointerCardValues(t *testing.T) {
-	got := prepareStats(map[string]any{"tools": &ToolsCardData{TotalCalls: 3}})
+	got := prepareStats(map[string]any{"tools": &ToolsCardData{TotalToolCalls: 3}})
 	if got != "<session_stats>\n</session_stats>" {
 		t.Errorf("prepareStats = %q, want an empty session_stats envelope", got)
 	}

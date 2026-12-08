@@ -2,34 +2,10 @@ package analytics
 
 import "time"
 
-// SessionResult contains session-level metrics.
-type SessionResult struct {
-	// Message counts
-	TotalMessages     int
-	UserMessages      int
-	AssistantMessages int
-
-	// Message type breakdown
-	HumanPrompts   int
-	ToolResults    int
-	TextResponses  int
-	ToolCalls      int
-	ThinkingBlocks int
-
-	// Session metadata
-	DurationMs *int64
-	ModelsUsed []string
-
-	// Compaction stats
-	CompactionAuto      int
-	CompactionManual    int
-	CompactionAvgTimeMs *int
-}
-
 // SessionAnalyzer extracts session-level metrics from transcripts.
 // It processes main transcript for session stats, and all files for models.
 type SessionAnalyzer struct {
-	result          SessionResult
+	result          SessionCardData
 	modelsUsed      map[string]bool
 	firstTimestamp  *time.Time
 	lastTimestamp   *time.Time
@@ -137,7 +113,7 @@ func (a *SessionAnalyzer) Finalize(hasAgentFile func(string) bool) {
 	}
 }
 
-// Result returns the accumulated session metrics.
-func (a *SessionAnalyzer) Result() *SessionResult {
+// Result returns the accumulated session card data.
+func (a *SessionAnalyzer) Result() *SessionCardData {
 	return &a.result
 }

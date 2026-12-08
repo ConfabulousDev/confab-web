@@ -6,17 +6,10 @@ type ToolStats struct {
 	Errors  int `json:"errors"`
 }
 
-// ToolsResult contains tool usage metrics.
-type ToolsResult struct {
-	TotalCalls int
-	ErrorCount int
-	ToolStats  map[string]*ToolStats
-}
-
 // ToolsAnalyzer extracts tool usage metrics from transcripts.
 // It processes all files (main + agents) to get complete tool breakdown.
 type ToolsAnalyzer struct {
-	result   ToolsResult
+	result   ToolsCardData
 	mainFile *TranscriptFile
 	// seenToolUseIDs deduplicates tool_use blocks by id across the whole analysis
 	// pass (main + agent files). Context replay re-logs assistant messages, so the
@@ -46,7 +39,7 @@ func (a *ToolsAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 					}
 					a.seenToolUseIDs[tool.ID] = true
 				}
-				a.result.TotalCalls++
+				a.result.TotalToolCalls++
 				if tool.Name != "" {
 					if a.result.ToolStats[tool.Name] == nil {
 						a.result.ToolStats[tool.Name] = &ToolStats{}
@@ -59,7 +52,7 @@ func (a *ToolsAnalyzer) ProcessFile(file *TranscriptFile, isMain bool) {
 		if line.IsUserMessage() {
 			for _, block := range line.GetContentBlocks() {
 				if block.Type == "tool_result" && block.IsError {
-					a.result.ErrorCount++
+					a.result.ToolErrorCount++
 					if toolName := toolIDToName[block.ToolUseID]; toolName != "" {
 						if a.result.ToolStats[toolName] == nil {
 							a.result.ToolStats[toolName] = &ToolStats{}
@@ -81,7 +74,7 @@ func (a *ToolsAnalyzer) Finalize(hasAgentFile func(string) bool) {
 			if line.IsUserMessage() {
 				for _, agentResult := range line.GetAgentResults() {
 					if !hasAgentFile(agentResult.AgentID) {
-						a.result.TotalCalls += agentResult.TotalToolUseCount
+						a.result.TotalToolCalls += agentResult.TotalToolUseCount
 					}
 				}
 			}
@@ -96,7 +89,7 @@ func (a *ToolsAnalyzer) Finalize(hasAgentFile func(string) bool) {
 	}
 }
 
-// Result returns the accumulated tool metrics.
-func (a *ToolsAnalyzer) Result() *ToolsResult {
+// Result returns the accumulated tools card data.
+func (a *ToolsAnalyzer) Result() *ToolsCardData {
 	return &a.result
 }

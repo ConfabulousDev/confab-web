@@ -107,12 +107,11 @@ func TestOrgAnalytics_HTTP_FilterByRoot_IncludesForkSessions(t *testing.T) {
 		if err := store.UpsertCards(env.Ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sid, 1.0),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sid,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               time.Now().UTC(),
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &assistantMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sid, Version: analytics.ConversationCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &assistantMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		}); err != nil {
 			t.Fatalf("UpsertCards: %v", err)

@@ -146,12 +146,11 @@ func seedOrgSession(t *testing.T, env *testutil.TestEnvironment, userID int64, e
 	err := store.UpsertCards(env.Ctx, &analytics.Cards{
 		TokensV2: v2CostCard(sessionID, costUSD),
 		Conversation: &analytics.ConversationCardRecord{
-			SessionID:                sessionID,
-			Version:                  analytics.ConversationCardVersion,
-			ComputedAt:               time.Now().UTC(),
-			UpToLine:                 100,
-			TotalAssistantDurationMs: &assistantMs,
-			TotalUserDurationMs:      &userMs,
+			SessionID: sessionID, Version: analytics.ConversationCardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
+			Data: analytics.ConversationCardData{
+				TotalAssistantDurationMs: &assistantMs,
+				TotalUserDurationMs:      &userMs,
+			},
 		},
 	})
 	if err != nil {
@@ -165,10 +164,7 @@ func seedOrgSession(t *testing.T, env *testutil.TestEnvironment, userID int64, e
 // to be counted.
 func v2CostCard(sessionID string, costUSD float64) *analytics.TokensV2CardRecord {
 	return &analytics.TokensV2CardRecord{
-		SessionID:  sessionID,
-		Version:    analytics.TokensV2CardVersion,
-		ComputedAt: time.Now().UTC(),
-		UpToLine:   100,
+		SessionID: sessionID, Version: analytics.TokensV2CardVersion, ComputedAt: time.Now().UTC(), UpToLine: 100,
 		Data: analytics.TokensV2Data{
 			TotalCostUSD: decimal.NewFromFloat(costUSD).String(),
 			ByProvider:   map[string]analytics.TokensV2Provider{},
@@ -361,12 +357,11 @@ func TestOrgAnalytics_HTTP_EmptyReposEqualsAllRepos(t *testing.T) {
 		err := store.UpsertCards(env.Ctx, &analytics.Cards{
 			TokensV2: v2CostCard(sid, cost),
 			Conversation: &analytics.ConversationCardRecord{
-				SessionID:                sid,
-				Version:                  analytics.ConversationCardVersion,
-				ComputedAt:               now,
-				UpToLine:                 100,
-				TotalAssistantDurationMs: &assistantMs,
-				TotalUserDurationMs:      &userMs,
+				SessionID: sid, Version: analytics.ConversationCardVersion, ComputedAt: now, UpToLine: 100,
+				Data: analytics.ConversationCardData{
+					TotalAssistantDurationMs: &assistantMs,
+					TotalUserDurationMs:      &userMs,
+				},
 			},
 		})
 		if err != nil {

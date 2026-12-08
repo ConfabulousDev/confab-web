@@ -1,0 +1,55 @@
+{
+  "computed_at": "2026-01-02T03:10:00Z",
+  "computed_lines": 5,
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "cache_creation": 0,
+    "cache_read": 0
+  },
+  "cost": {
+    "estimated_usd": "0"
+  },
+  "compaction": {
+    "auto": 0,
+    "manual": 0
+  },
+  "cards": {
+    "agents_and_skills": {
+      "agent_invocations": 0,
+      "skill_invocations": 0,
+      "agent_stats": null,
+      "skill_stats": null
+    },
+    "code_activity": {
+      "files_read": 0,
+      "files_modified": 0,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "search_count": 0,
+      "language_breakdown": null
+    },
+    "conversation": {
+      "user_turns": 1,
+      "assistant_turns": 1
+    },
+    "session": {
+      "total_messages": 5,
+      "user_messages": 2,
+      "assistant_messages": 3,
+      "human_prompts": 0,
+      "tool_results": 0,
+      "text_responses": 0,
+      "tool_calls": 0,
+      "thinking_blocks": 0,
+      "models_used": [],
+      "compaction_auto": 0,
+      "compaction_manual": 0
+    },
+    "tools": {
+      "total_calls": 0,
+      "tool_stats": {},
+      "error_count": 0
+    }
+  }
+}

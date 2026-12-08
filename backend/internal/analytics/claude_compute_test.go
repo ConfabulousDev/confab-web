@@ -166,11 +166,11 @@ func TestToCards(t *testing.T) {
 	if cards.Session == nil {
 		t.Fatal("Session card should not be nil")
 	}
-	if cards.Session.CompactionAuto != 2 {
-		t.Errorf("Session.CompactionAuto = %d, want 2", cards.Session.CompactionAuto)
+	if cards.Session.Data.CompactionAuto != 2 {
+		t.Errorf("Session.CompactionAuto = %d, want 2", cards.Session.Data.CompactionAuto)
 	}
-	if cards.Session.CompactionManual != 1 {
-		t.Errorf("Session.CompactionManual = %d, want 1", cards.Session.CompactionManual)
+	if cards.Session.Data.CompactionManual != 1 {
+		t.Errorf("Session.CompactionManual = %d, want 1", cards.Session.Data.CompactionManual)
 	}
 }
 
@@ -191,17 +191,21 @@ func TestCardsToResponse(t *testing.T) {
 			},
 		},
 		Session: &SessionCardRecord{
-			ModelsUsed:          []string{"claude-sonnet-4"},
-			CompactionAuto:      2,
-			CompactionManual:    1,
-			CompactionAvgTimeMs: &avgTime,
+			Data: SessionCardData{
+				ModelsUsed:          []string{"claude-sonnet-4"},
+				CompactionAuto:      2,
+				CompactionManual:    1,
+				CompactionAvgTimeMs: &avgTime,
+			},
 		},
 		Tools: &ToolsCardRecord{
-			TotalCalls: 10,
-			ToolStats: map[string]*ToolStats{
-				"Read": {Success: 5, Errors: 0},
+			Data: ToolsCardData{
+				TotalToolCalls: 10,
+				ToolStats: map[string]*ToolStats{
+					"Read": {Success: 5, Errors: 0},
+				},
+				ToolErrorCount: 0,
 			},
-			ErrorCount: 0,
 		},
 	}
 
@@ -259,7 +263,7 @@ func TestCardsToResponse(t *testing.T) {
 	if !ok {
 		t.Fatal("tools card not found or wrong type")
 	}
-	if tools.TotalCalls != 10 {
-		t.Errorf("cards.tools.TotalCalls = %d, want 10", tools.TotalCalls)
+	if tools.TotalToolCalls != 10 {
+		t.Errorf("cards.tools.TotalToolCalls = %d, want 10", tools.TotalToolCalls)
 	}
 }
