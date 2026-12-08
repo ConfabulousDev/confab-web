@@ -75,33 +75,24 @@ func (p *cursorProvider) Parse(ctx context.Context, input ParseInput) (Rollout, 
 }
 
 func (p *cursorProvider) ComputeCards(ctx context.Context, rollout Rollout) *ComputeResult {
-	r, ok := rollout.(*cursorRollout)
-	if !ok || r == nil {
-		return ComputeFromCursorRollout(ctx, nil, cursorSessionMeta{})
-	}
+	r := rollout.(*cursorRollout)
 	rollouts := r.materialize(ctx)
-	result := ComputeFromCursorRollout(ctx, rollouts, r.bounds)
+	result := computeFromCursorRollout(ctx, rollouts, r.bounds)
 	result.ValidationErrorCount = len(r.validationErrors)
 	return result
 }
 
 func (p *cursorProvider) SearchText(ctx context.Context, rollout Rollout) string {
-	r, ok := rollout.(*cursorRollout)
-	if !ok || r == nil {
-		return ""
-	}
+	r := rollout.(*cursorRollout)
 	return extractCursorSearchText(r.materialize(ctx))
 }
 
 func (p *cursorProvider) PrepareTranscript(ctx context.Context, rollout Rollout) (string, map[int]string, error) {
-	r, ok := rollout.(*cursorRollout)
-	if !ok || r == nil {
-		return "", nil, nil
-	}
+	r := rollout.(*cursorRollout)
 	// The smart-recap transcript stays main-thread only, unlike Codex and
 	// OpenCode, whose transcript prep renders subagent turns inline. Cursor
 	// subagents contribute to analytics and search recall only.
-	transcript, idMap := PrepareCursorTranscript(r.main)
+	transcript, idMap := prepareCursorTranscript(r.main)
 	return transcript, idMap, nil
 }
 

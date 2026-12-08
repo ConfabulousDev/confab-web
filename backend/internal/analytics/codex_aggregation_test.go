@@ -10,8 +10,8 @@ import (
 )
 
 // Spec tests for CF-403 Codex subagent aggregation. The public codex
-// orchestrators (ComputeFromCodexRollout, PrepareCodexTranscript,
-// ExtractCodexUserMessagesText) take []*codex.ParsedRollout. Phase 4 makes
+// orchestrators (computeFromCodexRollout, prepareCodexTranscript,
+// extractCodexUserMessagesText) take []*codex.ParsedRollout. Phase 4 makes
 // each analyzer aggregate across the full slice (except Conversation, which
 // stays main-only). Phase 3b stub uses rollouts[0] only — these tests fail
 // until the per-analyzer aggregation is wired.
@@ -62,9 +62,9 @@ func TestCodexAggregation_TokensAcrossSubagents(t *testing.T) {
 		rolloutWithUserMessage("gpt-5", "sub1", "exec_command", t0.Add(10*time.Second)),
 		rolloutWithUserMessage("gpt-5", "sub2", "exec_command", t0.Add(20*time.Second)),
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if v2Tot(out.TokensV2).Input != 3000 {
 		t.Errorf("TotalInput = %d, want 3000 (1000 main + 1000 sub1 + 1000 sub2)", v2Tot(out.TokensV2).Input)
@@ -81,9 +81,9 @@ func TestCodexAggregation_ToolsAcrossSubagents(t *testing.T) {
 		rolloutWithUserMessage("gpt-5", "main", "exec_command", t0),
 		rolloutWithUserMessage("gpt-5", "sub", "apply_patch", t0.Add(10*time.Second)),
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.TotalToolCalls != 2 {
 		t.Errorf("TotalToolCalls = %d, want 2 (one per rollout)", out.TotalToolCalls)
@@ -104,9 +104,9 @@ func TestCodexAggregation_SessionModelsUsedUnion(t *testing.T) {
 		rolloutWithUserMessage("gpt-5", "main", "exec_command", t0),
 		rolloutWithUserMessage("gpt-5-mini", "sub", "exec_command", t0.Add(10*time.Second)),
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	models := map[string]bool{}
 	for _, m := range out.ModelsUsed {
@@ -139,9 +139,9 @@ func TestCodexAggregation_CodeActivityAcrossSubagents(t *testing.T) {
 			}},
 		},
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.FilesModified != 2 {
 		t.Errorf("FilesModified = %d, want 2 (main + sub each added one file)", out.FilesModified)
@@ -174,9 +174,9 @@ func TestCodexAggregation_RedactionsAcrossSubagents(t *testing.T) {
 			}},
 		},
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.TotalRedactions != 2 {
 		t.Errorf("TotalRedactions = %d, want 2 (one per rollout)", out.TotalRedactions)
@@ -197,9 +197,9 @@ func TestCodexAggregation_ConversationCardExcludesSubagents(t *testing.T) {
 		// Subagent adds another user/assistant pair — must NOT count.
 		rolloutWithUserMessage("gpt-5", "sub user", "exec_command", t0.Add(10*time.Second)),
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.UserTurns != 1 {
 		t.Errorf("UserTurns = %d, want 1 (subagent excluded from Conversation card)", out.UserTurns)
@@ -218,7 +218,7 @@ func TestCodexAggregation_TranscriptInlinesSubagents(t *testing.T) {
 		rolloutWithUserMessage("gpt-5", "MAIN_USER_MARKER", "exec_command", t0),
 		rolloutWithUserMessage("gpt-5", "SUBAGENT_USER_MARKER", "exec_command", t0.Add(10*time.Second)),
 	}
-	xml, _ := PrepareCodexTranscript(rollouts)
+	xml, _ := prepareCodexTranscript(rollouts)
 
 	mainIdx := strings.Index(xml, "MAIN_USER_MARKER")
 	subIdx := strings.Index(xml, "SUBAGENT_USER_MARKER")
@@ -245,7 +245,7 @@ func TestCodexAggregation_SearchIndexIncludesSubagents(t *testing.T) {
 		rolloutWithUserMessage("gpt-5", "MAIN_USER_MARKER", "exec_command", t0),
 		rolloutWithUserMessage("gpt-5", "SUBAGENT_USER_MARKER", "exec_command", t0.Add(10*time.Second)),
 	}
-	text := ExtractCodexUserMessagesText(rollouts)
+	text := extractCodexUserMessagesText(rollouts)
 	if !strings.Contains(text, "MAIN_USER_MARKER") {
 		t.Errorf("search index missing main user marker: %q", text)
 	}
@@ -262,9 +262,9 @@ func TestCodexAggregation_ValidationErrorCountSums(t *testing.T) {
 		{ValidationErrors: []codex.ValidationError{{Line: 1, Reason: "main bad"}}},
 		{ValidationErrors: []codex.ValidationError{{Line: 1, Reason: "subagent A bad"}, {Line: 2, Reason: "subagent A bad #2"}}},
 	}
-	out := ComputeFromCodexRollout(context.Background(), rollouts)
+	out := computeFromCodexRollout(context.Background(), rollouts)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout returned nil")
+		t.Fatal("computeFromCodexRollout returned nil")
 	}
 	if out.ValidationErrorCount != 3 {
 		t.Errorf("ValidationErrorCount = %d, want 3 (main 1 + subagent 2)", out.ValidationErrorCount)
@@ -274,15 +274,15 @@ func TestCodexAggregation_ValidationErrorCountSums(t *testing.T) {
 // TestCodexAggregation_EmptySliceProducesEmptyResult asserts a nil/empty
 // slice yields a zero-valued ComputeResult, never a nil pointer.
 func TestCodexAggregation_EmptySliceProducesEmptyResult(t *testing.T) {
-	out := ComputeFromCodexRollout(context.Background(), nil)
+	out := computeFromCodexRollout(context.Background(), nil)
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout(context.Background(), nil) returned nil pointer; expected empty ComputeResult")
+		t.Fatal("computeFromCodexRollout(context.Background(), nil) returned nil pointer; expected empty ComputeResult")
 	}
 	if out.UserMessages != 0 || out.TotalToolCalls != 0 {
 		t.Errorf("expected zero counts on empty input, got users=%d tools=%d", out.UserMessages, out.TotalToolCalls)
 	}
-	out = ComputeFromCodexRollout(context.Background(), []*codex.ParsedRollout{})
+	out = computeFromCodexRollout(context.Background(), []*codex.ParsedRollout{})
 	if out == nil {
-		t.Fatal("ComputeFromCodexRollout(context.Background(), empty slice) returned nil pointer; expected empty ComputeResult")
+		t.Fatal("computeFromCodexRollout(context.Background(), empty slice) returned nil pointer; expected empty ComputeResult")
 	}
 }

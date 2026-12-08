@@ -68,7 +68,7 @@ func TestCodexRollout_SubagentsCachedAcrossComputeAndPrepareTranscript(t *testin
 }
 
 // TestCodexRollout_AggregatesSubagentsIntoSlice ensures the parsed subagents
-// reach the public ComputeFromCodexRollout slice. Phase 3b stub: codexRollout
+// reach the public computeFromCodexRollout slice. Phase 3b stub: codexRollout
 // holds main only, so the slice ends up length 1 and the subagent's user
 // message never contributes to the analytics result.
 func TestCodexRollout_AggregatesSubagentsIntoSlice(t *testing.T) {

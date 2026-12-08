@@ -27,7 +27,9 @@ func assertNoProviderLiterals(t *testing.T, file, dispatch string) {
 // TestAnalyticsGoHasNoProviderLiterals enforces CF-403's done-state: dispatch
 // in api/analytics.go goes through analytics.ProviderFor exclusively. After
 // the refactor, the file must not reference codex-specific helpers,
-// provider literals, or the isCodexSession guard.
+// provider literals, or the isCodexSession guard. The Claude, Codex and Cursor
+// analytics entry points (computeFromCodexRollout, prepareCodexTranscript, ...)
+// are unexported, so the compiler already keeps api/ from calling them.
 //
 // Mirrors TestPrecomputeGoHasNoProviderSwitchOrLiterals (CF-402) in spirit:
 // a source-scan test that survives implementation churn and fails loudly if
@@ -44,10 +46,6 @@ func TestAnalyticsGoHasNoProviderLiterals(t *testing.T) {
 		"handleCodexCacheMiss",
 		"downloadCodexTranscriptForRecap",
 		"downloadAndBuildTranscript",
-		"analytics.LoadCodexRollout",
-		"analytics.ComputeFromCodexRollout",
-		"analytics.PrepareCodexTranscript",
-		"analytics.ExtractCodexUserMessagesText",
 	}
 	for _, s := range forbidden {
 		if strings.Contains(text, s) {

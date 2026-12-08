@@ -485,14 +485,14 @@ func TestGetSessionAnalytics_HTTP_Integration(t *testing.T) {
 //
 // Exercises the Codex provider branch in api.HandleGetSessionAnalytics. The branch
 // must mirror codexProvider synchronously: download the rollout via storage,
-// parse via codex.ParseRollout, compute via ComputeFromCodexRollout, upsert via
+// parse via codex.ParseRollout, compute via computeFromCodexRollout, upsert via
 // Cards, respond.
 // =============================================================================
 
 // codexExactFixture is a hand-crafted minimal Codex rollout that exercises one
 // turn with a known token_count and a single apply_patch creating one file.
 //
-// Expected (per analytics.ComputeFromCodexRollout's documented mapping):
+// Expected (per analytics.computeFromCodexRollout's documented mapping):
 //   - tokens.input          = 800   (1000 - 200 cached, OpenAI semantics)
 //   - tokens.output         = 150   (wire output_tokens; reasoning is a subset, CF-471)
 //   - tokens.cache_creation = 0     (OpenAI doesn't charge for cache writes)
@@ -585,7 +585,7 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Smoke(t *testing.T) {
 
 // TestGetSessionAnalytics_Codex_HTTP_Integration_Exact pins the exact token
 // counts the Codex branch must produce for a hand-crafted single-turn rollout
-// so future regressions in ComputeFromCodexRollout or the OpenAI-cache subtraction
+// so future regressions in computeFromCodexRollout or the OpenAI-cache subtraction
 // surface immediately.
 func TestGetSessionAnalytics_Codex_HTTP_Integration_Exact(t *testing.T) {
 	if testing.Short() {
@@ -620,7 +620,7 @@ func TestGetSessionAnalytics_Codex_HTTP_Integration_Exact(t *testing.T) {
 	var result analytics.AnalyticsResponse
 	testutil.ParseJSON(t, resp, &result)
 
-	// Exact token counts per ComputeFromCodexRollout mapping.
+	// Exact token counts per computeFromCodexRollout mapping.
 	if result.Tokens.Input != 800 {
 		t.Errorf("tokens.input = %d, want 800 (1000 - 200 cached)", result.Tokens.Input)
 	}

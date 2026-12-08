@@ -15,7 +15,7 @@ import (
 var noBounds = cursorSessionMeta{}
 
 // mainOnly wraps a single main-thread message slice in the [main, ...subagents]
-// rollout-slice convention ComputeFromCursorRollout consumes — the common case
+// rollout-slice convention computeFromCursorRollout consumes — the common case
 // in the structure tests, which exercise the main thread alone.
 func mainOnly(messages []*CursorMessage) [][]*CursorMessage {
 	return [][]*CursorMessage{messages}
@@ -99,7 +99,7 @@ func TestParseCursorJSONLSeparatesConversationFromMarkers(t *testing.T) {
 // purely from message structure (no timestamps in Cursor JSONL).
 func TestComputeFromCursorRolloutSession(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	if result.UserMessages != 3 {
 		t.Errorf("UserMessages = %d, want 3", result.UserMessages)
@@ -117,7 +117,7 @@ func TestComputeFromCursorRolloutSession(t *testing.T) {
 // once under its Cursor-specific name.
 func TestComputeFromCursorRolloutTools(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	wantTools := map[string]int{
 		"Read": 1, "Grep": 1, "Glob": 1, "SemanticSearch": 1, "Task": 1,
@@ -148,7 +148,7 @@ func TestComputeFromCursorRolloutTools(t *testing.T) {
 // SemanticSearch are searches while WebSearch is NOT.
 func TestComputeFromCursorRolloutCodeActivity(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	if result.FilesRead != 1 {
 		t.Errorf("FilesRead = %d, want 1 (Read only)", result.FilesRead)
@@ -167,7 +167,7 @@ func TestComputeFromCursorRolloutCodeActivity(t *testing.T) {
 // the subagent_type field of the Task input (main-thread-only agents card).
 func TestComputeFromCursorRolloutAgents(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	if result.TotalAgentInvocations != 1 {
 		t.Errorf("TotalAgentInvocations = %d, want 1", result.TotalAgentInvocations)
@@ -183,7 +183,7 @@ func TestComputeFromCursorRolloutAgents(t *testing.T) {
 // written with an empty by_provider tree and zero cost (no invented dollars).
 func TestComputeFromCursorRolloutAlwaysWritesEmptyTokensV2(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	if result.TokensV2 == nil {
 		t.Fatal("TokensV2 must always be written (empty tree), got nil")
@@ -213,9 +213,9 @@ func TestComputeFromCursorRolloutTurnEndedErrorTolerated(t *testing.T) {
 
 // TestComputeFromCursorRolloutEmpty guards the nil/empty input path.
 func TestComputeFromCursorRolloutEmpty(t *testing.T) {
-	result := ComputeFromCursorRollout(context.Background(), nil, noBounds)
+	result := computeFromCursorRollout(context.Background(), nil, noBounds)
 	if result == nil {
-		t.Fatal("ComputeFromCursorRollout(nil) must return a non-nil result")
+		t.Fatal("computeFromCursorRollout(nil) must return a non-nil result")
 	}
 }
 
@@ -228,7 +228,7 @@ func TestComputeFromCursorRolloutDurationFromBounds(t *testing.T) {
 	t0 := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	t1 := t0.Add(90 * time.Minute)
 
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), cursorSessionMeta{
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), cursorSessionMeta{
 		FirstSeen:     new(t0),
 		LastMessageAt: new(t1),
 	})
@@ -250,12 +250,12 @@ func TestComputeFromCursorRolloutDurationFromBounds(t *testing.T) {
 // rejects — breaking the whole Summary analytics load for every Cursor session.
 //
 // This drives the full production wire path the cd3z HTTP test missed:
-// ComputeFromCursorRollout -> ToCards -> ToResponse -> json.Marshal, then
+// computeFromCursorRollout -> ToCards -> ToResponse -> json.Marshal, then
 // inspects the raw JSON to assert the array shape (not a Go-level nil check,
 // which Go-side []string{} vs nil both satisfy — only the wire shape differs).
 func TestComputeFromCursorRolloutSessionModelsUsedNotNull(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	cards := result.ToCards("test-session", int64(len(messages)))
 	response := cards.ToResponse()
@@ -291,7 +291,7 @@ func TestComputeFromCursorRolloutModelPopulatesModelsUsed(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
 	bounds := cursorSessionMeta{Model: "composer-2.5"}
 
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), bounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), bounds)
 
 	if got := result.ModelsUsed; len(got) != 1 || got[0] != "composer-2.5" {
 		t.Errorf("ModelsUsed = %v, want [composer-2.5]", got)
@@ -304,7 +304,7 @@ func TestComputeFromCursorRolloutModelPopulatesModelsUsed(t *testing.T) {
 func TestComputeFromCursorRolloutNoModelLeavesModelsEmpty(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
 
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), noBounds)
 
 	if result.ModelsUsed == nil {
 		t.Fatal("ModelsUsed = nil, want non-nil empty slice (must marshal as [], not null)")
@@ -321,7 +321,7 @@ func TestComputeFromCursorRolloutEmptyModelLeavesModelsEmpty(t *testing.T) {
 	messages := loadCursorFixtureMessages(t)
 	bounds := cursorSessionMeta{Model: ""}
 
-	result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), bounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly(messages), bounds)
 
 	if len(result.ModelsUsed) != 0 {
 		t.Errorf("ModelsUsed = %v, want [] for an empty model", result.ModelsUsed)
@@ -384,7 +384,7 @@ func TestComputeFromCursorRolloutDurationDegrades(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := ComputeFromCursorRollout(context.Background(), mainOnly(messages), tc.bounds)
+			result := computeFromCursorRollout(context.Background(), mainOnly(messages), tc.bounds)
 			if result.DurationMs != nil {
 				t.Errorf("DurationMs = %d, want nil (%s must degrade, not invent a non-positive span)", *result.DurationMs, tc.name)
 			}
@@ -405,8 +405,8 @@ func TestComputeFromCursorRolloutMergesSubagentTools(t *testing.T) {
 	main := loadCursorFixtureMessages(t)
 	sub := loadCursorSubagentMessages(t)
 
-	mainOnlyResult := ComputeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
-	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
+	mainOnlyResult := computeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
+	merged := computeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
 
 	// The subagent contributes Glob×2, Read×2, Grep×1.
 	wantDelta := map[string]int{"Glob": 2, "Read": 2, "Grep": 1}
@@ -430,7 +430,7 @@ func TestComputeFromCursorRolloutMergesSubagentTools(t *testing.T) {
 // nor surfaced in ToolStats. The subagent fixture has two of them.
 func TestComputeFromCursorRolloutIgnoresUpdateCurrentStep(t *testing.T) {
 	sub := loadCursorSubagentMessages(t)
-	result := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{sub}, noBounds)
+	result := computeFromCursorRollout(context.Background(), [][]*CursorMessage{sub}, noBounds)
 
 	if stats := result.ToolStats["UpdateCurrentStep"]; stats != nil {
 		t.Errorf("UpdateCurrentStep must not appear in ToolStats, got %+v", stats)
@@ -451,8 +451,8 @@ func TestComputeFromCursorRolloutMergesSubagentCodeActivity(t *testing.T) {
 	main := loadCursorFixtureMessages(t)
 	sub := loadCursorSubagentMessages(t)
 
-	mainOnlyResult := ComputeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
-	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
+	mainOnlyResult := computeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
+	merged := computeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
 
 	if merged.FilesRead != mainOnlyResult.FilesRead+1 {
 		t.Errorf("FilesRead = %d, want %d (main + router.go; session_handler.go is already counted)", merged.FilesRead, mainOnlyResult.FilesRead+1)
@@ -469,8 +469,8 @@ func TestComputeFromCursorRolloutConversationMainOnly(t *testing.T) {
 	main := loadCursorFixtureMessages(t)
 	sub := loadCursorSubagentMessages(t)
 
-	mainOnlyResult := ComputeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
-	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
+	mainOnlyResult := computeFromCursorRollout(context.Background(), mainOnly(main), noBounds)
+	merged := computeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
 
 	if merged.UserTurns != mainOnlyResult.UserTurns {
 		t.Errorf("UserTurns = %d, want %d (main-only; subagents must not widen the conversation)", merged.UserTurns, mainOnlyResult.UserTurns)
@@ -494,7 +494,7 @@ func TestComputeFromCursorRolloutBoundsMainOnly(t *testing.T) {
 	t1 := t0.Add(30 * time.Minute)
 	bounds := cursorSessionMeta{FirstSeen: new(t0), LastMessageAt: new(t1)}
 
-	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, bounds)
+	merged := computeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, bounds)
 
 	if merged.DurationMs == nil {
 		t.Fatal("DurationMs = nil, want the main-thread window span")
@@ -511,7 +511,7 @@ func TestComputeFromCursorRolloutMergesSubagentAgents(t *testing.T) {
 	main := loadCursorFixtureMessages(t)
 	sub := loadCursorSubagentMessages(t)
 
-	merged := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
+	merged := computeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
 	if merged.TotalAgentInvocations != 1 {
 		t.Errorf("TotalAgentInvocations = %d, want 1 (main's Task; subagent has none)", merged.TotalAgentInvocations)
 	}
@@ -520,7 +520,7 @@ func TestComputeFromCursorRolloutMergesSubagentAgents(t *testing.T) {
 // TestComputeFromCursorRolloutEmptyMain guards the empty-main path: no main
 // thread means an empty result.
 func TestComputeFromCursorRolloutEmptyMain(t *testing.T) {
-	result := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{nil}, noBounds)
+	result := computeFromCursorRollout(context.Background(), [][]*CursorMessage{nil}, noBounds)
 	if result == nil {
 		t.Fatal("must return a non-nil result")
 	}
@@ -583,7 +583,7 @@ func cursorToolUseMessage(t *testing.T, calls ...cursorCall) *CursorMessage {
 func TestComputeFromCursorRolloutRepeatedEditsOfOneFileCountOnce(t *testing.T) {
 	edit := cursorCall{cursorToolStrReplace, map[string]string{"path": "/w/a.ts", "old_string": "x", "new_string": "y"}}
 	msg := cursorToolUseMessage(t, edit, edit, edit, edit, edit)
-	result := ComputeFromCursorRollout(context.Background(), mainOnly([]*CursorMessage{msg}), noBounds)
+	result := computeFromCursorRollout(context.Background(), mainOnly([]*CursorMessage{msg}), noBounds)
 
 	if result.FilesModified != 1 {
 		t.Errorf("FilesModified = %d, want 1 (one file edited 5 times)", result.FilesModified)
@@ -603,7 +603,7 @@ func TestComputeFromCursorRolloutFileInMainAndSubagentCountsOnce(t *testing.T) {
 	notes := cursorCall{cursorToolWrite, map[string]string{"path": "/w/notes.txt", "contents": "n"}}
 	main := []*CursorMessage{cursorToolUseMessage(t, read, notes)}
 	sub := []*CursorMessage{cursorToolUseMessage(t, read)}
-	result := ComputeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
+	result := computeFromCursorRollout(context.Background(), [][]*CursorMessage{main, sub}, noBounds)
 
 	if result.FilesRead != 1 {
 		t.Errorf("FilesRead = %d, want 1 (a.go read in main and subagent)", result.FilesRead)

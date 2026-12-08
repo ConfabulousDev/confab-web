@@ -1,13 +1,17 @@
 package analytics_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/analytics"
+	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 	"github.com/shopspring/decimal"
@@ -2427,5 +2431,60 @@ func TestGetTrends_InactiveOwnerExcluded(t *testing.T) {
 	}
 	if !slices.Contains(response.FilterOptions.Owners, viewer.Email) {
 		t.Errorf("owner dropdown must still list the viewer, got %v", response.FilterOptions.Owners)
+	}
+}
+
+// TestGetTrends_OneAggregationFails_ReturnsItsErrorWithoutTimeoutWarn pins the
+// fan-out's failure contract: when one card aggregation fails with an ordinary
+// (non-timeout) error, GetTrends returns that error and no response, and no
+// card logs the "timed out — report upstream" WARN for it.
+func TestGetTrends_OneAggregationFails_ReturnsItsErrorWithoutTimeoutWarn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+
+	user := testutil.CreateTestUser(t, env, "trends-onefail@test.com", "Trends OneFail User")
+	ctx := context.Background()
+	store := analytics.NewStore(env.DB.Conn())
+
+	sid := testutil.CreateTestSession(t, env, user.ID, "onefail-session")
+	if err := store.UpsertCards(ctx, &analytics.Cards{TokensV2: v2TokensCard(sid, 1000, 500, 0, 0, 1.5)}); err != nil {
+		t.Fatalf("UpsertCards failed: %v", err)
+	}
+
+	// Only the agents-and-skills aggregation reads this table, so hiding it fails
+	// exactly one aggregation with a non-timeout error. Each test owns its
+	// container, so the rename cannot leak into other tests.
+	if _, err := env.DB.Conn().ExecContext(ctx, `ALTER TABLE session_card_agents_and_skills RENAME TO session_card_agents_and_skills_hidden`); err != nil {
+		t.Fatalf("hide table: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = env.DB.Conn().ExecContext(context.Background(), `ALTER TABLE session_card_agents_and_skills_hidden RENAME TO session_card_agents_and_skills`)
+	})
+
+	var logs bytes.Buffer
+	logCtx := logger.WithLogger(ctx, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+
+	now := time.Now().UTC()
+	resp, err := store.GetTrends(logCtx, user.ID, analytics.TrendsRequest{
+		StartTS:       now.Add(-7 * 24 * time.Hour).Unix(),
+		EndTS:         now.Add(24 * time.Hour).Unix(),
+		Repos:         []string{},
+		IncludeNoRepo: true,
+	})
+	if err == nil {
+		t.Fatalf("GetTrends with a failing aggregation returned nil error (response %+v), want the aggregation's error", resp)
+	}
+	if resp != nil {
+		t.Errorf("GetTrends returned a non-nil response alongside error %v", err)
+	}
+	if !strings.Contains(err.Error(), "session_card_agents_and_skills") {
+		t.Errorf("GetTrends error = %v, want the failing agents-and-skills aggregation's error", err)
+	}
+	if strings.Contains(logs.String(), "timed out") {
+		t.Errorf("a non-timeout aggregation failure logged a timeout WARN:\n%s", logs.String())
 	}
 }

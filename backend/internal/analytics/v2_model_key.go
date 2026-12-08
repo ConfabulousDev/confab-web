@@ -1,15 +1,11 @@
 package analytics
 
 import (
-	"context"
-	"errors"
-
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // v2_model_key.go: provider-aware normalization of session_card_tokens_v2 model
-// keys, plus the timeout predicate for the cost-by-model aggregation (2hh1).
+// keys (2hh1). The aggregation timeout predicate lives in trends_shared.go.
 //
 // The v2 tree stores model keys differently per provider (verified 7eje):
 //   - claude-code / codex: keys are already getModelFamily() families, and Claude
@@ -45,22 +41,4 @@ func normalizeV2ModelKey(provider, rawKey string) string {
 		return getModelFamily(rawKey)
 	}
 	return rawKey
-}
-
-// isTimeoutErr reports whether err is a query cancellation/deadline that should
-// degrade the cost-by-model card rather than fail the whole Trends response —
-// a context deadline (context.DeadlineExceeded, possibly wrapped) or a Postgres
-// query_canceled (SQLSTATE 57014).
-func isTimeoutErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "57014" {
-		return true
-	}
-	return false
 }

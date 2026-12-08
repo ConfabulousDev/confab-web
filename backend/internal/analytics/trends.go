@@ -7,13 +7,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
+	"golang.org/x/sync/errgroup"
 )
 
 // resolveProviderFilter expands canonical wire values to the canonical+legacy
@@ -127,17 +127,9 @@ func lowercaseAll(ss []string) []string {
 // aggregation routes through buildTrendsQuery so the visibility predicate
 // + owner narrowing live in exactly one place (CF-495).
 func (s *Store) GetTrends(ctx context.Context, userID int64, req TrendsRequest) (*TrendsResponse, error) {
-	// Derive local dates from epoch timestamps and timezone offset for the response
-	tzDuration := time.Duration(req.TZOffset) * time.Minute
-	startLocal := time.Unix(req.StartTS, 0).UTC().Add(-tzDuration)
-	endLocal := time.Unix(req.EndTS, 0).UTC().Add(-tzDuration).Add(-24 * time.Hour) // EndTS is exclusive
-
 	response := &TrendsResponse{
-		ComputedAt: time.Now().UTC(),
-		DateRange: DateRange{
-			StartDate: startLocal.Format("2006-01-02"),
-			EndDate:   endLocal.Format("2006-01-02"),
-		},
+		ComputedAt:       time.Now().UTC(),
+		DateRange:        localDateRange(req.StartTS, req.EndTS, req.TZOffset),
 		ReposIncluded:    req.Repos,
 		IncludeNoRepo:    req.IncludeNoRepo,
 		ProvidersPresent: []string{},
@@ -164,127 +156,57 @@ func (s *Store) GetTrends(ctx context.Context, userID int64, req TrendsRequest) 
 
 	tq := buildTrendsQuery(userID, req, modelSessionIDs, modelFilterActive)
 
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	errChan := make(chan error, 9)
-
-	runAgg := func(_ string, fn func() error) {
-		wg.Go(func() {
-			if err := fn(); err != nil {
-				errChan <- err
-			}
-		})
-	}
-
-	runAgg("overview_activity", func() error {
+	// Plain errgroup.Group, not WithContext: siblings run to completion when one
+	// aggregation fails. A cancelled sibling query can come back as Postgres
+	// query_canceled (57014), which isTimeoutErr would degrade and log as a
+	// cost-card timeout. Each closure writes a disjoint response field, so no
+	// lock is needed.
+	var g errgroup.Group
+	g.Go(func() error {
 		overview, activity, utilization, count, err := s.aggregateOverviewAndActivity(ctx, tq)
 		if err != nil {
 			return err
 		}
-		mu.Lock()
 		response.Cards.Overview = overview
 		response.Cards.Activity = activity
 		response.Cards.Utilization = utilization
 		response.SessionCount = count
-		mu.Unlock()
 		return nil
 	})
-
-	runAgg("tokens", func() error {
-		tokens, err := s.aggregateTokens(ctx, tq)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.Cards.Tokens = tokens
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.Cards.Tokens, err = s.aggregateTokens(ctx, tq)
+		return err
 	})
-
-	runAgg("tools", func() error {
-		tools, err := s.aggregateTools(ctx, tq)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.Cards.Tools = tools
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.Cards.Tools, err = s.aggregateTools(ctx, tq)
+		return err
 	})
-
-	runAgg("agents_and_skills", func() error {
-		agentsAndSkills, err := s.aggregateAgentsAndSkills(ctx, tq)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.Cards.AgentsAndSkills = agentsAndSkills
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.Cards.AgentsAndSkills, err = s.aggregateAgentsAndSkills(ctx, tq)
+		return err
 	})
-
-	runAgg("top_sessions", func() error {
-		topSessions, err := s.aggregateTopSessions(ctx, tq, req.TopSessionsLimit)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.Cards.TopSessions = topSessions
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.Cards.TopSessions, err = s.aggregateTopSessions(ctx, tq, req.TopSessionsLimit)
+		return err
 	})
-
-	runAgg("cost_by_model", func() error {
-		costByModel, err := s.aggregateCostByModel(ctx, tq, userID, req)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.Cards.CostByModel = costByModel
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.Cards.CostByModel, err = s.aggregateCostByModel(ctx, tq, userID, req)
+		return err
 	})
-
-	runAgg("cost_distribution", func() error {
-		costDistribution, err := s.aggregateCostDistribution(ctx, tq, userID, req)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.Cards.CostDistribution = costDistribution
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.Cards.CostDistribution, err = s.aggregateCostDistribution(ctx, tq, userID, req)
+		return err
 	})
-
-	runAgg("providers_present", func() error {
-		providersPresent, err := s.aggregateProvidersPresent(ctx, tq)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.ProvidersPresent = providersPresent
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.ProvidersPresent, err = s.aggregateProvidersPresent(ctx, tq)
+		return err
 	})
-
-	runAgg("filter_options", func() error {
-		opts, err := s.aggregateFilterOptions(ctx, userID, req.ShareAllSessions)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		response.FilterOptions = opts
-		mu.Unlock()
-		return nil
+	g.Go(func() (err error) {
+		response.FilterOptions, err = s.aggregateFilterOptions(ctx, userID, req.ShareAllSessions)
+		return err
 	})
-
-	wg.Wait()
-	close(errChan)
-
-	for err := range errChan {
-		if err != nil {
-			return nil, err
-		}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 
 	return response, nil

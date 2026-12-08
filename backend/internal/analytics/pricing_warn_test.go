@@ -90,7 +90,7 @@ func TestCodexComputeWarnCarriesSessionID(t *testing.T) {
 		Turns:      []codex.Turn{{Model: "totally-made-up-model"}},
 		TokenUsage: codex.TokenUsage{InputTokens: 100, OutputTokens: 50},
 	}
-	_ = ComputeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
+	_ = computeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
 
 	out := buf.String()
 	for _, want := range []string{"unknown model for pricing", "sess-xyz", "totally-made-up-model"} {
@@ -112,7 +112,7 @@ func TestCodexComputeUnknownModelWarnsOnce(t *testing.T) {
 		Turns:      []codex.Turn{{Model: "totally-made-up-model"}},
 		TokenUsage: codex.TokenUsage{InputTokens: 100, OutputTokens: 50},
 	}
-	_ = ComputeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
+	_ = computeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
 
 	if got := strings.Count(buf.String(), "unknown model for pricing"); got != 1 {
 		t.Errorf("unknown-model WARN count = %d, want exactly 1\ngot: %s", got, buf.String())
@@ -131,7 +131,7 @@ func TestCodexComputeEmptyModelNoWarn(t *testing.T) {
 		Turns:      []codex.Turn{{}},
 		TokenUsage: codex.TokenUsage{InputTokens: 100, OutputTokens: 50},
 	}
-	_ = ComputeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
+	_ = computeFromCodexRollout(ctx, []*codex.ParsedRollout{r})
 
 	if out := buf.String(); strings.Contains(out, "unknown model for pricing") {
 		t.Errorf("empty codex model must not warn\ngot: %s", out)

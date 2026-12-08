@@ -348,7 +348,7 @@ function SessionViewer({
         <div className={styles.tabContent}>
           {activeTab === 'summary' ? (
             // CF-364: Summary tab is provider-agnostic. Codex sessions get
-            // analytics from ComputeFromCodexRollout (CF-350) via the same
+            // analytics from computeFromCodexRollout (CF-350) via the same
             // SessionSummaryPanel.
             <SessionSummaryPanel
               sessionId={session.id}

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"path"
+	"sort"
 	"strings"
 )
 
@@ -40,3 +41,41 @@ func ExtractWorkflowRunID(fileName string) string {
 	}
 	return runID
 }
+
+// avgAndTotal returns (avg, total) for a slice of durations, or (nil, nil) if
+// the slice is empty. Avg uses int64 division to match Claude's
+// ConversationAnalyzer exactly (see analyzer_conversation_claude.go). Shared by
+// the Codex and OpenCode conversation timing.
+func avgAndTotal(durs []int64) (avg, total *int64) {
+	if len(durs) == 0 {
+		return nil, nil
+	}
+	var sum int64
+	for _, d := range durs {
+		sum += d
+	}
+	a := sum / int64(len(durs))
+	return &a, &sum
+}
+
+// sortedKeys returns the keys of m in sorted order.
+func sortedKeys(m map[string]struct{}) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// xmlEscape escapes the five XML-reserved chars. Lightweight — sufficient
+// because the smart recap prompt treats content as opaque text.
+var xmlReplacer = strings.NewReplacer(
+	"&", "&amp;",
+	"<", "&lt;",
+	">", "&gt;",
+	"\"", "&quot;",
+	"'", "&apos;",
+)
+
+func xmlEscape(s string) string { return xmlReplacer.Replace(s) }

@@ -129,18 +129,3 @@ func computeCodexConversation(out *ComputeResult, r *codex.ParsedRollout) {
 		}
 	}
 }
-
-// avgAndTotal returns (avg, total) for a slice of durations, or (nil, nil) if
-// the slice is empty. Avg uses int64 division to match Claude's
-// ConversationAnalyzer exactly (see analyzer_conversation_claude.go).
-func avgAndTotal(durs []int64) (avg, total *int64) {
-	if len(durs) == 0 {
-		return nil, nil
-	}
-	var sum int64
-	for _, d := range durs {
-		sum += d
-	}
-	a := sum / int64(len(durs))
-	return &a, &sum
-}

@@ -2,8 +2,8 @@ package analytics
 
 // ComputeResult contains the computed analytics from a session.
 // It is the provider-agnostic aggregate produced by each provider's
-// orchestrator (ComputeStreaming for Claude Code, ComputeFromCodexRollout,
-// ComputeFromOpenCodeRollout, ComputeFromCursorRollout), then mapped onto the
+// orchestrator (computeStreaming for Claude Code, computeFromCodexRollout,
+// ComputeFromOpenCodeRollout, computeFromCursorRollout), then mapped onto the
 // per-card DB records by store.go.
 type ComputeResult struct {
 	// Hierarchical per-provider/per-model token breakdown (from TokensAnalyzer):

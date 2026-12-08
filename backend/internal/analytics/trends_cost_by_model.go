@@ -186,34 +186,6 @@ func degradedCostByModelCard(ctx context.Context, userID int64, req TrendsReques
 	return &TrendsCostByModelCard{Rows: []CostByModelRow{}, TimedOut: true}
 }
 
-// logTrendsCardTimeout emits the shared PII-safe WARN for a timed-out Trends card
-// aggregation (cost_by_model, cost_distribution). It logs filter SHAPES/COUNTS
-// only — never owner emails or repo names — so a self-hoster can file a useful
-// upstream issue without leaking data. One place keeps that PII-safe field list
-// honest across cards (y1w5).
-func logTrendsCardTimeout(ctx context.Context, cardName string, userID int64, req TrendsRequest, started time.Time, err error) {
-	rangeDays := 0
-	if req.EndTS > req.StartTS {
-		rangeDays = int((req.EndTS - req.StartTS) / 86400)
-	}
-	logger.Ctx(ctx).Warn("trends card aggregation timed out — report upstream with this metadata",
-		"card", cardName,
-		"user_id", userID,
-		"start_ts", req.StartTS,
-		"end_ts", req.EndTS,
-		"range_days", rangeDays,
-		"tz_offset", req.TZOffset,
-		"providers", strings.Join(req.Providers, ","),
-		"owner_count", len(req.Owners),
-		"repo_count", len(req.Repos),
-		"include_no_repo", req.IncludeNoRepo,
-		"model_filter_count", len(req.Models),
-		"timeout_ms", costByModelTimeout.Milliseconds(),
-		"elapsed_ms", time.Since(started).Milliseconds(),
-		"error", err,
-	)
-}
-
 // sessionsMatchingModels returns the ids of visible sessions that used at least
 // one of req.Models (family-grain, provider-agnostic). Because OpenCode stores
 // raw vendor keys, the family match needs normalizeV2ModelKey at read time, so

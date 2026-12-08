@@ -22,14 +22,14 @@ type WorkflowInputs struct {
 	Journals       map[string][]byte // runId -> journal.jsonl content
 }
 
-// ComputeStreaming computes analytics by streaming agent files one at a time through all analyzers.
+// computeStreaming computes analytics by streaming agent files one at a time through all analyzers.
 // The main file is processed first, then each agent file from the provider is processed and discarded.
 // Peak memory: O(main) + O(largest single agent) instead of O(all agents).
 //
 // wf is optional: when non-nil, the WorkflowsAnalyzer is driven explicitly
 // alongside the generic processors (it is not a FileProcessor — see
 // analyzer_workflows.go).
-func ComputeStreaming(ctx context.Context, main *TranscriptFile, agentProvider AgentProvider, wf *WorkflowInputs) *ComputeResult {
+func computeStreaming(ctx context.Context, main *TranscriptFile, agentProvider AgentProvider, wf *WorkflowInputs) *ComputeResult {
 	// Session-scoped logger (upstream enriches it with session_id + provider) so
 	// any unknown-model pricing warning is traceable.
 	log := logger.Ctx(ctx)

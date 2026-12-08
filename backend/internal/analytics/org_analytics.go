@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
+	"golang.org/x/sync/errgroup"
 )
 
 // GetOrgAnalytics retrieves per-user aggregated analytics across all active users.
@@ -18,10 +18,6 @@ import (
 // every counted session contributes to all metrics. All active users appear
 // in the result, even those with zero qualifying sessions in the range.
 func (s *Store) GetOrgAnalytics(ctx context.Context, req OrgAnalyticsRequest) (*OrgAnalyticsResponse, error) {
-	tzDuration := time.Duration(req.TZOffset) * time.Minute
-	startLocal := time.Unix(req.StartTS, 0).UTC().Add(-tzDuration)
-	endLocal := time.Unix(req.EndTS, 0).UTC().Add(-tzDuration).Add(-24 * time.Hour) // EndTS is exclusive
-
 	providerArg := pq.Array(resolveProviderFilter(req.Providers))
 	repoArg := pq.Array(req.Repos)
 	// providers_present must drive the frontend's provider dropdown options, so
@@ -37,33 +33,23 @@ func (s *Store) GetOrgAnalytics(ctx context.Context, req OrgAnalyticsRequest) (*
 	var (
 		users            []OrgUserAnalytics
 		providersPresent []string
-		userErr          error
-		provErr          error
-		wg               sync.WaitGroup
+		g                errgroup.Group
 	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		providersPresent, provErr = s.orgProvidersPresent(ctx, req, allProvidersArg, repoArg)
-	}()
-	go func() {
-		defer wg.Done()
-		users, userErr = s.orgUserAggregates(ctx, req, providerArg, repoArg)
-	}()
-	wg.Wait()
-	if userErr != nil {
-		return nil, userErr
-	}
-	if provErr != nil {
-		return nil, provErr
+	g.Go(func() (err error) {
+		providersPresent, err = s.orgProvidersPresent(ctx, req, allProvidersArg, repoArg)
+		return err
+	})
+	g.Go(func() (err error) {
+		users, err = s.orgUserAggregates(ctx, req, providerArg, repoArg)
+		return err
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 
 	return &OrgAnalyticsResponse{
-		ComputedAt: time.Now().UTC(),
-		DateRange: DateRange{
-			StartDate: startLocal.Format("2006-01-02"),
-			EndDate:   endLocal.Format("2006-01-02"),
-		},
+		ComputedAt:       time.Now().UTC(),
+		DateRange:        localDateRange(req.StartTS, req.EndTS, req.TZOffset),
 		ProvidersPresent: providersPresent,
 		Users:            users,
 	}, nil

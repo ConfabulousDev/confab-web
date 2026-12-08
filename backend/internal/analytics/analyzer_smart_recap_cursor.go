@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// PrepareCursorTranscript renders a parsed Cursor session as the XML transcript
+// prepareCursorTranscript renders a parsed Cursor session as the XML transcript
 // the smart-recap LLM consumes. Cursor messages have no stable ids (the
 // provider's ClearMessageIDs returns true), so the returned idMap is always
 // empty — the smart-recap layer drops the sequential ids rather than anchoring
@@ -23,7 +23,7 @@ import (
 //	<assistant id="2">assistant text</assistant>
 //	<tool id="3" name="StrReplace">internal/api/session_handler.go</tool>
 //	</transcript>
-func PrepareCursorTranscript(messages []*CursorMessage) (string, map[int]string) {
+func prepareCursorTranscript(messages []*CursorMessage) (string, map[int]string) {
 	cfg := defaultFormatConfig()
 	idMap := make(map[int]string)
 	counter := 0
@@ -67,7 +67,7 @@ func PrepareCursorTranscript(messages []*CursorMessage) (string, map[int]string)
 // the injected-context tags never reach the recap LLM (nfbe); assistant text
 // has Cursor's native bare `[REDACTED]` placeholder stripped (fa3h). When the
 // cleaned result is "" (e.g. an assistant line that was only the placeholder, or
-// an empty query), PrepareCursorTranscript omits the element while still
+// an empty query), prepareCursorTranscript omits the element while still
 // rendering the line's tool calls.
 func joinCursorText(role string, content []CursorBlock) string {
 	var segments []string

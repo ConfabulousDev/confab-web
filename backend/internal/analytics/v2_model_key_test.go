@@ -1,13 +1,9 @@
 package analytics
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/ConfabulousDev/confab-web/internal/models"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // TestNormalizeV2ModelKey pins the provider-aware rule (2hh1): OpenCode raw
@@ -40,32 +36,6 @@ func TestNormalizeV2ModelKey(t *testing.T) {
 			got := normalizeV2ModelKey(tt.provider, tt.rawKey)
 			if got != tt.want {
 				t.Errorf("normalizeV2ModelKey(%q, %q) = %q, want %q", tt.provider, tt.rawKey, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestIsTimeoutErr pins which errors degrade the cost-by-model card (graceful)
-// versus surface as a hard failure. Context deadlines (possibly wrapped) and
-// Postgres query_canceled (57014) degrade; everything else does not.
-func TestIsTimeoutErr(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"context deadline exceeded", context.DeadlineExceeded, true},
-		{"wrapped context deadline", fmt.Errorf("cost-by-model query: %w", context.DeadlineExceeded), true},
-		{"postgres query_canceled 57014", &pgconn.PgError{Code: "57014"}, true},
-		{"wrapped postgres 57014", fmt.Errorf("scan: %w", &pgconn.PgError{Code: "57014"}), true},
-		{"nil", nil, false},
-		{"unrelated error", errors.New("connection refused"), false},
-		{"other pg error", &pgconn.PgError{Code: "23505"}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isTimeoutErr(tt.err); got != tt.want {
-				t.Errorf("isTimeoutErr(%v) = %v, want %v", tt.err, got, tt.want)
 			}
 		})
 	}

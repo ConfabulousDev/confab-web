@@ -15,6 +15,10 @@ type SessionProvider interface {
 	// Parse loads session data into a provider-specific Rollout, or returns
 	// (nil, nil) when the session has no transcript yet.
 	Parse(ctx context.Context, input ParseInput) (Rollout, error)
+	// ComputeCards, SearchText and PrepareTranscript take the non-nil Rollout
+	// this provider's Parse returned: callers check for a nil rollout first,
+	// and implementations type-assert it without a guard, so a nil or foreign
+	// rollout panics rather than silently producing empty output.
 	ComputeCards(ctx context.Context, rollout Rollout) *ComputeResult
 	SearchText(ctx context.Context, rollout Rollout) string
 	PrepareTranscript(ctx context.Context, rollout Rollout) (xml string, idMap map[int]string, err error)

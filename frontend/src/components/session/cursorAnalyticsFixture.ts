@@ -1,6 +1,6 @@
 // Shared Cursor analytics fixture for Storybook + schema regression (cd3z).
 //
-// Mirrors what ComputeFromCursorRollout produces for a representative Cursor
+// Mirrors what computeFromCursorRollout produces for a representative Cursor
 // session and what the analytics HTTP endpoint then serves on the wire
 // (`TestGetSessionAnalytics_Cursor_HTTP_Integration`, gevp). The Cursor shape
 // differs from Claude/Codex in ways that have repeatedly tripped the Summary

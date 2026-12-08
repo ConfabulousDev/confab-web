@@ -7,7 +7,7 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/codex"
 )
 
-// PrepareCodexTranscript builds an XML transcript for the smart recap LLM,
+// prepareCodexTranscript builds an XML transcript for the smart recap LLM,
 // reusing the same <transcript> envelope as Claude's TranscriptBuilder so the
 // prompt accepts it without changes. Truncation honors defaultFormatConfig()
 // for parity with Claude.
@@ -25,7 +25,7 @@ import (
 // message_id and renders the item as plain text. This is correct behavior,
 // not a bug — Claude transcripts get clickable deep links because Claude
 // has real per-message UUIDs; Codex transcripts do not.
-func PrepareCodexTranscript(rollouts []*codex.ParsedRollout) (string, map[int]string) {
+func prepareCodexTranscript(rollouts []*codex.ParsedRollout) (string, map[int]string) {
 	cfg := defaultFormatConfig()
 	var b strings.Builder
 	idMap := make(map[int]string)
@@ -84,15 +84,3 @@ func emitCodexTurn(b *strings.Builder, counter *int, idMap map[int]string, turn 
 		}
 	}
 }
-
-// xmlEscape escapes the five XML-reserved chars. Lightweight — sufficient
-// because the smart recap prompt treats content as opaque text.
-var xmlReplacer = strings.NewReplacer(
-	"&", "&amp;",
-	"<", "&lt;",
-	">", "&gt;",
-	"\"", "&quot;",
-	"'", "&apos;",
-)
-
-func xmlEscape(s string) string { return xmlReplacer.Replace(s) }
