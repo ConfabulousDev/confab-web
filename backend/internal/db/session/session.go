@@ -23,11 +23,12 @@ type paramBuilder struct {
 	nextIdx int
 }
 
-// newParamBuilder creates a paramBuilder with $1 = userID.
-func newParamBuilder(userID int64) *paramBuilder {
+// newParamBuilder creates a paramBuilder whose seed args take $1..$len(first),
+// so the first add() returns $len(first)+1. With no args it starts at $1.
+func newParamBuilder(first ...any) *paramBuilder {
 	return &paramBuilder{
-		args:    []any{userID},
-		nextIdx: 2,
+		args:    append([]any(nil), first...),
+		nextIdx: len(first) + 1,
 	}
 }
 
