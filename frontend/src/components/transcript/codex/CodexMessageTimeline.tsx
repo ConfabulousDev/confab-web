@@ -21,6 +21,7 @@ import { codexAdapter } from '@/providers/codexAdapter';
 import { cx } from '@/utils/utils';
 import {
   addCmdFListener,
+  buildSameKeyNav,
   firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
@@ -124,22 +125,10 @@ export default function CodexMessageTimeline({
   // CF-360: next-/prev-of-same-kind skip-nav maps, keyed by filteredItems
   // index so navigation jumps through visible rows only. Items whose
   // `skipNavKey` returns null don't participate (dividers).
-  const { nextOfSameKind, prevOfSameKind } = useMemo(() => {
-    const next = new Map<number, number>();
-    const prev = new Map<number, number>();
-    const lastSeenByKey = new Map<string, number>();
-    filteredItems.forEach((item, idx) => {
-      const key = skipNavKey(item);
-      if (key === null) return;
-      const prevIdx = lastSeenByKey.get(key);
-      if (prevIdx !== undefined) {
-        next.set(prevIdx, idx);
-        prev.set(idx, prevIdx);
-      }
-      lastSeenByKey.set(key, idx);
-    });
-    return { nextOfSameKind: next, prevOfSameKind: prev };
-  }, [filteredItems]);
+  const { next: nextOfSameKind, prev: prevOfSameKind } = useMemo(
+    () => buildSameKeyNav(filteredItems, skipNavKey),
+    [filteredItems],
+  );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is the best option for virtualization; the warning is a known limitation
   const virtualizer = useVirtualizer({

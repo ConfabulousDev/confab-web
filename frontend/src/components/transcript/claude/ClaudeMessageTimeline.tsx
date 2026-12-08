@@ -15,6 +15,7 @@ import TimelineBar from '@/components/transcript/TimelineBar';
 import { CostBar } from '@/components/transcript/CostBar';
 import {
   addCmdFListener,
+  buildSameKeyNav,
   firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
@@ -25,7 +26,7 @@ import {
 import { TimeSeparator } from '@/components/transcript/TimeSeparator';
 import { useSegmentLayout } from '@/components/transcript/timelineSegments';
 import { useFirstVisibleIndex } from '@/components/transcript/useFirstVisibleIndex';
-import { buildVirtualItems, type VirtualItem } from './claudeVirtualItems';
+import { buildClaudeRows, type ClaudeRow } from './claudeVirtualItems';
 import { buildClaudeAgentIndex } from './claudeAgentIndex';
 import { ClaudeThreadContext, type ClaudeThreadContextValue } from './claudeThreadContext';
 import styles from './ClaudeMessageTimeline.module.css';
@@ -33,6 +34,10 @@ import styles from './ClaudeMessageTimeline.module.css';
 interface ClaudeMessageTimelineProps {
   messages: TranscriptLine[];
   allMessages: TranscriptLine[]; // Used for building tool name map
+  /** allMessages indices that pass the active filter (SessionViewer's Set),
+   *  forwarded to the shared TimelineBar to grey fully filtered segments.
+   *  `undefined` = no greying. */
+  visibleIndices?: Set<number>;
   targetMessageUuid?: string; // Deep-link target message UUID
   sessionId?: string; // Session ID for copy-link URLs
   isCostMode?: boolean; // When true, show cost heatmap and per-message cost badges
@@ -96,7 +101,7 @@ function CostBarSlot({ messages, layout, messageCosts, totalCost, onSeek }: Cost
   );
 }
 
-function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessionId, isCostMode, activeThreadId, onOpenThread }: ClaudeMessageTimelineProps) {
+function ClaudeMessageTimeline({ messages, allMessages, visibleIndices, targetMessageUuid, sessionId, isCostMode, activeThreadId, onOpenThread }: ClaudeMessageTimelineProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const hasScrolledToTarget = useRef(false);
@@ -185,47 +190,19 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     return map;
   }, [allMessages]);
 
-  // Set of allMessages indices that are in the filtered view
-  // Used by TimelineBar to show filtered-out segments as grey
-  const visibleIndices = useMemo(() => {
-    const set = new Set<number>();
-    messages.forEach((msg) => {
-      const idx = messageToAllIndex.get(msg);
-      if (idx !== undefined) set.add(idx);
-    });
-    return set;
-  }, [messages, messageToAllIndex]);
-
-  // Build virtual items list with time/day separators (extracted to
-  // claudeVirtualItems.ts — 6h7m).
-  // Note: item.index is the index in allMessages (for TimelineBar compatibility)
-  // item.filteredIndex is the index in the filtered messages array
-  const virtualItems = useMemo<VirtualItem[]>(
-    () => buildVirtualItems(messages, messageToAllIndex),
+  // Virtual rows with time/day separators (claudeVirtualItems.ts). y1rn D1:
+  // row.index is the position in the filtered `messages`; row.allIndex is the
+  // position in `allMessages` (the axis of selection, cost and the bar).
+  const virtualItems = useMemo<ClaudeRow[]>(
+    () => buildClaudeRows(messages, messageToAllIndex),
     [messages, messageToAllIndex],
   );
 
-  // Precompute next/prev same-role indices for skip navigation
-  const { nextOfSameRole, prevOfSameRole } = useMemo(() => {
-    const next = new Map<number, number>();
-    const prev = new Map<number, number>();
-    // Track last seen index per role label
-    const lastSeenByRole = new Map<string, number>();
-
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i];
-      if (!msg) continue;
-      const label = getClaudeRoleLabel(msg);
-      const prevIdx = lastSeenByRole.get(label);
-      if (prevIdx !== undefined) {
-        next.set(prevIdx, i);
-        prev.set(i, prevIdx);
-      }
-      lastSeenByRole.set(label, i);
-    }
-
-    return { nextOfSameRole: next, prevOfSameRole: prev };
-  }, [messages]);
+  // Same-role skip-nav maps, keyed by filtered index.
+  const { next: nextOfSameRole, prev: prevOfSameRole } = useMemo(
+    () => buildSameKeyNav(messages, getClaudeRoleLabel),
+    [messages],
+  );
 
   // Setup virtual scrolling
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is the best option for virtualization; the warning is a known limitation
@@ -241,7 +218,7 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
       }
 
       // Estimate based on message type
-      const msg = item.message;
+      const msg = item.item;
       if (msg.type === 'user') return 80;
       if (msg.type === 'assistant') {
         const contentLength = JSON.stringify(msg).length;
@@ -255,12 +232,12 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     overscan: 5,
   });
 
-  // Build a map from message index to virtual item index for scrollToMessage
-  const messageIndexToVirtualIndex = useMemo(() => {
+  // allMessages index → virtual row index, for every scroll-to-message path.
+  const allIndexToVirtualIndex = useMemo(() => {
     const map = new Map<number, number>();
     virtualItems.forEach((item, virtualIndex) => {
-      if (item.type === 'message') {
-        map.set(item.index, virtualIndex);
+      if (item.type === 'item') {
+        map.set(item.allIndex, virtualIndex);
       }
     });
     return map;
@@ -275,7 +252,7 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
   useEffect(() => {
     if (targetMessageAllIndex === null || hasScrolledToTarget.current) return;
 
-    const virtualIndex = messageIndexToVirtualIndex.get(targetMessageAllIndex);
+    const virtualIndex = allIndexToVirtualIndex.get(targetMessageAllIndex);
     if (virtualIndex === undefined) return;
 
     retryOnAnimationFrame(
@@ -284,7 +261,7 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     );
     setSelectedIndex(targetMessageAllIndex);
     hasScrolledToTarget.current = true;
-  }, [targetMessageAllIndex, messageIndexToVirtualIndex, virtualizer]);
+  }, [targetMessageAllIndex, allIndexToVirtualIndex, virtualizer]);
 
   // Intercept Cmd/Ctrl+F to open transcript search
   useEffect(() => addCmdFListener(search.open), [search.open]);
@@ -298,17 +275,22 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     if (!matchedMessage) return;
     const allIndex = messageToAllIndex.get(matchedMessage);
     if (allIndex === undefined) return;
-    const virtualIndex = messageIndexToVirtualIndex.get(allIndex);
+    const virtualIndex = allIndexToVirtualIndex.get(allIndex);
     if (virtualIndex === undefined) return;
 
     const cancel = scrollToSearchMatch(virtualizer, () => parentRef.current, virtualIndex);
     setSelectedIndex(allIndex);
     return cancel;
-  }, [search.currentMatchFilteredIndex, messages, messageToAllIndex, messageIndexToVirtualIndex, virtualizer]);
+  }, [search.currentMatchFilteredIndex, messages, messageToAllIndex, allIndexToVirtualIndex, virtualizer]);
 
   // Track first visible message (skipping separators) for the TimelineBar
-  // position indicator
-  const firstVisibleIndex = useFirstVisibleIndex(parentRef, virtualizer, virtualItems, 'message');
+  // position indicator. The hook reports a filtered index; the bar speaks
+  // allMessages indices.
+  const firstVisibleIndex = useFirstVisibleIndex(parentRef, virtualizer, virtualItems, 'item');
+  const firstVisibleMessage = messages[firstVisibleIndex];
+  const firstVisibleAllIndex = firstVisibleMessage
+    ? (messageToAllIndex.get(firstVisibleMessage) ?? 0)
+    : 0;
 
   // CF-361/41a9: bar click → scroll to the first visible message at or after
   // the segment's start (allMessages index), as Codex/Cursor do. The shared
@@ -317,12 +299,12 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
   const seekFromBar = useCallback((startIndex: number) => {
     const allIndex = firstIndexAtOrAfter(allMessages, startIndex, (msg) => {
       const i = messageToAllIndex.get(msg);
-      return i !== undefined && messageIndexToVirtualIndex.has(i) ? i : undefined;
+      return i !== undefined && allIndexToVirtualIndex.has(i) ? i : undefined;
     });
     if (allIndex === undefined) return;
-    virtualizer.scrollToIndex(messageIndexToVirtualIndex.get(allIndex)!, { align: 'start' });
+    virtualizer.scrollToIndex(allIndexToVirtualIndex.get(allIndex)!, { align: 'start' });
     setSelectedIndex(allIndex);
-  }, [allMessages, messageToAllIndex, messageIndexToVirtualIndex, virtualizer]);
+  }, [allMessages, messageToAllIndex, allIndexToVirtualIndex, virtualizer]);
 
   // Handle message hover
   const handleMessageHover = useCallback((messageIndex: number | null) => {
@@ -335,18 +317,18 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     if (!msg) return;
     const allIndex = messageToAllIndex.get(msg);
     if (allIndex === undefined) return;
-    const virtualIndex = messageIndexToVirtualIndex.get(allIndex);
+    const virtualIndex = allIndexToVirtualIndex.get(allIndex);
     if (virtualIndex === undefined) return;
     retryOnAnimationFrame(
       () => virtualizer.scrollToIndex(virtualIndex, { align: 'center' }),
       () => false,
     );
     setSelectedIndex(allIndex);
-  }, [messages, messageToAllIndex, messageIndexToVirtualIndex, virtualizer]);
+  }, [messages, messageToAllIndex, allIndexToVirtualIndex, virtualizer]);
 
   // Selected message drives the position indicator
   // Falls back to first visible message when nothing is explicitly selected
-  const effectiveSelectedIndex = selectedIndex ?? firstVisibleIndex;
+  const effectiveSelectedIndex = selectedIndex ?? firstVisibleAllIndex;
 
   // CF-362: one segment layout instance feeds both the TimelineBar and the
   // CostBar so the two side-by-side rails line up row-for-row. Computed above
@@ -394,8 +376,8 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
               const item = virtualItems[virtualItem.index];
               if (!item) return null;
 
-              const isMessage = item.type === 'message';
-              const isSelected = isMessage && item.index === selectedIndex;
+              const isMessage = item.type === 'item';
+              const isSelected = isMessage && item.allIndex === selectedIndex;
 
               return (
                 <div
@@ -409,29 +391,29 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
                   }}
                   ref={virtualizer.measureElement}
                   data-index={virtualItem.index}
-                  onMouseEnter={isMessage ? () => handleMessageHover(item.index) : undefined}
+                  onMouseEnter={isMessage ? () => handleMessageHover(item.allIndex) : undefined}
                 >
                   {item.type === 'separator' ? (
                     <TimeSeparator label={item.label} />
                   ) : (
                     <ClaudeTimelineMessage
-                      message={item.message}
+                      message={item.item}
                       toolNameMap={toolNameMap}
-                      previousMessage={item.filteredIndex > 0 ? messages[item.filteredIndex - 1] : undefined}
+                      previousMessage={item.index > 0 ? messages[item.index - 1] : undefined}
                       isSelected={isSelected}
-                      isDeepLinkTarget={targetMessageAllIndex !== null && item.index === targetMessageAllIndex}
-                      isCurrentSearchMatch={search.currentMatchFilteredIndex === item.filteredIndex}
+                      isDeepLinkTarget={targetMessageAllIndex !== null && item.allIndex === targetMessageAllIndex}
+                      isCurrentSearchMatch={search.currentMatchFilteredIndex === item.index}
                       searchQuery={search.isOpen ? search.highlightQuery : undefined}
                       sessionId={sessionId}
-                      roleLabel={getClaudeRoleLabel(item.message)}
+                      roleLabel={getClaudeRoleLabel(item.item)}
                       isCostMode={isCostMode}
-                      messageCost={isCostMode ? messageCosts.get(item.index) : undefined}
-                      correctedTokenUsage={isCostMode ? correctedUsageByIndex.get(item.index) : undefined}
-                      onSkipToNext={nextOfSameRole.has(item.filteredIndex)
-                        ? () => scrollToFilteredIndex(nextOfSameRole.get(item.filteredIndex)!)
+                      messageCost={isCostMode ? messageCosts.get(item.allIndex) : undefined}
+                      correctedTokenUsage={isCostMode ? correctedUsageByIndex.get(item.allIndex) : undefined}
+                      onSkipToNext={nextOfSameRole.has(item.index)
+                        ? () => scrollToFilteredIndex(nextOfSameRole.get(item.index)!)
                         : undefined}
-                      onSkipToPrevious={prevOfSameRole.has(item.filteredIndex)
-                        ? () => scrollToFilteredIndex(prevOfSameRole.get(item.filteredIndex)!)
+                      onSkipToPrevious={prevOfSameRole.has(item.index)
+                        ? () => scrollToFilteredIndex(prevOfSameRole.get(item.index)!)
                         : undefined}
                     />
                   )}

@@ -16,6 +16,8 @@ import {
   scrollVirtualizerToStart,
   scrollVirtualizerToEnd,
   firstIndexAtOrAfter,
+  buildSameKeyNav,
+  buildTimeDividedRows,
 } from './timelineUtils';
 
 // Constructed with the local-time Date(year, month, day, ...) form (NOT ISO
@@ -300,5 +302,138 @@ describe('firstIndexAtOrAfter (cca0)', () => {
     const sparse: string[] = [];
     sparse[3] = 'd';
     expect(firstIndexAtOrAfter(sparse, 0, lookup)).toBe(1);
+  });
+});
+
+// y1rn: same-key skip-nav neighbour maps, shared by Claude (role label),
+// Codex (skipNavKey, null = no chain) and Cursor (row kind). Ported from
+// cursorRowNav.test.ts's buildCursorRowNav cases.
+describe('buildSameKeyNav', () => {
+  const keyOf = (s: string) => s;
+
+  it('links consecutive rows of the same key (next + prev)', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'assistant', 'user'], keyOf);
+    expect(next.get(0)).toBe(2);
+    expect(prev.get(2)).toBe(0);
+  });
+
+  it('chains three same-key rows pairwise', () => {
+    const { next, prev } = buildSameKeyNav(['tool', 'tool', 'tool'], keyOf);
+    expect(next.get(0)).toBe(1);
+    expect(next.get(1)).toBe(2);
+    expect(prev.get(2)).toBe(1);
+    expect(prev.get(1)).toBe(0);
+  });
+
+  it('keeps chains of different keys independent', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'assistant', 'tool', 'assistant', 'user'], keyOf);
+    expect(next.get(0)).toBe(4);
+    expect(prev.get(4)).toBe(0);
+    expect(next.get(1)).toBe(3);
+    expect(prev.get(3)).toBe(1);
+    expect(next.has(2)).toBe(false);
+    expect(prev.has(2)).toBe(false);
+  });
+
+  it('leaves a lone row with no neighbours', () => {
+    const { next, prev } = buildSameKeyNav(['user'], keyOf);
+    expect(next.size).toBe(0);
+    expect(prev.size).toBe(0);
+  });
+
+  it('gives the first of a chain no prev and the last no next', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'user'], keyOf);
+    expect(next.get(0)).toBe(1);
+    expect(prev.has(0)).toBe(false);
+    expect(prev.get(1)).toBe(0);
+    expect(next.has(1)).toBe(false);
+  });
+
+  it('skips rows whose key is null: no entries, and they do not break a chain', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'divider', 'user'], (s) =>
+      s === 'divider' ? null : s,
+    );
+    expect(next.get(0)).toBe(2);
+    expect(prev.get(2)).toBe(0);
+    expect(next.has(1)).toBe(false);
+    expect(prev.has(1)).toBe(false);
+  });
+
+  it('returns empty maps for no rows', () => {
+    const { next, prev } = buildSameKeyNav<string>([], keyOf);
+    expect(next.size).toBe(0);
+    expect(prev.size).toBe(0);
+  });
+});
+
+// y1rn: the one divider loop behind every provider's virtual rows. Ported from
+// the Cursor and Claude builder tests. Rows are { item, index } where `index`
+// is always the position in the array passed in.
+describe('buildTimeDividedRows', () => {
+  interface Row {
+    id: string;
+    ms?: number;
+  }
+  const at = (id: string, ms?: number): Row => ({ id, ms });
+  const build = (rows: Row[]) => buildTimeDividedRows(rows, (r) => r.ms);
+  const MIN = 60 * 1000;
+
+  it('injects a separator between items more than 5 minutes apart', () => {
+    const result = build([at('a', MAY_13_18_00), at('b', MAY_13_18_00 + 6 * MIN)]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'separator', 'item']);
+  });
+
+  it('does not inject a separator for items at most 5 minutes apart', () => {
+    const result = build([at('a', MAY_13_18_00), at('b', MAY_13_18_00 + TIME_GAP_THRESHOLD_MS)]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'item']);
+  });
+
+  it('does not inject a separator before the first item', () => {
+    expect(build([at('a', MAY_13_18_00)]).map((r) => r.type)).toEqual(['item']);
+  });
+
+  it('injects a separator across a calendar-day change even with a short gap', () => {
+    const result = build([
+      at('a', new Date(2026, 4, 13, 23, 59, 0).getTime()),
+      at('b', new Date(2026, 4, 14, 0, 1, 0).getTime()),
+    ]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'separator', 'item']);
+    const sep = result[1];
+    expect(sep?.type === 'separator' && sep.label).toMatch(/\w+day, May 14/);
+  });
+
+  it('compares against the last item that had a time, not the previous item', () => {
+    const result = build([
+      at('a', new Date(2026, 4, 13, 23, 59, 0).getTime()),
+      at('summary'),
+      at('b', new Date(2026, 4, 14, 0, 1, 0).getTime()),
+    ]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'item', 'separator', 'item']);
+  });
+
+  it('treats a leading timeless item as no boundary', () => {
+    const result = build([at('summary'), at('a', MAY_13_18_00)]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'item']);
+  });
+
+  it('injects no dividers when no item has a time', () => {
+    const result = build([at('a'), at('b'), at('c')]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'item', 'item']);
+  });
+
+  it('treats a NaN time as unknown', () => {
+    const result = build([at('a', MAY_13_18_00), at('bad', NaN), at('b', MAY_13_18_00 + MIN)]);
+    expect(result.map((r) => r.type)).toEqual(['item', 'item', 'item']);
+  });
+
+  it('tags each item row with its position in the input and the item itself', () => {
+    const rows = [at('a', MAY_13_18_00), at('b', MAY_13_18_00 + 1000), at('c', MAY_13_18_00 + 6 * MIN)];
+    const items = build(rows).flatMap((r) => (r.type === 'item' ? [r] : []));
+    expect(items.map((r) => r.index)).toEqual([0, 1, 2]);
+    expect(items.map((r) => r.item)).toEqual(rows);
+  });
+
+  it('returns no rows for no items', () => {
+    expect(build([])).toEqual([]);
   });
 });

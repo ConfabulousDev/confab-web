@@ -81,6 +81,26 @@ describe('codexAdapter', () => {
     expect(meta.sessionDate?.toISOString()).toBe('2026-05-13T01:00:00.000Z');
   });
 
+  it('computeMeta with a single timestamped line takes duration from the session bounds (D2)', () => {
+    const raw: RawCodexLine[] = [
+      rawLine(
+        '{"timestamp":"2026-05-13T01:05:00Z","type":"session_meta","payload":{"id":"x","model":"gpt-5-codex"}}',
+      ),
+    ];
+    const meta = codexAdapter.computeMeta([], raw, {
+      firstSeen: '2026-05-13T01:00:00Z',
+      lastSyncAt: '2026-05-13T01:10:00Z',
+    });
+    expect(meta.durationMs).toBe(10 * 60 * 1000);
+    expect(meta.sessionDate?.toISOString()).toBe('2026-05-13T01:05:00.000Z');
+  });
+
+  it('computeMeta leaves sessionDate undefined for an unparseable firstSeen', () => {
+    const meta = codexAdapter.computeMeta([], [], { firstSeen: 'garbage', lastSyncAt: null });
+    expect(meta.durationMs).toBeUndefined();
+    expect(meta.sessionDate).toBeUndefined();
+  });
+
   it('countCategories delegates to countCodexCategories', () => {
     const items = normalizeCodexLines([
       rawLine(

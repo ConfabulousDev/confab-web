@@ -17,6 +17,7 @@ import { AttachmentContent, AwaySummary, InformationalBanner } from '@/component
 import { formatCost, formatTokenCount, buildCostTooltip, normalizeClaudeUsage, computeMessageTokenSpeed, formatTokenSpeed, cacheWriteTotal } from '@/utils/tokenStats';
 import { claudeAdapter } from '@/providers/claudeAdapter';
 import { plural } from '@/utils/formatting';
+import { formatRowTime } from '@/components/transcript/timelineFormat';
 import { getClaudeRoleLabel, isUnknownClaudeMessage, isAwaySummaryMessage, isInformationalMessage } from '@/components/session/claudeCategories';
 import styles from './ClaudeTimelineMessage.module.css';
 
@@ -53,19 +54,6 @@ function getStyleClass(message: TranscriptLine): string {
     default:
       return message.type;
   }
-}
-
-/**
- * Format timestamp for display
- */
-function formatTimestamp(timestamp: string): string {
-  const date = new Date(timestamp);
-  return date.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
 }
 
 // CF-418: canonical `TokenUsage` (input/output/cacheWrite/cacheRead) now
@@ -258,9 +246,8 @@ function ClaudeTimelineMessage({ message, toolNameMap, previousMessage, isSelect
   const styleClass = getStyleClass(message);
   const roleLabel = getClaudeRoleLabel(message);
   // CF-574: a genuinely unrecognized message type renders an empty body — offer
-  // a "Report bug" affordance so the parser gap can be reported. Use
-  // the precise predicate (not roleLabel === 'Unknown', which also matches
-  // known-but-unlabeled types like `pr-link`).
+  // a "Report bug" affordance so the parser gap can be reported. Use the
+  // classifier-backed predicate, not the display label.
   const isUnknownMessage = isUnknownClaudeMessage(message);
   // `away_summary` and `informational` system rows render dedicated views
   // (AwaySummary / InformationalBanner) instead of plain content blocks — see
@@ -368,7 +355,7 @@ function ClaudeTimelineMessage({ message, toolNameMap, previousMessage, isSelect
           {/* et0r D14: redundant inside the agent's own thread (every row matches). */}
           {agentId && agentId !== activeThreadId && <span className={styles.agentBadge}>{agentId}</span>}
           {skillName && <span className={styles.skillBadge}>/{skillName}</span>}
-          {timestamp && <span className={styles.timestamp}>{formatTimestamp(timestamp)}</span>}
+          {timestamp && <span className={styles.timestamp}>{formatRowTime(timestamp)}</span>}
         </div>
         <div className={styles.headerRight}>
           {displayUsage && isCostMode && messageCost != null && (

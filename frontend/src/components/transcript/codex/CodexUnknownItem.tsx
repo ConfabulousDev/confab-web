@@ -11,7 +11,8 @@ import {
 import { computeKeyFingerprint } from '@/utils/reportUnknown';
 import ReportUnknownButton from '@/components/transcript/ReportUnknownButton';
 import UnknownRawDetails from '@/components/transcript/UnknownRawDetails';
-import { formatCodexTimestamp, stringifyForDisplay } from './codexFormat';
+import { stringifyForDisplay } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import RowActions from '../RowActions';
 import styles from './CodexDividers.module.css';
 
@@ -50,7 +51,7 @@ export default function CodexUnknownItem({
       searchQuery={searchQuery}
       isCurrentSearchMatch={isCurrentSearchMatch}
       summaryAside={
-        <span className={styles.unknownTimestamp}>{formatCodexTimestamp(item.timestamp)}</span>
+        <span className={styles.unknownTimestamp}>{formatRowTime(item.timestamp)}</span>
       }
       actions={
         <>

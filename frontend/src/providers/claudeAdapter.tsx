@@ -75,10 +75,7 @@ export const claudeAdapter: ClaudeAdapter = {
   },
 
   computeMeta(items, _raw, fallback) {
-    return computeSessionMeta(items, {
-      firstSeen: fallback.firstSeen ?? undefined,
-      lastSyncAt: fallback.lastSyncAt ?? undefined,
-    });
+    return computeSessionMeta(items, fallback);
   },
 
   useFilters() {
@@ -176,6 +173,7 @@ export const claudeAdapter: ClaudeAdapter = {
     sessionId,
     items,
     filteredItems,
+    visibleIndices,
     loading,
     error,
     targetId,
@@ -190,6 +188,7 @@ export const claudeAdapter: ClaudeAdapter = {
         error={error}
         filteredMessages={filteredItems}
         allMessages={items}
+        visibleIndices={visibleIndices}
         sessionId={sessionId}
         targetMessageUuid={targetId}
         isCostMode={isCostMode}

@@ -189,10 +189,11 @@ type ClaudeFilterKey =
 
 /**
  * The single Claude classifier (etfx): the chip a row belongs to, or null for a
- * noisy/unknown attachment subtype that no chip routes to. Counts, the filter
- * matcher, the unknown check and the deep-link reveal all dispatch through it,
- * so they can't drift. Precedence: away-summary before `system`; unknown types
- * fall through to `unknown`.
+ * noisy/unknown attachment subtype that no chip routes to. The unknown check
+ * reads it directly; counts, the filter matcher and the deep-link reveal go
+ * through `claudeFilterKeyOf`, which also drops empty-content rows, so they
+ * can't drift. Precedence: away-summary before `system`; unknown types fall
+ * through to `unknown`.
  */
 function claudeCategoryKeyOf(message: TranscriptLine): ClaudeFilterKey | null {
   if (isUserMessage(message)) return { cat: 'user', sub: categorizeUserMessage(message) };
@@ -220,7 +221,10 @@ function claudeFilterKeyOf(message: TranscriptLine): ClaudeFilterKey | null {
 }
 
 /**
- * Count messages in each category with hierarchical subcategories
+ * Count messages in each category with hierarchical subcategories. Counts only
+ * rows a chip can show (`claudeFilterKeyOf`), so a chip's count equals the rows
+ * it reveals: noise attachments and empty-content rows (e.g. an interrupted
+ * "\n\n" reply) are left out, not even counted toward the parent total.
  */
 export function countClaudeCategories(messages: TranscriptLine[]): ClaudeHierarchicalCounts {
   const counts: ClaudeHierarchicalCounts = {
@@ -244,8 +248,7 @@ export function countClaudeCategories(messages: TranscriptLine[]): ClaudeHierarc
   };
 
   for (const message of messages) {
-    // Noise attachments don't count, not even toward the parent total (CF-346 #11).
-    const key = claudeCategoryKeyOf(message);
+    const key = claudeFilterKeyOf(message);
     if (!key) continue;
     switch (key.cat) {
       case 'user':
@@ -293,6 +296,8 @@ export function getClaudeRoleLabel(message: TranscriptLine): string {
       return 'File Snapshot';
     case 'queue-operation':
       return 'Queue';
+    case 'pr-link':
+      return 'PR Link';
     default:
       return 'Unknown';
   }
@@ -300,10 +305,8 @@ export function getClaudeRoleLabel(message: TranscriptLine): string {
 
 /**
  * CF-574: true only when a message's type lands in the catch-all "unknown"
- * bucket — a genuine parser gap, NOT a known-but-unlabeled type such as
- * `pr-link` (which `getClaudeRoleLabel` also renders as "Unknown"). Mirrors the
- * flat-category fall-through in `claudeItemMatchesFilter` so the "Report this
- * message" affordance only appears on truly unrecognized rows.
+ * bucket of `claudeCategoryKeyOf` — a genuine parser gap, not a recognized
+ * type. The "Report this message" affordance only appears on these rows.
  */
 export function isUnknownClaudeMessage(message: TranscriptLine): boolean {
   return claudeCategoryKeyOf(message)?.cat === 'unknown';

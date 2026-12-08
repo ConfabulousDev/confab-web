@@ -3,7 +3,7 @@
 import type { CodexCompactedItem } from '@/types/codexRenderItem';
 import { renderTextWithHighlight } from '@/utils/renderHighlight';
 import { cx } from '@/utils/utils';
-import { formatCodexTimestamp } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import RowActions from '../RowActions';
 import styles from './CodexDividers.module.css';
 
@@ -55,7 +55,7 @@ export default function CodexCompactedDivider({
     <div className={className} data-kind="compacted">
       <span>{renderTextWithHighlight(label, searchQuery, isCurrentSearchMatch)}</span>
       <span className={styles.compactedTimestamp}>
-        {formatCodexTimestamp(item.timestamp)}
+        {formatRowTime(item.timestamp)}
       </span>
       {sessionId && (
         <RowActions

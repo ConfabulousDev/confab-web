@@ -15,6 +15,8 @@ interface ClaudeTranscriptPaneProps {
   error: string | null;
   filteredMessages: TranscriptLine[];
   allMessages: TranscriptLine[];
+  /** allMessages indices that pass the active filter; greys the timeline bar. */
+  visibleIndices?: Set<number>;
   sessionId: string;
   targetMessageUuid?: string;
   isCostMode: boolean;
@@ -31,6 +33,7 @@ export default function ClaudeTranscriptPane({
   error,
   filteredMessages,
   allMessages,
+  visibleIndices,
   sessionId,
   targetMessageUuid,
   isCostMode,
@@ -46,6 +49,7 @@ export default function ClaudeTranscriptPane({
     <ClaudeMessageTimeline
       messages={filteredMessages}
       allMessages={allMessages}
+      visibleIndices={visibleIndices}
       targetMessageUuid={targetMessageUuid}
       sessionId={sessionId}
       isCostMode={isCostMode}

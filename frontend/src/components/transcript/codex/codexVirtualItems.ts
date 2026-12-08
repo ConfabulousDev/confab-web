@@ -1,25 +1,20 @@
 // Pure builder for the Codex virtual-item layer (real items + injected
-// time-gap separators). Lives in its own file so it can be unit-tested
-// without spinning up the virtualizer, and so `CodexMessageTimeline.tsx`
-// satisfies react-refresh's "only-export-components" rule.
+// time-gap separators, from the shared `buildTimeDividedRows`). Lives in its
+// own file so it can be unit-tested without spinning up the virtualizer, and so
+// `CodexMessageTimeline.tsx` satisfies react-refresh's "only-export-components"
+// rule.
 //
 // Also hosts `skipNavKey` (CF-360): pure mapping from a render item to the
 // chain key used by next-of-same-kind / prev-of-same-kind navigation. Lives
 // here for testability.
 
 import type { CodexRenderItem } from '@/types/codexRenderItem';
-import { shouldShowDivider, formatDividerLabel } from '@/components/transcript/timelineUtils';
+import { buildTimeDividedRows } from '@/components/transcript/timelineUtils';
 
-/** Virtual-list item layer: real Codex items + injected time/day separators. */
+/** Virtual-list row layer: real Codex items + injected time/day separators. */
 type VirtualItem =
   | { type: 'item'; item: CodexRenderItem; index: number; isNewSpeaker: boolean }
   | { type: 'separator'; label: string };
-
-/** Epoch ms for a Codex item's timestamp, or `undefined` if unparseable. */
-function timestampMs(item: CodexRenderItem): number | undefined {
-  const ms = new Date(item.timestamp).getTime();
-  return Number.isNaN(ms) ? undefined : ms;
-}
 
 /**
  * Chain key for skip-to-next / skip-to-prev same-kind navigation (CF-360).
@@ -72,18 +67,10 @@ export function skipNavLabel(item: CodexRenderItem): string {
 }
 
 /**
- * Build the virtual-list layer from a render-item stream:
- *   - inject a divider before any item whose timestamp crossed a calendar
- *     day OR is >5min after the last item's (6h7m unifies the day-boundary
- *     and idle-gap dividers into one — see `shouldShowDivider`),
- *   - tag every item with `isNewSpeaker` per the speaker-continuity rule.
- *
- * The divider check compares against the last item that had a PARSEABLE
- * timestamp, not strictly the immediately-previous array element, so a
- * malformed timestamp doesn't silently swallow a real boundary (mirrors
- * Claude's last-known-timestamp fix for its timestamp-less `summary` lines —
- * Codex has no such lines today, but the same defensive comparison costs
- * nothing here).
+ * Build the virtual-list layer from a render-item stream: the shared
+ * divider-injected rows (`buildTimeDividedRows`, y1rn; an unparseable
+ * timestamp gets no divider and doesn't swallow a later boundary), with every
+ * item tagged `isNewSpeaker` per the speaker-continuity rule.
  *
  * Speaker rule: track the last user/assistant kind seen. Mark the current
  * item as newSpeaker iff its kind is user|assistant AND a previous speaker
@@ -94,31 +81,13 @@ export function skipNavLabel(item: CodexRenderItem): string {
  * content block, not a separate timeline item).
  */
 export function buildVirtualItems(items: CodexRenderItem[]): VirtualItem[] {
-  const out: VirtualItem[] = [];
   let lastSpeaker: 'user' | 'assistant' | null = null;
-  let lastKnownMs: number | undefined;
-
-  items.forEach((item, index) => {
-    const currentMs = timestampMs(item);
-    if (currentMs !== undefined) {
-      const { show, dayChanged } = shouldShowDivider(currentMs, lastKnownMs);
-      if (show) {
-        out.push({ type: 'separator', label: formatDividerLabel(currentMs, dayChanged) });
-      }
-      lastKnownMs = currentMs;
-    }
-
-    const isNewSpeaker =
-      (item.kind === 'user' || item.kind === 'assistant') &&
-      lastSpeaker !== null &&
-      lastSpeaker !== item.kind;
-
-    if (item.kind === 'user' || item.kind === 'assistant') {
-      lastSpeaker = item.kind;
-    }
-
-    out.push({ type: 'item', item, index, isNewSpeaker });
+  return buildTimeDividedRows(items, (item) => Date.parse(item.timestamp)).map((row) => {
+    if (row.type === 'separator') return row;
+    const kind = row.item.kind;
+    const isSpeaker = kind === 'user' || kind === 'assistant';
+    const isNewSpeaker = isSpeaker && lastSpeaker !== null && lastSpeaker !== kind;
+    if (isSpeaker) lastSpeaker = kind;
+    return { ...row, isNewSpeaker };
   });
-
-  return out;
 }

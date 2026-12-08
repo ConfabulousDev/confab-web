@@ -19,12 +19,14 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { cx } from '@/utils/utils';
 import {
   addCmdFListener,
+  buildSameKeyNav,
+  buildTimeDividedRows,
   firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
 } from '@/components/transcript/timelineUtils';
 import { useFirstVisibleIndex } from '@/components/transcript/useFirstVisibleIndex';
-import { formatCodexTimestamp } from '@/components/transcript/codex/codexFormat';
+import { formatRowTime } from '@/components/transcript/timelineFormat';
 import { TimeSeparator, ESTIMATED_TIME_TOOLTIP } from '@/components/transcript/TimeSeparator';
 import TimelineBar from '@/components/transcript/TimelineBar';
 import { useCursorSegmentLayout } from './cursorTimelineSegments';
@@ -34,12 +36,7 @@ import { renderTextWithHighlight } from '@/utils/renderHighlight';
 import RowActions from '@/components/transcript/RowActions';
 import type { CursorRenderItem } from './cursorCategories';
 import { attachCursorTimestamps } from '@/services/cursorTranscriptService';
-import { buildVirtualItems } from './cursorVirtualItems';
-import {
-  buildCursorRowNav,
-  cursorRowKindLabel,
-  buildCursorRowCopyText,
-} from './cursorRowNav';
+import { cursorRowKindLabel, buildCursorRowCopyText } from './cursorRowNav';
 import CursorContextSections from './CursorContextSections';
 import CursorMessageBody from './CursorMessageBody';
 import { extractCursorItemText } from './extractCursorItemText';
@@ -59,7 +56,7 @@ function EstimatedTime({ timestamp }: { timestamp?: string }) {
   return (
     <span className={styles.estimatedTime} title={ESTIMATED_TIME_TOOLTIP}>
       <span className={styles.estimatedTilde}>~</span>
-      {formatCodexTimestamp(timestamp)}
+      {formatRowTime(timestamp)}
     </span>
   );
 }
@@ -70,6 +67,10 @@ interface CursorTranscriptPaneProps {
   items: CursorRenderItem[];
   /** Post-filter render items — drives the row list. */
   filteredItems: CursorRenderItem[];
+  /** Indices into `items` that pass the active filter (SessionViewer's Set),
+   *  forwarded to the TimelineBar to grey fully filtered segments.
+   *  `undefined` = no greying. */
+  visibleIndices?: Set<number>;
   loading: boolean;
   error: string | null;
   /** Deep-link target, addressed by render-item id (synthetic line-based id). */
@@ -173,6 +174,7 @@ export default function CursorTranscriptPane({
   sessionId,
   items,
   filteredItems,
+  visibleIndices,
   loading,
   error,
   targetId,
@@ -206,12 +208,17 @@ export default function CursorTranscriptPane({
   );
 
   // 6h7m: virtual-list layer — filtered rows + injected day/idle-gap dividers
-  // (always `estimated`, since Cursor's timestamps are interpolated —
-  // Decision 8). Cursor previously had NO separator rows at all, so the
-  // filtered index WAS the virtual index everywhere; now that a divider can
-  // precede any row, every consumer that used to scroll to (or report) a raw
-  // filtered index must go through `filteredIndexToVirtualIndex` below.
-  const virtualItems = useMemo(() => buildVirtualItems(stampedFilteredItems), [stampedFilteredItems]);
+  // (shared `buildTimeDividedRows`, y1rn). With unknown bounds no row has a
+  // time, so no divider is injected. A divider can precede any row, so every
+  // consumer that scrolls to (or reports) a filtered index goes through
+  // `filteredIndexToVirtualIndex` below.
+  const virtualItems = useMemo(
+    () =>
+      buildTimeDividedRows(stampedFilteredItems, (it) =>
+        it.timestamp ? Date.parse(it.timestamp) : undefined,
+      ),
+    [stampedFilteredItems],
+  );
 
   const filteredIndexToVirtualIndex = useMemo(() => {
     const map = new Map<number, number>();
@@ -252,8 +259,8 @@ export default function CursorTranscriptPane({
   // jumps between visible rows only). Keyed by filtered index; `scrollToRow`
   // translates into virtualizer-space (6h7m: no longer 1:1 once dividers can
   // be injected).
-  const { nextOfSameKind, prevOfSameKind } = useMemo(
-    () => buildCursorRowNav(filteredItems),
+  const { next: nextOfSameKind, prev: prevOfSameKind } = useMemo(
+    () => buildSameKeyNav(filteredItems, (it) => it.kind),
     [filteredItems],
   );
 
@@ -282,19 +289,6 @@ export default function CursorTranscriptPane({
     items.forEach((item, idx) => map.set(item.id, idx));
     return map;
   }, [items]);
-
-  // zztp / CF-361 parity: the set of UNFILTERED indices whose item survives the
-  // active filter, so the bar greys out fully-filtered segments. `undefined`
-  // when nothing is filtered.
-  const visibleIndices = useMemo(() => {
-    if (filteredItems.length === items.length) return undefined;
-    const set = new Set<number>();
-    filteredItems.forEach((item) => {
-      const idx = idToUnfilteredIndex.get(item.id);
-      if (idx !== undefined) set.add(idx);
-    });
-    return set;
-  }, [items.length, filteredItems, idToUnfilteredIndex]);
 
   // The segment layout indexes the UNFILTERED stream, but the indicator tracks
   // the topmost visible FILTERED row — translate that row's id back to its
@@ -382,7 +376,7 @@ export default function CursorTranscriptPane({
             const slotStyle = { transform: `translateY(${virtualItem.start}px)` };
 
             // 6h7m: injected day/idle-gap divider — always `estimated` since
-            // Cursor's timestamps are interpolated, never real (Decision 8).
+            // Cursor's timestamps are interpolated, never real (Decision 8, D6).
             if (vi.type === 'separator') {
               return (
                 <div
@@ -392,7 +386,7 @@ export default function CursorTranscriptPane({
                   className={styles.slot}
                   style={slotStyle}
                 >
-                  <TimeSeparator label={vi.label} estimated={vi.estimated} />
+                  <TimeSeparator label={vi.label} estimated />
                 </div>
               );
             }

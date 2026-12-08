@@ -1,11 +1,9 @@
 // Helpers shared between all 4 transcript providers (Claude, Codex, Cursor,
-// OpenCode). Kept narrow: only decision/format/scroll logic with identical
-// semantics everywhere. Each provider's own `*VirtualItems.ts` builder owns the
-// loop that calls the divider helpers (6h7m), and each pane keeps its own index
-// translation and selection state around the scroll helpers (cca0) — this file
-// stays a function library, not a generic injection builder (see 6h7m's
-// Decision 5: forcing Codex's isNewSpeaker tracking or Claude's
-// allIndex/filteredIndex tagging through one shared shape wasn't worth it).
+// OpenCode): divider decision/labels, the divider-injecting row builder
+// (`buildTimeDividedRows`), same-key skip-nav maps, and the virtualized-scroll
+// helpers. Each pane keeps its own index translation and selection state around
+// the scroll helpers (cca0). OpenCode (frozen, zk9n) still runs its own divider
+// loop and skip-nav.
 
 import type { Virtualizer } from '@tanstack/react-virtual';
 
@@ -103,6 +101,45 @@ function formatTimeSeparator(ms: number): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/**
+ * y1rn: one virtual-list row. `index` is always the item's position in the
+ * array passed to `buildTimeDividedRows` (the pane's filtered list).
+ */
+type TimeDividedRow<T> =
+  | { type: 'item'; item: T; index: number }
+  | { type: 'separator'; label: string };
+
+/**
+ * y1rn: the virtual-list layer shared by the Claude, Codex and Cursor panes:
+ * every item as a row, with a divider row injected wherever
+ * `shouldShowDivider` fires (day change or idle gap, 6h7m).
+ *
+ * Each timed item is compared with the last item that HAD a time, not the
+ * immediately previous one (Decision 7), so a timeless item (Claude's
+ * `summary` lines; every Cursor row when the session bounds are unknown)
+ * never swallows a real boundary. `timeMsOf` returns epoch ms, or `undefined`
+ * (or NaN) when the item has no usable time.
+ */
+export function buildTimeDividedRows<T>(
+  items: readonly T[],
+  timeMsOf: (item: T) => number | undefined,
+): TimeDividedRow<T>[] {
+  const rows: TimeDividedRow<T>[] = [];
+  let lastKnownMs: number | undefined;
+
+  items.forEach((item, index) => {
+    const currentMs = timeMsOf(item);
+    if (currentMs !== undefined && !Number.isNaN(currentMs)) {
+      const { show, dayChanged } = shouldShowDivider(currentMs, lastKnownMs);
+      if (show) rows.push({ type: 'separator', label: formatDividerLabel(currentMs, dayChanged) });
+      lastKnownMs = currentMs;
+    }
+    rows.push({ type: 'item', item, index });
+  });
+
+  return rows;
 }
 
 /**
@@ -242,4 +279,39 @@ export function firstIndexAtOrAfter<T>(
     if (mapped !== undefined) return mapped;
   }
   return undefined;
+}
+
+/** y1rn: same-key skip-nav neighbour maps, keyed by position in `items`. */
+interface SameKeyNav {
+  /** position → position of the next item with the same key. */
+  next: Map<number, number>;
+  /** position → position of the previous item with the same key. */
+  prev: Map<number, number>;
+}
+
+/**
+ * y1rn: next-/prev-of-same-key maps for the row skip buttons. Items whose
+ * `keyOf` is null take no part (no entries, and they don't break a chain).
+ * An item with no same-key neighbour in a direction has no entry in that map,
+ * so the pane hides that button. Claude keys by role label, Codex by
+ * `skipNavKey`, Cursor by row kind.
+ */
+export function buildSameKeyNav<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string | null,
+): SameKeyNav {
+  const next = new Map<number, number>();
+  const prev = new Map<number, number>();
+  const lastSeenByKey = new Map<string, number>();
+  items.forEach((item, idx) => {
+    const key = keyOf(item);
+    if (key === null) return;
+    const prevIdx = lastSeenByKey.get(key);
+    if (prevIdx !== undefined) {
+      next.set(prevIdx, idx);
+      prev.set(idx, prevIdx);
+    }
+    lastSeenByKey.set(key, idx);
+  });
+  return { next, prev };
 }

@@ -22,20 +22,9 @@ import {
 import CursorFilterDropdown from '@/components/session/CursorFilterDropdown';
 import CursorTranscriptPane from '@/components/session/CursorTranscriptPane';
 import { DOCS_URL } from '@/utils/externalLinks';
+import { sessionMetaFromEpochs } from '@/utils/sessionMeta';
 import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
-import type { CursorAdapter, SessionMetaFallback, SessionMetaResult } from './types';
-
-// Cursor lines carry no timestamp, so session timing always comes from the
-// session-level firstSeen/lastSyncAt fallback.
-function cursorSessionMeta(fallback: SessionMetaFallback): SessionMetaResult {
-  const start = fallback.firstSeen ? Date.parse(fallback.firstSeen) : NaN;
-  const end = fallback.lastSyncAt ? Date.parse(fallback.lastSyncAt) : NaN;
-  return {
-    durationMs:
-      !Number.isNaN(start) && !Number.isNaN(end) && end > start ? end - start : undefined,
-    sessionDate: !Number.isNaN(start) ? new Date(start) : undefined,
-  };
-}
+import type { CursorAdapter } from './types';
 
 export const cursorAdapter: CursorAdapter = {
   id: 'cursor',
@@ -50,8 +39,10 @@ export const cursorAdapter: CursorAdapter = {
     return extractCursorModel();
   },
 
+  // Cursor lines carry no timestamp, so timing always comes from the
+  // session-level firstSeen/lastSyncAt fallback.
   computeMeta(_items, _raw, fallback) {
-    return cursorSessionMeta(fallback);
+    return sessionMetaFromEpochs([], fallback);
   },
 
   useFilters() {
@@ -106,16 +97,27 @@ export const cursorAdapter: CursorAdapter = {
     );
   },
 
-  // The pane derives its own greying from items vs filteredItems (zztp) and has
-  // no cost rail, so it ignores the contract's visibleIndices / isCostMode. It
-  // reads firstSeen/lastSyncAt to estimate per-row timestamps (ce79), which also
-  // size the timeline minimap.
-  TranscriptPane({ sessionId, items, filteredItems, loading, error, targetId, firstSeen, lastSyncAt }) {
+  // The pane has no cost rail, so it ignores the contract's isCostMode. It
+  // forwards visibleIndices to grey the timeline minimap (zztp), and reads
+  // firstSeen/lastSyncAt to estimate per-row timestamps (ce79), which also size
+  // the minimap.
+  TranscriptPane({
+    sessionId,
+    items,
+    filteredItems,
+    visibleIndices,
+    loading,
+    error,
+    targetId,
+    firstSeen,
+    lastSyncAt,
+  }) {
     return (
       <CursorTranscriptPane
         sessionId={sessionId}
         items={items}
         filteredItems={filteredItems}
+        visibleIndices={visibleIndices}
         loading={loading}
         error={error}
         targetId={targetId}

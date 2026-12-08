@@ -62,7 +62,9 @@ interface TranscriptPaneProps<TItem> {
   sessionId: string;
   items: TItem[];
   filteredItems: TItem[];
-  /** Always provided. Claude pane ignores; Codex pane reads for the timeline bar. */
+  /** Indices into `items` that pass the active filter. Always provided by
+   *  SessionViewer; the Claude, Codex and Cursor panes forward it to the
+   *  timeline bar to grey fully filtered segments (OpenCode ignores it). */
   visibleIndices: Set<number>;
   loading: boolean;
   error: string | null;

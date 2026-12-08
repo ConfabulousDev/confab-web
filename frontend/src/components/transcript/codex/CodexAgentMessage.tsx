@@ -5,7 +5,7 @@
 
 import type { CodexAgentMessageItem } from '@/types/codexRenderItem';
 import { cx } from '@/utils/utils';
-import { formatCodexTimestamp } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import CodexMessageBody from './CodexMessageBody';
 import CodexMessageImages from './CodexMessageImages';
 import RowActions from '../RowActions';
@@ -55,7 +55,7 @@ export default function CodexAgentMessage({
         <span className={styles.agentRoute}>
           {item.author} → {item.recipient}
         </span>
-        <span className={styles.timestamp}>{formatCodexTimestamp(item.timestamp)}</span>
+        <span className={styles.timestamp}>{formatRowTime(item.timestamp)}</span>
         {sessionId && (
           <RowActions
             sessionId={sessionId}

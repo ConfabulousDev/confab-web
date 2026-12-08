@@ -12,7 +12,7 @@ import {
 } from '@/utils/tokenStats';
 import { codexAdapter } from '@/providers/codexAdapter';
 import { cx } from '@/utils/utils';
-import { formatCodexTimestamp } from './codexFormat';
+import { formatRowTime } from '../timelineFormat';
 import CodexMessageBody from './CodexMessageBody';
 import CodexMessageImages from './CodexMessageImages';
 import RowActions from '../RowActions';
@@ -113,7 +113,7 @@ export default function CodexAssistantMessage({
           {item.phase === 'commentary' ? 'Assistant (commentary)' : 'Assistant'}
         </span>
         <span className={styles.modelBadge}>{item.model}</span>
-        <span className={styles.timestamp}>{formatCodexTimestamp(item.timestamp)}</span>
+        <span className={styles.timestamp}>{formatRowTime(item.timestamp)}</span>
         {costBadges && (
           <>
             <span className={styles.costBadge} title={costBadges.tooltip}>

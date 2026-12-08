@@ -1,16 +1,5 @@
 // Shared formatting helpers for Codex transcript rendering.
 
-/** Format an ISO timestamp into a short time-of-day for per-message rows. */
-export function formatCodexTimestamp(timestamp: string): string {
-  const date = new Date(timestamp);
-  return date.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
-}
-
 /** Format a duration in milliseconds as `Ns` or `M:SS` for turn separators. */
 export function formatDurationMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`;

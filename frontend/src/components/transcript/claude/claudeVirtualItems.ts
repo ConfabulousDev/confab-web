@@ -1,63 +1,44 @@
-// Pure builder for the Claude virtual-item layer (real messages + injected
-// time/day separators). Extracted from ClaudeMessageTimeline.tsx (6h7m) to
-// mirror codexVirtualItems.ts: unit-testable without spinning up the
-// virtualizer, and keeps ClaudeMessageTimeline.tsx react-refresh-clean.
+// Pure builder for the Claude virtual-row layer (real messages + injected
+// time/day separators). Extracted from ClaudeMessageTimeline.tsx (6h7m) so it
+// is unit-testable without the virtualizer and keeps ClaudeMessageTimeline.tsx
+// react-refresh-clean. y1rn: the divider loop is the shared
+// `buildTimeDividedRows`; this file only adds Claude's `allIndex`.
 
 import type { TranscriptLine } from '@/types';
-import { shouldShowDivider, formatDividerLabel } from '@/components/transcript/timelineUtils';
+import { buildTimeDividedRows } from '@/components/transcript/timelineUtils';
 
-/** Virtual-list item layer: real messages + injected time/day separators. */
-export type VirtualItem =
-  | { type: 'message'; message: TranscriptLine; index: number; filteredIndex: number }
+/**
+ * A Claude virtual-list row. `index` is the message's position in the
+ * filtered `messages` (search, skip-nav, previous message); `allIndex` is its
+ * position in `allMessages` (selection, hover, cost badges, deep links, and
+ * the TimelineBar / CostBar segments).
+ */
+export type ClaudeRow =
+  | { type: 'item'; item: TranscriptLine; index: number; allIndex: number }
   | { type: 'separator'; label: string };
 
 /**
  * Epoch ms for a `TranscriptLine`'s timestamp, or `undefined` if it has none.
  * Only some `TranscriptLine` variants carry `timestamp` (e.g. `summary` lines
- * do not — see `SummaryMessageSchema`), so callers must guard with `in`.
+ * do not — see `SummaryMessageSchema`), so guard with `in`.
  */
 function timestampMs(message: TranscriptLine): number | undefined {
   if (!('timestamp' in message) || typeof message.timestamp !== 'string') return undefined;
-  const ms = new Date(message.timestamp).getTime();
-  return Number.isNaN(ms) ? undefined : ms;
+  return Date.parse(message.timestamp);
 }
 
 /**
- * Build the virtual-list layer: filtered messages + an injected divider row
- * wherever the shared `shouldShowDivider` predicate fires (day change OR
- * >5min gap — 6h7m unifies the day-boundary and idle-gap dividers into one).
- *
- * Compares each timestamped message against the last message that HAD a
- * timestamp, not simply the immediately-previous array element (Decision 7),
- * so a timestamp-less line (e.g. Claude's `summary`) sitting between two real
- * timestamps doesn't silently swallow a real day/gap boundary.
- *
- * `messageToAllIndex` maps a message to its index in the (unfiltered)
- * `allMessages` array, for `TimelineBar` compatibility — mirrors the caller's
- * pre-extraction behavior.
+ * Build the Claude rows: the shared divider-injected rows over the filtered
+ * `messages`, each tagged with its `allMessages` index from
+ * `messageToAllIndex` (falling back to the filtered position).
  */
-export function buildVirtualItems(
+export function buildClaudeRows(
   messages: TranscriptLine[],
   messageToAllIndex: Map<TranscriptLine, number>,
-): VirtualItem[] {
-  const items: VirtualItem[] = [];
-  let lastKnownMs: number | undefined;
-
-  messages.forEach((message, filteredIndex) => {
-    const currentMs = timestampMs(message);
-
-    if (currentMs !== undefined) {
-      const { show, dayChanged } = shouldShowDivider(currentMs, lastKnownMs);
-      if (show) {
-        items.push({ type: 'separator', label: formatDividerLabel(currentMs, dayChanged) });
-      }
-      lastKnownMs = currentMs;
-    }
-
-    // Use allMessages index for TimelineBar compatibility.
-    const allIndex = messageToAllIndex.get(message) ?? filteredIndex;
-    items.push({ type: 'message', message, index: allIndex, filteredIndex });
-  });
-
-  return items;
+): ClaudeRow[] {
+  return buildTimeDividedRows(messages, timestampMs).map((row) =>
+    row.type === 'item'
+      ? { ...row, allIndex: messageToAllIndex.get(row.item) ?? row.index }
+      : row,
+  );
 }

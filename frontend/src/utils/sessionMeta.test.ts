@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeSessionMeta } from './sessionMeta';
+import { computeSessionMeta, sessionMetaFromEpochs } from './sessionMeta';
 import type { TranscriptLine, UserMessage, AssistantMessage } from '@/types';
 
 // Helper to create a minimal user message with a timestamp
@@ -80,8 +80,7 @@ describe('computeSessionMeta', () => {
 
       // Should find min and max correctly regardless of order
       expect(result.durationMs).toBe(20 * 60 * 1000);
-      expect(result.firstTimestamp).toBe(new Date('2024-01-15T10:00:00Z').getTime());
-      expect(result.lastTimestamp).toBe(new Date('2024-01-15T10:20:00Z').getTime());
+      expect(result.sessionDate?.toISOString()).toBe('2024-01-15T10:00:00.000Z');
     });
 
     it('returns undefined duration for single message', () => {
@@ -99,8 +98,7 @@ describe('computeSessionMeta', () => {
       const result = computeSessionMeta([], {});
 
       expect(result.durationMs).toBeUndefined();
-      expect(result.firstTimestamp).toBeUndefined();
-      expect(result.lastTimestamp).toBeUndefined();
+      expect(result.sessionDate).toBeUndefined();
     });
 
     it('ignores non-user/assistant message types', () => {
@@ -125,6 +123,16 @@ describe('computeSessionMeta', () => {
   });
 
   describe('fallback to session metadata', () => {
+    it('falls back to session bounds for duration when there is a single message (D2)', () => {
+      const result = computeSessionMeta([createUserMessage('2024-01-15T10:00:00Z')], {
+        firstSeen: '2024-01-15T09:00:00Z',
+        lastSyncAt: '2024-01-15T10:00:00Z',
+      });
+
+      expect(result.durationMs).toBe(60 * 60 * 1000);
+      expect(result.sessionDate?.toISOString()).toBe('2024-01-15T10:00:00.000Z');
+    });
+
     it('falls back to session timestamps when no messages', () => {
       const result = computeSessionMeta([], {
         firstSeen: '2024-01-15T09:00:00Z',
@@ -182,6 +190,12 @@ describe('computeSessionMeta', () => {
       expect(result.sessionDate?.toISOString()).toBe('2024-01-15T09:00:00.000Z');
     });
 
+    it('returns undefined sessionDate when firstSeen is unparseable', () => {
+      const result = computeSessionMeta([], { firstSeen: 'not-a-date' });
+
+      expect(result.sessionDate).toBeUndefined();
+    });
+
     it('returns undefined sessionDate when no data available', () => {
       const result = computeSessionMeta([], {});
 
@@ -219,5 +233,83 @@ describe('computeSessionMeta', () => {
       // Session date should be the original start
       expect(result.sessionDate?.toISOString()).toBe('2024-01-14T10:00:00.000Z');
     });
+  });
+});
+
+// y1rn: the one epoch → meta rule every adapter shares (Claude, Codex, Cursor).
+describe('sessionMetaFromEpochs', () => {
+  const T0 = Date.parse('2026-05-13T01:00:00Z');
+  const MIN = 60 * 1000;
+  const bounds = { firstSeen: '2026-05-13T00:00:00Z', lastSyncAt: '2026-05-13T02:00:00Z' };
+
+  it('spans the earliest to latest epoch, in any order', () => {
+    const meta = sessionMetaFromEpochs([T0 + 10 * MIN, T0, T0 + 5 * MIN], bounds);
+    expect(meta.durationMs).toBe(10 * MIN);
+    expect(meta.sessionDate?.getTime()).toBe(T0);
+  });
+
+  it('accepts any iterable of epochs', () => {
+    function* gen() {
+      yield T0;
+      yield T0 + MIN;
+    }
+    expect(sessionMetaFromEpochs(gen(), {}).durationMs).toBe(MIN);
+  });
+
+  it('with no epochs, uses the session bounds for duration and date', () => {
+    const meta = sessionMetaFromEpochs([], bounds);
+    expect(meta.durationMs).toBe(2 * 60 * MIN);
+    expect(meta.sessionDate?.toISOString()).toBe('2026-05-13T00:00:00.000Z');
+  });
+
+  it('with one epoch, takes the date from it and the duration from the session bounds (D2)', () => {
+    const meta = sessionMetaFromEpochs([T0], bounds);
+    expect(meta.durationMs).toBe(2 * 60 * MIN);
+    expect(meta.sessionDate?.getTime()).toBe(T0);
+  });
+
+  it('treats repeated copies of one epoch as a single epoch', () => {
+    const meta = sessionMetaFromEpochs([T0, T0, T0], bounds);
+    expect(meta.durationMs).toBe(2 * 60 * MIN);
+  });
+
+  it('ignores NaN epochs', () => {
+    const meta = sessionMetaFromEpochs([NaN, T0, NaN, T0 + MIN], {});
+    expect(meta.durationMs).toBe(MIN);
+    expect(meta.sessionDate?.getTime()).toBe(T0);
+  });
+
+  it('with only NaN epochs, falls back to the session bounds', () => {
+    expect(sessionMetaFromEpochs([NaN], bounds).durationMs).toBe(2 * 60 * MIN);
+  });
+
+  it('leaves duration undefined for one epoch and no bounds', () => {
+    const meta = sessionMetaFromEpochs([T0], {});
+    expect(meta.durationMs).toBeUndefined();
+    expect(meta.sessionDate?.getTime()).toBe(T0);
+  });
+
+  it('leaves duration undefined when a bound is missing or null', () => {
+    expect(sessionMetaFromEpochs([], { firstSeen: bounds.firstSeen }).durationMs).toBeUndefined();
+    expect(
+      sessionMetaFromEpochs([], { firstSeen: bounds.firstSeen, lastSyncAt: null }).durationMs,
+    ).toBeUndefined();
+  });
+
+  it('leaves duration undefined when a bound is unparseable', () => {
+    const meta = sessionMetaFromEpochs([], { firstSeen: 'garbage', lastSyncAt: bounds.lastSyncAt });
+    expect(meta.durationMs).toBeUndefined();
+    expect(meta.sessionDate).toBeUndefined();
+  });
+
+  it('leaves duration undefined when the bounds are inverted or equal', () => {
+    const inverted = { firstSeen: bounds.lastSyncAt, lastSyncAt: bounds.firstSeen };
+    expect(sessionMetaFromEpochs([], inverted).durationMs).toBeUndefined();
+    const equal = { firstSeen: bounds.firstSeen, lastSyncAt: bounds.firstSeen };
+    expect(sessionMetaFromEpochs([], equal).durationMs).toBeUndefined();
+  });
+
+  it('returns nothing with no epochs and no bounds', () => {
+    expect(sessionMetaFromEpochs([], {})).toEqual({ durationMs: undefined, sessionDate: undefined });
   });
 });
