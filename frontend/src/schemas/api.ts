@@ -6,6 +6,18 @@ import { z } from 'zod';
 // Common Schemas
 // ============================================================================
 
+/**
+ * Money amount as a decimal string. Every backend money writer is
+ * `decimal.String()` / `StringFixed(2)`, so no exponent, no sign other than a
+ * leading '-', and no bare '.'. Use for every `*_usd` / cost field (t9d8).
+ */
+export const DecimalStringSchema = z.string().regex(/^-?\d+(\.\d+)?$/, { message: 'Invalid decimal' });
+
+/** Per-key success/error counts (tools, agents, skills; session and trends cards). */
+const SuccessErrorStatsSchema = z.object({
+  success: z.number(),
+  errors: z.number(),
+});
 
 const GitInfoSchema = z.object({
   repo_url: z.string().optional(),
@@ -47,7 +59,7 @@ const SessionSchema = z.object({
   git_branch: z.string().nullable().optional(),
   github_prs: z.array(z.string()).nullable().optional(), // Linked GitHub PR URLs (e.g., ["https://github.com/org/repo/pull/123"])
   github_commits: z.array(z.string()).nullable().optional(), // Linked GitHub commit SHAs (latest first)
-  estimated_cost_usd: z.string().nullable().optional(), // Estimated API cost from analytics
+  estimated_cost_usd: DecimalStringSchema.nullable().optional(), // Estimated API cost from analytics
   is_owner: z.boolean(),
   access_type: z.enum(['owner', 'private_share', 'system_share']),
   shared_by_email: z.string().nullable().optional(),
@@ -120,6 +132,65 @@ export const UserSchema = z.object({
   is_admin: z.boolean().optional(),
 });
 
+// GET /api/v1/auth/config (public). Lenient by design: the app falls back to
+// SaaS-features-off defaults, so a missing block is tolerated rather than
+// failing the whole config (backend api/auth_config.go).
+const AuthProviderSchema = z.object({
+  name: z.string(), // "github", "google", "oidc", "password"
+  display_name: z.string(),
+  login_url: z.string(),
+});
+
+const AuthFeaturesSchema = z.object({
+  shares_enabled: z.boolean().optional(),
+  saas_footer_enabled: z.boolean().optional(),
+  org_analytics_enabled: z.boolean().optional(),
+  password_auth_enabled: z.boolean().optional(),
+  smart_recap_enabled: z.boolean().optional(),
+  support_email: z.string().optional(),
+});
+
+const AuthVersionSchema = z.object({
+  current: z.string().optional(),
+  latest: z.string().optional(),
+  latest_url: z.string().optional(),
+  update_available: z.boolean().optional(),
+  // An unknown future severity is dropped instead of failing the config.
+  update_severity: z.enum(['available', 'recommended']).optional().catch(undefined),
+  update_check_disabled: z.boolean().optional(),
+  update_check_failed: z.boolean().optional(),
+});
+
+export const AuthConfigSchema = z.object({
+  providers: z.array(AuthProviderSchema).default([]),
+  features: AuthFeaturesSchema.optional(),
+  version: AuthVersionSchema.optional(),
+});
+export type AuthProvider = z.infer<typeof AuthProviderSchema>;
+export type AuthConfig = z.infer<typeof AuthConfigSchema>;
+
+// ============================================================================
+// Pricing Schemas
+// ============================================================================
+
+// Per-million-token rates for one model family (mirrors tokenStats ModelPricing).
+const ModelPricingSchema = z.object({
+  input: z.number(),
+  output: z.number(),
+  cacheWrite: z.number(),
+  cacheWrite1h: z.number(),
+  cacheRead: z.number(),
+});
+
+// GET /api/v1/pricing (public). Provider keys are deliberately plain strings:
+// Zod 4's z.record(z.enum(...)) is exhaustive, so it would reject the real
+// cursor-less table and every cost would bill $0. fetchPricing drops unknown
+// providers and fills missing ones with {}.
+export const PricingResponseSchema = z.object({
+  pricing: z.record(z.string(), z.record(z.string(), ModelPricingSchema)).optional(),
+});
+export type PricingResponse = z.infer<typeof PricingResponseSchema>;
+
 // ============================================================================
 // API Key Schemas
 // ============================================================================
@@ -186,16 +257,16 @@ const TokensV2ModelSchema = z.object({
   cache_read: z.number(),
   cache_write: z.number(),
   reasoning: z.number(),
-  cost_usd: z.string().refine((s) => /^-?\d+(\.\d+)?$/.test(s), { message: 'Invalid decimal' }),
+  cost_usd: DecimalStringSchema,
 });
 
 const TokensV2ProviderSchema = z.object({
-  cost_usd: z.string().refine((s) => /^-?\d+(\.\d+)?$/.test(s), { message: 'Invalid decimal' }),
+  cost_usd: DecimalStringSchema,
   models: z.record(z.string(), TokensV2ModelSchema),
 });
 
 const TokensV2CardDataSchema = z.object({
-  total_cost_usd: z.string().refine((s) => /^-?\d+(\.\d+)?$/.test(s), { message: 'Invalid decimal' }),
+  total_cost_usd: DecimalStringSchema,
   total_input: z.number(),
   total_output: z.number(),
   by_provider: z.record(z.string(), TokensV2ProviderSchema),
@@ -228,14 +299,9 @@ const SessionCardDataSchema = z.object({
   compaction_avg_time_ms: z.number().nullable().optional(),
 });
 
-const ToolStatsSchema = z.object({
-  success: z.number(),
-  errors: z.number(),
-});
-
 const ToolsCardDataSchema = z.object({
   total_calls: z.number(),
-  tool_stats: z.record(z.string(), ToolStatsSchema),
+  tool_stats: z.record(z.string(), SuccessErrorStatsSchema),
   error_count: z.number(),
 });
 
@@ -259,24 +325,12 @@ const ConversationCardDataSchema = z.object({
   assistant_utilization_pct: z.number().nullable().optional(),
 });
 
-// Agent stats: per-agent-type success/error counts (same structure as ToolStats)
-const AgentStatsSchema = z.object({
-  success: z.number(),
-  errors: z.number(),
-});
-
-// Skill stats: per-skill success/error counts (same structure as AgentStats)
-const SkillStatsSchema = z.object({
-  success: z.number(),
-  errors: z.number(),
-});
-
 // Combined Agents and Skills card: unified view of both agent and skill invocations
 const AgentsAndSkillsCardDataSchema = z.object({
   agent_invocations: z.number(),
   skill_invocations: z.number(),
-  agent_stats: z.record(z.string(), AgentStatsSchema),
-  skill_stats: z.record(z.string(), SkillStatsSchema),
+  agent_stats: z.record(z.string(), SuccessErrorStatsSchema),
+  skill_stats: z.record(z.string(), SuccessErrorStatsSchema),
 });
 
 // Redactions card: tracks [REDACTED:TYPE] markers in transcript
@@ -294,7 +348,7 @@ const WorkflowRunSchema = z.object({
   output_tokens: z.number(),
   cache_creation: z.number(),
   cache_read: z.number(),
-  estimated_usd: z.string(), // Decimal as string for precision
+  estimated_usd: DecimalStringSchema,
   succeeded_agents: z.number(), // From journal result-line presence
   has_journal: z.boolean(), // False when no journal.jsonl → status omitted
   duration_ms: z.number(), // Activity span across the run's agent files
@@ -386,10 +440,10 @@ const TrendsOverviewCardSchema = z.object({
 
 const DailyCostPointSchema = z.object({
   date: z.string(),     // YYYY-MM-DD
-  cost_usd: z.string(), // Decimal as string — cross-provider total for the day
+  cost_usd: DecimalStringSchema, // cross-provider total for the day
   // Per-provider cost breakdown for the day, keyed by canonical provider id.
   // `.default({})` keeps older wire payloads (single-series chart era) parseable.
-  per_provider: z.record(z.string(), z.string()).default({}),
+  per_provider: z.record(z.string(), DecimalStringSchema).default({}),
 });
 
 // CF-435: per-provider tokens/cost breakdown. Backend always populates this
@@ -401,7 +455,7 @@ const TrendsTokensPerProviderSchema = z.object({
   total_output_tokens: z.number(),
   total_cache_creation_tokens: z.number(),
   total_cache_read_tokens: z.number(),
-  total_cost_usd: z.string(),
+  total_cost_usd: DecimalStringSchema,
 });
 
 const TrendsTokensCardSchema = z.object({
@@ -409,7 +463,7 @@ const TrendsTokensCardSchema = z.object({
   total_output_tokens: z.number(),
   total_cache_creation_tokens: z.number(),
   total_cache_read_tokens: z.number(),
-  total_cost_usd: z.string(),
+  total_cost_usd: DecimalStringSchema,
   daily_costs: z.array(DailyCostPointSchema),
   // `.default({})` keeps older backends (no per_provider field) parseable.
   per_provider: z.record(z.string(), TrendsTokensPerProviderSchema).default({}),
@@ -432,15 +486,10 @@ const TrendsActivityCardSchema = z.object({
   daily_session_counts: z.array(DailySessionCountSchema),
 });
 
-const TrendsToolStatsSchema = z.object({
-  success: z.number(),
-  errors: z.number(),
-});
-
 const TrendsToolsCardSchema = z.object({
   total_calls: z.number(),
   total_errors: z.number(),
-  tool_stats: z.record(z.string(), TrendsToolStatsSchema),
+  tool_stats: z.record(z.string(), SuccessErrorStatsSchema),
 });
 
 const DailyUtilizationPointSchema = z.object({
@@ -452,28 +501,18 @@ const TrendsUtilizationCardSchema = z.object({
   daily_utilization: z.array(DailyUtilizationPointSchema),
 });
 
-const TrendsAgentStatsSchema = z.object({
-  success: z.number(),
-  errors: z.number(),
-});
-
-const TrendsSkillStatsSchema = z.object({
-  success: z.number(),
-  errors: z.number(),
-});
-
 const TrendsAgentsAndSkillsCardSchema = z.object({
   total_agent_invocations: z.number(),
   total_skill_invocations: z.number(),
-  agent_stats: z.record(z.string(), TrendsAgentStatsSchema),
-  skill_stats: z.record(z.string(), TrendsSkillStatsSchema),
+  agent_stats: z.record(z.string(), SuccessErrorStatsSchema),
+  skill_stats: z.record(z.string(), SuccessErrorStatsSchema),
 });
 
 const TopSessionItemSchema = z.object({
   id: z.string(),
   title: z.string(),
   provider: z.string(),
-  estimated_cost_usd: z.string(),
+  estimated_cost_usd: DecimalStringSchema,
   duration_ms: z.number().nullable().optional(),
   git_repo: z.string().nullable().optional(),
 });
@@ -489,7 +528,7 @@ const TrendsTopSessionsCardSchema = z.object({
 const TrendsCostByModelRowSchema = z.object({
   model: z.string(),
   provider: z.string(),
-  cost_usd: z.string(),
+  cost_usd: DecimalStringSchema,
   pct_of_total: z.number(),
   input: z.number(),
   output: z.number(),
@@ -517,17 +556,17 @@ const TrendsCostDistributionBucketSchema = z.object({
   lo: z.number(),
   hi: z.number().nullable(),
   session_count: z.number(),
-  total_usd: z.string(),
+  total_usd: DecimalStringSchema,
 });
 
 // Summary stats of the per-data-point cost values (decimal strings): p50/p90/p99
 // percentiles plus the arithmetic mean (`avg`). The whole object is null when there
 // are no data points.
 const TrendsCostDistributionStatsSchema = z.object({
-  p50: z.string(),
-  p90: z.string(),
-  p99: z.string(),
-  avg: z.string(),
+  p50: DecimalStringSchema,
+  p90: DecimalStringSchema,
+  p99: DecimalStringSchema,
+  avg: DecimalStringSchema,
 });
 
 const TrendsCostDistributionCardSchema = z.object({
@@ -654,11 +693,11 @@ const OrgUserInfoSchema = z.object({
 const OrgUserAnalyticsSchema = z.object({
   user: OrgUserInfoSchema,
   session_count: z.number(),
-  total_cost_usd: z.string(),
+  total_cost_usd: DecimalStringSchema,
   total_duration_ms: z.number(),
   total_assistant_time_ms: z.number(),
   total_user_time_ms: z.number(),
-  avg_cost_usd: z.string(),
+  avg_cost_usd: DecimalStringSchema,
   avg_duration_ms: z.number().nullable().optional(),
   avg_assistant_time_ms: z.number().nullable().optional(),
   avg_user_time_ms: z.number().nullable().optional(),

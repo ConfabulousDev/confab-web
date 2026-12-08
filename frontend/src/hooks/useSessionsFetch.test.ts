@@ -111,10 +111,9 @@ describe('useSessionsFetch', () => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(sessionsAPI.list).toHaveBeenCalledWith({
-      repo: 'confab-web',
-      branch: 'main',
-    });
+    // Wire serialization lives in sessionsAPI.list (services/api.test.ts);
+    // the hook hands over the filters and the current cursor.
+    expect(sessionsAPI.list).toHaveBeenCalledWith(filters, '', { signal: expect.any(AbortSignal) });
   });
 
   // xtrf: admin "All sessions" toggle
@@ -125,7 +124,11 @@ describe('useSessionsFetch', () => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(sessionsAPI.list).toHaveBeenCalledWith({ scope: 'all' });
+    expect(sessionsAPI.list).toHaveBeenCalledWith(
+      { ...defaultFilters, scope: 'all' },
+      '',
+      { signal: expect.any(AbortSignal) },
+    );
   });
 
   it('refetches with scope=all when the scope toggles on', async () => {
@@ -136,11 +139,15 @@ describe('useSessionsFetch', () => {
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
-    expect(sessionsAPI.list).toHaveBeenLastCalledWith(undefined);
+    expect(sessionsAPI.list).toHaveBeenLastCalledWith(defaultFilters, '', { signal: expect.any(AbortSignal) });
 
     rerender({ filters: { ...defaultFilters, scope: 'all' } });
     await waitFor(() => {
-      expect(sessionsAPI.list).toHaveBeenLastCalledWith({ scope: 'all' });
+      expect(sessionsAPI.list).toHaveBeenLastCalledWith(
+        { ...defaultFilters, scope: 'all' },
+        '',
+        { signal: expect.any(AbortSignal) },
+      );
     });
   });
 
@@ -203,5 +210,23 @@ describe('useSessionsFetch', () => {
     // On first page with no more results
     expect(result.current.hasMore).toBe(false);
     expect(result.current.canGoPrev).toBe(false);
+  });
+
+  it('aborts the in-flight request when a newer fetch starts', async () => {
+    const { result, rerender } = renderHook(
+      ({ filters }: { filters: SessionFilters }) => useSessionsFetch(filters),
+      { initialProps: { filters: defaultFilters } },
+    );
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    const firstSignal = vi.mocked(sessionsAPI.list).mock.calls[0]?.[2]?.signal;
+
+    rerender({ filters: { ...defaultFilters, repos: ['a/b'] } });
+    await waitFor(() => {
+      expect(sessionsAPI.list).toHaveBeenCalledTimes(2);
+    });
+
+    expect(firstSignal?.aborted).toBe(true);
   });
 });

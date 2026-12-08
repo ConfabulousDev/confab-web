@@ -1,3 +1,4 @@
+import { authAPI } from '@/services/api';
 import type { AppConfig } from './AppConfigContext';
 import { defaultAppConfig, defaultVersionInfo } from './appConfigDefaults';
 
@@ -7,27 +8,27 @@ export async function fetchConfigWithRetry(): Promise<AppConfig> {
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      const res = await fetch('/api/v1/auth/config');
-      if (!res.ok) throw new Error('Failed to fetch config');
-      const data = await res.json();
+      const { providers, features, version } = await authAPI.config();
       return {
-        sharesEnabled: data.features?.shares_enabled ?? false,
-        saasFooterEnabled: data.features?.saas_footer_enabled ?? false,
-        orgAnalyticsEnabled: data.features?.org_analytics_enabled ?? false,
-        passwordAuthEnabled: data.features?.password_auth_enabled ?? false,
-        smartRecapEnabled: data.features?.smart_recap_enabled ?? false,
-        supportEmail: data.features?.support_email ?? '',
-        version: data.version
+        sharesEnabled: features?.shares_enabled ?? false,
+        saasFooterEnabled: features?.saas_footer_enabled ?? false,
+        orgAnalyticsEnabled: features?.org_analytics_enabled ?? false,
+        passwordAuthEnabled: features?.password_auth_enabled ?? false,
+        smartRecapEnabled: features?.smart_recap_enabled ?? false,
+        supportEmail: features?.support_email ?? '',
+        version: version
           ? {
-              current: data.version.current ?? '',
-              latest: data.version.latest,
-              latestUrl: data.version.latest_url,
-              updateAvailable: data.version.update_available ?? false,
-              updateSeverity: data.version.update_severity,
-              updateCheckDisabled: data.version.update_check_disabled ?? false,
-              updateCheckFailed: data.version.update_check_failed ?? false,
+              current: version.current ?? '',
+              latest: version.latest,
+              latestUrl: version.latest_url,
+              updateAvailable: version.update_available ?? false,
+              updateSeverity: version.update_severity,
+              updateCheckDisabled: version.update_check_disabled ?? false,
+              updateCheckFailed: version.update_check_failed ?? false,
             }
           : defaultVersionInfo,
+        authProviders: providers,
+        loaded: true,
       };
     } catch {
       if (attempt < maxRetries - 1) {
@@ -36,6 +37,7 @@ export async function fetchConfigWithRetry(): Promise<AppConfig> {
     }
   }
 
-  // All retries exhausted — default to SaaS features off
-  return defaultAppConfig;
+  // All retries exhausted: SaaS features off, no login providers. Still
+  // `loaded`, so gated UI (LoginPage) renders its fallback instead of nothing.
+  return { ...defaultAppConfig, loaded: true };
 }

@@ -8,7 +8,7 @@
 // `session.provider` on read (see `backend/internal/models/provider.go`),
 // so this only fires when a new provider rolls out backend-first.
 
-import { PROVIDER_VALUES, type ProviderId } from '@/utils/providers';
+import { isProviderId, normalizeProvider, type ProviderId } from '@/utils/providers';
 import { claudeAdapter } from './claudeAdapter';
 import { codexAdapter } from './codexAdapter';
 import { opencodeAdapter } from './opencodeAdapter';
@@ -28,19 +28,11 @@ const REGISTRY: Record<ProviderId, OpaqueAdapter> = {
 };
 /* eslint-enable @typescript-eslint/consistent-type-assertions */
 
-function normalizeProviderId(value: string): string {
-  return value.toLowerCase().replace(/\s+/g, '-');
-}
-
-function isProviderId(value: string): value is ProviderId {
-  return PROVIDER_VALUES.some((id) => id === value);
-}
-
 export function getAdapter(provider: string): OpaqueAdapter {
   const adapter = findAdapter(provider);
   if (!adapter) {
     throw new Error(
-      `[providers] no adapter registered for provider '${provider}' (normalized: '${normalizeProviderId(provider)}')`,
+      `[providers] no adapter registered for provider '${provider}' (normalized: '${normalizeProvider(provider)}')`,
     );
   }
   return adapter;
@@ -52,7 +44,7 @@ export function getAdapter(provider: string): OpaqueAdapter {
  * and must not throw during a backend-first rollout.
  */
 export function findAdapter(provider: string): OpaqueAdapter | undefined {
-  const normalized = normalizeProviderId(provider);
+  const normalized = normalizeProvider(provider);
   return isProviderId(normalized) ? REGISTRY[normalized] : undefined;
 }
 

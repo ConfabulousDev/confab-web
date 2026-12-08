@@ -63,7 +63,7 @@ The app supports light and dark themes via the `[data-theme]` attribute on `<htm
 
 ## API Integration
 
-The dev server proxies `/api/*` to the Go backend at `http://localhost:8080` (configured in `vite.config.ts`). All API calls go through `src/services/api.ts`, which validates every response with Zod schemas from `src/schemas/`. Type definitions are inferred from those schemas via `z.infer<>`.
+The dev server proxies `/api/*` to the Go backend at `http://localhost:8080` (configured in `vite.config.ts`). All API calls go through `src/services/api.ts`, which validates every response with Zod schemas from `src/schemas/` (the one raw `fetch` is the fire-and-forget client-error telemetry POST; see `src/services/README.md`). Type definitions are inferred from those schemas via `z.infer<>`.
 
 CSRF protection is server-side via Fetch metadata headers — there is no client-side token to manage.
 

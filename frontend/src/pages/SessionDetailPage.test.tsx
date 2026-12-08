@@ -1,11 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SessionDetail } from '@/types';
 import SessionDetailPage from './SessionDetailPage';
 import { useDocumentTitle } from '@/hooks';
 import { makeSessionDetailFixture } from '@/test-fixtures/session';
+import { sessionsAPI, APIError } from '@/services/api';
 
 // CF-367: parameterized over both providers via `describe.each` to prove the
 // shell forwards `?msg=` opaquely. `vi.hoisted` shares a mutable ref with the
@@ -55,6 +56,7 @@ function renderWithRouter(initialEntry: string) {
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/sessions/:id" element={<SessionDetailPage />} />
+          <Route path="/sessions" element={<div data-testid="sessions-list" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -227,5 +229,59 @@ describe('SessionDetailPage document title', () => {
     });
     renderWithRouter('/sessions/test-session-uuid');
     expect(lastTitle()).toBe('Session abcdef12');
+  });
+});
+
+// t9d8: delete goes through sessionsAPI.delete (typed errors, read-only toast,
+// central 401 handling) instead of a hand-rolled fetch.
+describe('SessionDetailPage delete', () => {
+  beforeEach(() => {
+    sessionViewerCalls.length = 0;
+    sessionRef.current = makeSessionDetailFixture('claude-code', { id: 'test-session-uuid', is_owner: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function openDialogAndConfirm() {
+    renderWithRouter('/sessions/test-session-uuid');
+    const call = sessionViewerCalls[sessionViewerCalls.length - 1];
+    act(() => {
+      call?.[0].onDelete();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Session' }));
+  }
+
+  it('calls sessionsAPI.delete with the session id and navigates to the list', async () => {
+    const del = vi.spyOn(sessionsAPI, 'delete').mockResolvedValue(undefined);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    openDialogAndConfirm();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sessions-list')).toBeInTheDocument();
+    });
+    expect(del).toHaveBeenCalledWith('test-session-uuid');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows the API error message inline and stays on the page', async () => {
+    vi.spyOn(sessionsAPI, 'delete').mockRejectedValue(
+      new APIError('Request failed', 500, 'Internal Server Error', { error: 'delete exploded' }),
+    );
+
+    openDialogAndConfirm();
+
+    expect(await screen.findByText('delete exploded')).toBeInTheDocument();
+    expect(screen.queryByTestId('sessions-list')).not.toBeInTheDocument();
+  });
+
+  it('shows the generic fallback for a non-API error', async () => {
+    vi.spyOn(sessionsAPI, 'delete').mockRejectedValue(new TypeError('boom'));
+
+    openDialogAndConfirm();
+
+    expect(await screen.findByText('Failed to delete')).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, APIError } from '@/services/api';
+import { adminAPI, apiErrorMessage } from '@/services/api';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import { useCopyToClipboard } from '@/hooks';
 import { formatRelativeTime } from '@/utils';
@@ -33,7 +33,7 @@ function AdminSystemSharesPage() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'system-shares'] });
     },
     onError: (err) => {
-      setFeedback({ type: 'error', message: err instanceof APIError ? err.message : 'Failed to create system share.' });
+      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to create system share.') });
     },
   });
 

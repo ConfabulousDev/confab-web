@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, APIError } from '@/services/api';
+import { adminAPI, APIError, apiErrorMessage } from '@/services/api';
 import { formatRelativeTime } from '@/utils';
 import { PROVIDER_VALUES, providerLabel } from '@/utils/providers';
 import Button from '@/components/Button';
@@ -386,7 +386,7 @@ function AdminCardInvalidationsPage() {
       setPreview(null);
       setFeedback({
         type: 'error',
-        message: err instanceof APIError ? err.message : 'Failed to preview invalidation.',
+        message: apiErrorMessage(err, 'Failed to preview invalidation.'),
       });
     },
   });
@@ -417,7 +417,7 @@ function AdminCardInvalidationsPage() {
       }
       setFeedback({
         type: 'error',
-        message: err instanceof APIError ? err.message : 'Failed to execute invalidation.',
+        message: apiErrorMessage(err, 'Failed to execute invalidation.'),
       });
     },
   });

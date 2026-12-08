@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { sessionsAPI } from '@/services/api';
+import { apiErrorMessage, sessionsAPI } from '@/services/api';
 import { useAppConfig, useAuth, useDocumentTitle, useSuccessMessage, useLoadSession } from '@/hooks';
 import type { SessionDetail } from '@/types';
 import { getErrorIcon, getErrorDescription } from '@/utils/sessionErrors';
@@ -126,23 +126,10 @@ function SessionDetailPage() {
     setDeleteError('');
 
     try {
-      const url = `/api/v1/sessions/${sessionId}`;
-
-      const response = await fetch(url, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Failed to delete' }));
-        throw new Error(errorData.error || 'Failed to delete');
-      }
-
+      await sessionsAPI.delete(sessionId);
       navigate('/sessions?success=Session deleted successfully');
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Failed to delete');
+      setDeleteError(apiErrorMessage(err, 'Failed to delete'));
     } finally {
       setDeleting(false);
     }

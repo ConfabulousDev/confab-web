@@ -8,16 +8,6 @@ import { DOCS_URL, GITHUB_ISSUES_URL } from '@/utils/externalLinks';
 import Alert from '@/components/Alert';
 import styles from './LoginPage.module.css';
 
-interface ProviderInfo {
-  name: string;
-  display_name: string;
-  login_url: string;
-}
-
-interface AuthConfig {
-  providers: ProviderInfo[];
-}
-
 function GitHubIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor">
@@ -48,10 +38,11 @@ function LockIcon() {
 function LoginPage() {
   useDocumentTitle('Log in');
   const { user, isAuthenticated, loading: authLoading } = useAuth();
-  const { supportEmail } = useAppConfig();
+  // Providers come from the app-wide /auth/config fetch (t9d8); render nothing
+  // until it has resolved so a single-OAuth instance never flashes the form.
+  const { supportEmail, authProviders: providers, loaded: configLoaded } = useAppConfig();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [config, setConfig] = useState<AuthConfig | null>(null);
 
   const redirectParam = searchParams.get('redirect') || '';
   const emailParam = searchParams.get('email') || '';
@@ -91,26 +82,11 @@ function LoginPage() {
     }
   }, [authLoading, isAuthenticated, isDemoUser, navigate]);
 
-  // Fetch auth config
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/v1/auth/config')
-      .then((res) => res.json())
-      .then((data: AuthConfig) => {
-        if (!cancelled) setConfig(data);
-      })
-      .catch(() => {
-        // If config fetch fails, show empty providers
-        if (!cancelled) setConfig({ providers: [] });
-      });
-    return () => { cancelled = true; };
-  }, []);
-
   // Auto-redirect: single OAuth provider (not password)
   // Skip redirect when there's an auth error to avoid infinite redirect loops
   useEffect(() => {
-    if (!config || authError) return;
-    const sole = config.providers.length === 1 ? config.providers[0] : undefined;
+    if (!configLoaded || authError) return;
+    const sole = providers.length === 1 ? providers[0] : undefined;
     if (sole && sole.name !== 'password') {
       let loginURL = sole.login_url;
       const params = new URLSearchParams();
@@ -120,20 +96,20 @@ function LoginPage() {
       if (qs) loginURL += '?' + qs;
       window.location.href = loginURL;
     }
-  }, [config, authError, redirectParam, emailParam]);
+  }, [configLoaded, providers, authError, redirectParam, emailParam]);
 
   // Show nothing while loading
-  if (authLoading || !config) return null;
+  if (authLoading || !configLoaded) return null;
   if (isAuthenticated && !isDemoUser) return null;
 
   // If single non-password provider and no error, we're about to redirect — show nothing
-  const soleProvider = config.providers.length === 1 ? config.providers[0] : undefined;
+  const soleProvider = providers.length === 1 ? providers[0] : undefined;
   if (soleProvider && soleProvider.name !== 'password' && !authError) {
     return null;
   }
 
-  const hasPassword = config.providers.some((p) => p.name === 'password');
-  const oauthProviders = config.providers.filter((p) => p.name !== 'password');
+  const hasPassword = providers.some((p) => p.name === 'password');
+  const oauthProviders = providers.filter((p) => p.name !== 'password');
 
   // Build query string for OAuth links
   function buildOAuthURL(loginURL: string): string {

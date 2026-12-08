@@ -1,6 +1,6 @@
 # services/
 
-API client and business logic services. All HTTP communication with the backend goes through this layer.
+API client and business logic services. Every backend call goes through `api.ts`'s `APIClient` and every JSON response is Zod-validated. The one documented exception is the fire-and-forget telemetry POST in `transcriptErrorReporting.ts` (see Invariants).
 
 ## Files
 
@@ -14,7 +14,7 @@ API client and business logic services. All HTTP communication with the backend 
 | `opencodeTranscriptService.ts` | OpenCode transcript: parses the per-message `{ info, parts }` JSONL, normalizes into `OpenCodeRenderItem[]`, and keeps its own fetch / cache / poll code (OpenCode v1 is frozen, zk9n — it is not on the shared `jsonlTranscriptLoader`). CF-574: the accumulated stream is `OpenCodeRawEntry[]` (`RawOpenCodeLine \| OpenCodeInvalidLine`) — malformed lines are kept (not dropped) and, alongside unrecognized message roles and unrecognized part types (outside `KNOWN_OPENCODE_PART_TYPES`), surface as `kind:'unknown'` render items. Non-terminal tool statuses and known-but-ignored part types are deliberate skips, not unknowns |
 | `cursorTranscriptService.ts` | Cursor transcript: parses the two-shape Cursor JSONL (`{role, message:{content[]}}` / `{type:'turn_ended', …}`), normalizes into `CursorRenderItem[]`, and exports `cursorTranscriptLoader` (the shared loader; no error reporter). `parseCursorJSONL` keeps malformed lines as `CursorInvalidLine` so line offsets stay aligned for incremental fetch; the normalizer drops `turn_ended` and invalid entries (Cursor MVP has no `unknown` render row), emits one `assistant` item per line plus one `tool` item per `tool_use` block (no output — Cursor records inputs only), and assigns synthetic line-based ids (`${lineIndex}` / `${lineIndex}-${blockIndex}`) since the wire format has no stable id. `cleanCursorAssistantText` (exported, fa3h) strips Cursor's native bare `[REDACTED]` placeholder from assistant text — a trailing bare suffix is removed and a block whose whole content was `[REDACTED]` becomes `""`, so a `[REDACTED]`-only tool turn drops its assistant bubble while its tool rows still render; Confab CLI `[REDACTED:TYPE]` markers are never touched. `parseCursorUserText` (exported, nfbe) splits a user `text` block into `{ prompt, sections }`: `prompt` is the concatenated, trimmed `<user_query>` content (falling back to the raw text when no well-formed envelope is present, so content is never dropped); `sections` is every other recognized top-level tagged block (injected context — rules / attached files / manually attached skills) carried for the collapsible-context UI (0rcv). The normalizer emits the user row with `text = prompt` (envelope tags never render) and `sections` attached; an empty query emits no row. `attachCursorTimestamps` (exported, ce79) attaches ESTIMATED per-row `timestamp`s (ISO 8601) by linear interpolation over `CursorTimestampBounds` (`start` = session `firstSeen`, `end` = `lastSyncAt`): each distinct wire line is one conversation row spaced evenly across `[start, end]` (first row = start, last = end), tool items inherit their parent line's time (shared line-index prefix on the synthetic id), a single row gets `start`, and a missing/unparseable/inverted bound returns the items unchanged (no `timestamp` → row header omits the time). `extractCursorModel()` is always `undefined` |
 | `claudeMessageParser.ts` | Extracts display-ready data from raw Claude transcript messages |
-| `transcriptErrorReporting.ts` | Shared `reportTranscriptErrors(sessionId, errors, category)` — builds the `/api/v1/client-errors` payload (slice to 50, 500-char raw preview) and fire-and-forgets the POST. The Claude/Codex services are thin wrappers passing their own `category`; per-session dedup lives in `createJsonlTranscriptLoader` (c8gn, ntb2) |
+| `transcriptErrorReporting.ts` | Shared `reportTranscriptErrors(sessionId, errors, category)` — builds the `/api/v1/client-errors` payload (slice to 50, 500-char raw preview) and fire-and-forgets the POST with a raw `fetch` — deliberately not `APIClient` (see Invariants). The Claude/Codex services are thin wrappers passing their own `category`; per-session dedup lives in `createJsonlTranscriptLoader` (c8gn, ntb2) |
 
 ## Key Components
 
@@ -22,22 +22,26 @@ API client and business logic services. All HTTP communication with the backend 
 
 A singleton `APIClient` class that wraps `fetch` with:
 
-- **Zod validation**: All responses are validated at runtime. Methods like `getValidated()`, `postValidated()`, `patchValidated()` parse responses through Zod schemas from `@/schemas/api.ts`. Additional helpers: `deleteVoid()` for DELETE operations, `getString()` for plain text responses.
+- **Zod validation**: All responses are validated at runtime. Methods like `getValidated()`, `postValidated()`, `patchValidated()` parse responses through Zod schemas from `@/schemas/api.ts`. Additional helpers: `deleteVoid()` for DELETE operations, `getString()` for plain text responses, and `getValidatedIfModified()` for conditional GETs (resolves `null` on 304 Not Modified; used by `analyticsAPI.get`). Any `RequestInit` field (`cache`, `signal`, …) passes through the options.
 - **Auth handling**: 401 responses trigger `handleAuthFailure()` (redirect to `/`) unless the endpoint is in the skip list (e.g., `/me`, `/sessions/:id`).
 - **Error classes**: `APIError`, `AuthenticationError`, `NetworkError` with status codes and backend error message extraction. `APIValidationError` (a Zod-schema mismatch on a 200 body) is defined in `@/schemas/api.ts` and re-exported here so UI can `instanceof`-distinguish it from an HTTP `APIError` (cd3z).
 - **Credential management**: All requests include `credentials: 'include'` for cookie-based auth.
+- **Read-only demo**: a 403 `{"error":"read_only_user"}` on any call fires the CF-483 read-only toast before the `APIError` is thrown.
+- **`apiErrorMessage(err, fallback)`**: the message to show for a failed call: the backend message of an `APIError` (incl. `AuthenticationError`), else `fallback`. Use it instead of hand-writing `err instanceof APIError ? err.message : …`.
+- **Query helpers**: `rangeParams(sp, {startDate, endDate})` sets `start_ts` (local midnight), `end_ts` (exclusive, +1 day) and always `tz_offset`; `setList(sp, key, values)` sets a comma-joined list only when non-empty. Shared by `sessionsAPI.list`, `trendsAPI`, `orgAnalyticsAPI` and `orgReposAPI`.
 
 #### Exported API namespaces
 
 | Namespace | Methods | Description |
 |-----------|---------|-------------|
-| `sessionsAPI` | `list`, `get`, `updateTitle`, `getShares`, `createShare`, `revokeShare` | Session CRUD and sharing |
-| `authAPI` | `me` | Current user info |
+| `sessionsAPI` | `list(filters, cursor = '', {signal})`, `get`, `updateTitle`, `delete`, `getShares`, `createShare`, `revokeShare` | Session CRUD and sharing. `list` owns the filter wire format (`repo`/`branch`/`owner`/`provider` comma-joined, `q`, `scope`, `cursor`) |
+| `authAPI` | `me`, `config` | Current user info; public `/auth/config` (providers, feature flags, version), read once by `AppConfigProvider` |
+| `pricingAPI` | `get` | Public `/pricing` model price table, installed at bootstrap by `contexts/fetchPricing.ts` |
 | `syncFilesAPI` | `getContent` | File content retrieval with optional `line_offset` |
 | `keysAPI` | `list`, `create`, `delete` | API key management |
 | `sharesAPI` | `list` | List user's share links |
 | `githubLinksAPI` | `list`, `create`, `delete` | GitHub link management |
-| `analyticsAPI` | `get`, `regenerateSmartRecap` | Session analytics with 304 support |
+| `analyticsAPI` | `get`, `regenerateSmartRecap` | Session analytics with 304 support (`getValidatedIfModified`; `cache: 'no-store'` when there is no `as_of_line`) |
 | `trendsAPI` | `get` | Aggregated trends with epoch-based date params |
 | `orgAnalyticsAPI` | `get` | Organization-level analytics |
 | `orgReposAPI` | `get` | Repo filter options for org analytics |
@@ -215,8 +219,8 @@ Key exports:
 ### Adding a new API endpoint
 1. Add the Zod schema to `@/schemas/api.ts`
 2. Add the endpoint method to the appropriate namespace in `api.ts`
-3. Use `getValidated()`, `postValidated()`, or `patchValidated()` for type-safe responses, or `deleteVoid()` for delete operations
-4. For endpoints needing custom behavior (e.g., 304 handling), use the `fetchRaw()` helper
+3. Use `getValidated()`, `postValidated()`, `patchValidated()`, `putValidated()` or `deleteValidated()` for type-safe responses, `deleteVoid()` for body-less deletes, or `getValidatedIfModified()` for a conditional GET that may return 304
+4. Pass per-request fetch options (`cache`, `signal`) through the method's options; never call `fetch` directly
 
 ### Adding a new message type
 1. Add the schema to `@/schemas/claudeTranscript.ts`
@@ -227,6 +231,7 @@ Key exports:
 ## Invariants / Conventions
 
 - All API responses are Zod-validated at runtime -- schema mismatches throw an `APIValidationError` (wrapping the `ZodError`) via `validateResponse()`
+- No raw `fetch` outside `APIClient`, with one exception: `transcriptErrorReporting.ts` POSTs `/api/v1/client-errors` directly. That endpoint requires a session, so through `APIClient` an anonymous public-share viewer would be redirected to `/` on 401 and a demo user would get a read-only toast, both for invisible telemetry. Keep it raw and fire-and-forget.
 - The API client is a singleton (`const api = new APIClient()`)
 - 401 handling is centralized: all endpoints redirect to `/` on 401 unless explicitly skipped
 - Transcript `line_offset` tracking uses total JSONL lines (not parsed message count) to stay in sync with the backend

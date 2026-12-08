@@ -96,13 +96,14 @@ export function getProviderMetadata(provider: ProviderId): ProviderMetadata {
   return PROVIDER_METADATA[provider];
 }
 
-function isProviderId(value: string): value is ProviderId {
+/** Exact match against the canonical provider ids (no normalization). */
+export function isProviderId(value: string): value is ProviderId {
   return PROVIDER_VALUES.some((id) => id === value);
 }
 
 // Mirrors backend NormalizeProvider — handles the legacy "Claude Code"
 // display form that may slip through unnormalised on the wire.
-function normalizeProvider(value: string): string {
+export function normalizeProvider(value: string): string {
   return value.toLowerCase().replace(/\s+/g, '-');
 }
 

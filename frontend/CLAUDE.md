@@ -18,6 +18,10 @@ npm run build && npm run lint && npm test
 
 Use `npm run` — never invoke `tsc`, `eslint`, or `vitest` directly. They live in `node_modules/.bin` which `npm run` adds to PATH automatically. If commands fail with "command not found", run `npm install` first.
 
+## API calls
+
+Never call `fetch` directly. Add a Zod schema to `src/schemas/api.ts` and a method on a namespace in `src/services/api.ts` (`getValidated`, `getValidatedIfModified` for 304s, …); pass `cache`/`signal` through its options. Show errors with `apiErrorMessage(err, fallback)`. The only raw `fetch` is the client-error telemetry POST (`services/transcriptErrorReporting.ts`); `src/services/README.md` says why.
+
 ## Storybook
 
 All new or modified components get a story (`Component.stories.tsx` next to `Component.tsx`). Visual regression coverage rides on Storybook in addition to unit tests.

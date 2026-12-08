@@ -8,7 +8,9 @@ const MAX_ERRORS_PER_REPORT = 50;
  * their own `category` (e.g. `transcript_validation` vs
  * `codex_transcript_validation`) so the two can be triaged independently (c8gn).
  *
- * Uses raw fetch (bypasses APIClient) so 401s don't redirect the user.
+ * Uses raw fetch (bypasses APIClient) so 401s don't redirect the user and a
+ * read-only demo user gets no toast for invisible telemetry. This is the one
+ * documented raw fetch in the app (services/README.md).
  * Fire-and-forget: errors are silently ignored. Per-session dedup is the
  * caller's responsibility (`createJsonlTranscriptLoader` keeps one
  * reported-sessions set per loader).

@@ -47,7 +47,7 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | Hook | Signature | Description |
 |------|-----------|-------------|
 | `useAuth` | `() => UseAuthReturn` | Auth state via React Query. Retries 5xx errors twice, never retries 401. |
-| `useSessionsFetch` | `(filters: SessionFilters) => UseSessionsFetchReturn` | Cursor-based paginated list. Debounces search query by 300ms. Sends `scope` when set; a scope change resets the cursor like any filter change. |
+| `useSessionsFetch` | `(filters: SessionFilters) => UseSessionsFetchReturn` | Cursor-based paginated list. Debounces search query by 300ms. Calls `sessionsAPI.list(filters, cursor, {signal})` (the wire serialization lives there) and aborts the in-flight request when a newer one starts. A scope change resets the cursor like any filter change. |
 | `useLoadSession` | `({ fetchSession, deps }) => UseLoadSessionResult` | Loads a single session with typed error states (`not_found`, `expired`, `forbidden`, `auth_required`, `general`). |
 | `useAnalyticsPolling` | `(sessionId, enabled?) => UseAnalyticsPollingReturn` | Polls session analytics. Sends `as_of_line` for 304 Not Modified support. |
 | `useSmartPolling` | `(fetchFn, options?) => UseSmartPollingReturn<T>` | Generic polling: suspended (tab hidden), passive (idle, 60s), active (30s). |
@@ -82,7 +82,7 @@ Custom React hooks for the Confab frontend. Organized by responsibility: data fe
 | `useUserActivity` | `() => { isIdle, markActive }` | Tracks mouse/keyboard/scroll/touch events. Idle after configurable threshold. |
 | `useRelativeTime` | `(dateStr) => string` | Returns auto-updating relative time string. Updates every 2s (<5min), 5s (<1h), or 60s (>1h). Pauses when tab hidden. |
 | `useTheme` | `() => UseThemeReturn` | Light/dark theme state from `ThemeContext`. |
-| `useAppConfig` | `() => AppConfig` | App configuration from `AppConfigContext`. |
+| `useAppConfig` | `() => AppConfig` | App configuration from `AppConfigContext`: feature flags, `version`, `authProviders` (login providers) and `loaded` (false until `/auth/config` resolves or its retries are exhausted; gate on it where the defaults would redirect or flash). |
 | `useDocumentTitle` | `(title) => void` | Sets `document.title` with suffix, restores on unmount. |
 | `useServerRecovery` | `(serverError) => void` | Watches for server error -> recovery transition and invalidates all non-auth query caches. |
 

@@ -14,6 +14,8 @@ const appConfig: AppConfig = {
   smartRecapEnabled: false,
   supportEmail: '',
   version: defaultVersionInfo,
+  authProviders: [],
+  loaded: true,
 };
 
 type AdminUser = AdminUserListResponse['users'][number];

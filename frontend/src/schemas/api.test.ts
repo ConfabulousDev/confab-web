@@ -3,7 +3,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
+  AuthConfigSchema,
+  DecimalStringSchema,
+  OrgAnalyticsResponseSchema,
+  PricingResponseSchema,
   SessionAnalyticsSchema,
+  TrendsResponseSchema,
   SessionDetailSchema,
   SessionListResponseSchema,
   validateResponse,
@@ -231,5 +236,177 @@ describe('analytics golden fixtures vs SessionAnalyticsSchema', () => {
     }
     const mutated = { ...full, cards: { ...full.cards, tools: { ...full.cards.tools, total_calls: '31' } } };
     expect(() => validateResponse(SessionAnalyticsSchema, mutated, 'mutated')).toThrow(/cards\.tools\.total_calls/);
+  });
+});
+
+// t9d8: every money field is a backend decimal.String()/StringFixed(2).
+describe('DecimalStringSchema', () => {
+  it.each(['0', '-0.5', '12.00', '1234.567890'])('accepts %s', (v) => {
+    expect(DecimalStringSchema.parse(v)).toBe(v);
+  });
+
+  it.each(['', '1e-7', 'abc', '1.', '.5', ' 1', 'NaN'])('rejects %j', (v) => {
+    expect(DecimalStringSchema.safeParse(v).success).toBe(false);
+  });
+});
+
+const trendsWithMoney = {
+  computed_at: '2026-01-01T00:00:00Z',
+  date_range: { start_date: '2026-01-01', end_date: '2026-01-31' },
+  session_count: 1,
+  repos_included: [],
+  include_no_repo: true,
+  providers_present: ['claude-code'],
+  filter_options: { owners: [], repos: [] },
+  cards: {
+    overview: null,
+    tokens: {
+      total_input_tokens: 1,
+      total_output_tokens: 1,
+      total_cache_creation_tokens: 0,
+      total_cache_read_tokens: 0,
+      total_cost_usd: '1.25',
+      daily_costs: [{ date: '2026-01-01', cost_usd: '1.25', per_provider: { 'claude-code': '1.25' } }],
+      per_provider: {
+        'claude-code': {
+          total_input_tokens: 1,
+          total_output_tokens: 1,
+          total_cache_creation_tokens: 0,
+          total_cache_read_tokens: 0,
+          total_cost_usd: '1.25',
+        },
+      },
+    },
+    activity: null,
+    tools: null,
+    utilization: null,
+    agents_and_skills: null,
+    top_sessions: {
+      sessions: [{ id: 's', title: 't', provider: 'claude-code', estimated_cost_usd: '1.25' }],
+    },
+    cost_by_model: {
+      rows: [{ model: 'opus', provider: 'claude-code', cost_usd: '1.25', pct_of_total: 100, input: 1, output: 1, cache_read: 0, cache_write: 0, session_count: 1 }],
+      covered_session_count: 1,
+      total_session_count: 1,
+      timed_out: false,
+    },
+    cost_distribution: {
+      buckets: [{ label: '$1 – $10', lo: 1, hi: 10, session_count: 1, total_usd: '1.25' }],
+      stats: { p50: '1.25', p90: '1.25', p99: '1.25', avg: '1.25' },
+      covered_session_count: 1,
+      total_session_count: 1,
+      timed_out: false,
+    },
+  },
+};
+
+describe('TrendsResponseSchema money fields are decimal strings', () => {
+  it('parses a fixture with every money field populated', () => {
+    expect(TrendsResponseSchema.safeParse(trendsWithMoney).success).toBe(true);
+  });
+
+  it.each([
+    ['tokens.total_cost_usd', (t: typeof trendsWithMoney) => { t.cards.tokens.total_cost_usd = 'abc'; }],
+    ['daily cost', (t: typeof trendsWithMoney) => { t.cards.tokens.daily_costs[0]!.cost_usd = ''; }],
+    ['daily per-provider cost', (t: typeof trendsWithMoney) => { t.cards.tokens.daily_costs[0]!.per_provider['claude-code'] = 'x'; }],
+    ['top session cost', (t: typeof trendsWithMoney) => { t.cards.top_sessions.sessions[0]!.estimated_cost_usd = '$1'; }],
+    ['cost-by-model row', (t: typeof trendsWithMoney) => { t.cards.cost_by_model.rows[0]!.cost_usd = '1e3'; }],
+    ['distribution bucket', (t: typeof trendsWithMoney) => { t.cards.cost_distribution.buckets[0]!.total_usd = 'n/a'; }],
+    ['distribution p99', (t: typeof trendsWithMoney) => { t.cards.cost_distribution.stats.p99 = ''; }],
+  ])('rejects a malformed %s', (_name, mutate) => {
+    const t = structuredClone(trendsWithMoney);
+    mutate(t);
+    expect(TrendsResponseSchema.safeParse(t).success).toBe(false);
+  });
+});
+
+describe('OrgAnalyticsResponseSchema money fields are decimal strings', () => {
+  const base = {
+    computed_at: 'x',
+    date_range: { start_date: 'a', end_date: 'b' },
+    providers_present: [],
+    users: [{
+      user: { id: 1, email: 'a@example.com' },
+      session_count: 1,
+      total_cost_usd: '10.00',
+      total_duration_ms: 1,
+      total_assistant_time_ms: 1,
+      total_user_time_ms: 1,
+      avg_cost_usd: '10.00',
+    }],
+  };
+
+  it('parses decimal cost strings', () => {
+    expect(OrgAnalyticsResponseSchema.safeParse(base).success).toBe(true);
+  });
+
+  it('rejects a non-decimal avg cost', () => {
+    const bad = structuredClone(base);
+    bad.users[0]!.avg_cost_usd = 'ten';
+    expect(OrgAnalyticsResponseSchema.safeParse(bad).success).toBe(false);
+  });
+});
+
+// t9d8: GET /api/v1/auth/config (backend api/auth_config.go).
+describe('AuthConfigSchema', () => {
+  it('parses the full backend shape', () => {
+    const parsed = AuthConfigSchema.parse({
+      providers: [{ name: 'github', display_name: 'GitHub', login_url: '/auth/github/login' }],
+      features: {
+        shares_enabled: true,
+        saas_footer_enabled: false,
+        org_analytics_enabled: true,
+        password_auth_enabled: false,
+        smart_recap_enabled: true,
+        support_email: 'help@example.com',
+      },
+      version: { current: 'v1.2.3', update_available: false, update_check_disabled: true, update_check_failed: false },
+    });
+    expect(parsed.providers[0]?.login_url).toBe('/auth/github/login');
+    expect(parsed.features?.support_email).toBe('help@example.com');
+    expect(parsed.version?.current).toBe('v1.2.3');
+  });
+
+  it('accepts a response with only providers (features/version optional)', () => {
+    const parsed = AuthConfigSchema.parse({ providers: [] });
+    expect(parsed.features).toBeUndefined();
+    expect(parsed.version).toBeUndefined();
+  });
+
+  it('defaults a missing providers list to []', () => {
+    expect(AuthConfigSchema.parse({}).providers).toEqual([]);
+  });
+
+  it('tolerates an unknown update_severity (drops it rather than failing the config)', () => {
+    const parsed = AuthConfigSchema.parse({ providers: [], version: { current: 'v1', update_severity: 'critical' } });
+    expect(parsed.version?.update_severity).toBeUndefined();
+  });
+
+  it('rejects a provider without a login_url', () => {
+    expect(AuthConfigSchema.safeParse({ providers: [{ name: 'github', display_name: 'GitHub' }] }).success).toBe(false);
+  });
+});
+
+// t9d8: GET /api/v1/pricing (backend pricingsource; keys are claude-code/codex/opencode).
+describe('PricingResponseSchema', () => {
+  const model = { input: 5, output: 25, cacheWrite: 6.25, cacheWrite1h: 10, cacheRead: 0.5 };
+
+  it('accepts a cursor-less, string-keyed provider table', () => {
+    const parsed = PricingResponseSchema.parse({
+      schema_version: 0,
+      updated_at: '2026-01-01T00:00:00Z',
+      pricing: { 'claude-code': { opus: model }, codex: {}, opencode: {} },
+    });
+    expect(parsed.pricing?.['claude-code']?.opus?.input).toBe(5);
+  });
+
+  it('keeps unknown provider keys at the schema layer (dropped by fetchPricing)', () => {
+    const parsed = PricingResponseSchema.parse({ pricing: { 'future-agent': { m: model } } });
+    expect(Object.keys(parsed.pricing ?? {})).toEqual(['future-agent']);
+  });
+
+  it('rejects a model entry missing a rate', () => {
+    const partial = { input: 5, output: 25, cacheWrite: 6.25, cacheWrite1h: 10 }; // no cacheRead
+    expect(PricingResponseSchema.safeParse({ pricing: { codex: { m: partial } } }).success).toBe(false);
   });
 });

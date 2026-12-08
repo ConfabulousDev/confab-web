@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, APIError } from '@/services/api';
+import { adminAPI, apiErrorMessage } from '@/services/api';
 import { formatRelativeTime } from '@/utils';
 import { providerLabel } from '@/utils/providers';
 import Alert from '@/components/Alert';
@@ -144,10 +144,6 @@ export function AdminPrecomputeFailuresPageContent({
   );
 }
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof APIError ? error.message : fallback;
-}
-
 function releasedMessage(n: number): string {
   return `Released ${n} ${n === 1 ? 'quarantine' : 'quarantines'}. The worker retries on its next cycle.`;
 }
@@ -164,7 +160,7 @@ function AdminPrecomputeFailuresPage() {
   const onSuccess = (result: ReleasePrecomputeFailuresResponse) =>
     setFeedback({ type: 'success', message: releasedMessage(result.released) });
   const onError = (err: unknown) =>
-    setFeedback({ type: 'error', message: errorMessage(err, 'Failed to release.') });
+    setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to release.') });
   const onSettled = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
 
   const releaseMutation = useMutation({
@@ -186,7 +182,7 @@ function AdminPrecomputeFailuresPage() {
     <AdminPrecomputeFailuresPageContent
       data={data ?? null}
       isLoading={isLoading}
-      error={error ? errorMessage(error, 'Failed to load precompute failures.') : null}
+      error={error ? apiErrorMessage(error, 'Failed to load precompute failures.') : null}
       feedback={feedback}
       onFeedbackClose={() => setFeedback(null)}
       onRelease={(row) => releaseMutation.mutate(row)}

@@ -19,6 +19,8 @@ function withConfig(version: Partial<VersionInfo>): (props: { children: ReactNod
     smartRecapEnabled: false,
     supportEmail: '',
     version: { ...defaultVersionInfo, ...version },
+    authProviders: [],
+    loaded: true,
   };
   return function Wrapper({ children }: { children: ReactNode }) {
     return <AppConfigContext.Provider value={cfg}>{children}</AppConfigContext.Provider>;
