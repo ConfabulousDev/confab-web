@@ -44,8 +44,11 @@ interface TrendsTokensCardProps {
 const MODEL_FILTER_CAVEAT =
   'A model filter is active. It narrows to sessions that used the selected model(s); these totals still reflect full-session cost, not just that model.';
 
-const UNMEASURED_TOKENS_CAVEAT =
-  "Some providers (e.g. Cursor) don't include token or cost data in synced transcripts; their sections show as unavailable rather than $0.";
+/** st5f caveat naming the present providers whose transcripts lack token data. */
+function unmeasuredTokensCaveat(providerIds: string[]): string {
+  const labels = providerIds.map(providerLabel).join(', ');
+  return `Some providers (${labels}) don't include token or cost data in synced transcripts; their sections show as unavailable rather than $0.`;
+}
 
 function UnavailableMetric({ tooltip }: { tooltip?: string }) {
   return (
@@ -263,15 +266,15 @@ export function TrendsTokensCard({
   // The fallback path always emits exactly one stack key, so length > 1
   // implies real per-provider stacking and the breakdown is meaningful.
   const tooltipShowBreakdown = stackProviderIds.length > 1;
-  const unmeasuredPresent = providersPresent.some((id) => !isTokensMeasurable(id));
+  const unmeasuredPresent = providersPresent.filter((id) => !isTokensMeasurable(id));
   const singleProviderId = perProviderEntries.length === 1 ? perProviderEntries[0]![0] : null;
   const singleUnmeasured =
     !multiProvider && singleProviderId != null && !isTokensMeasurable(singleProviderId);
   const singleTooltip = singleUnmeasured ? getAdapter(singleProviderId!).tokensCostTooltip : undefined;
   const cardCaveat = modelFilterActive
     ? MODEL_FILTER_CAVEAT
-    : unmeasuredPresent
-      ? UNMEASURED_TOKENS_CAVEAT
+    : unmeasuredPresent.length > 0
+      ? unmeasuredTokensCaveat(unmeasuredPresent)
       : undefined;
 
   return (

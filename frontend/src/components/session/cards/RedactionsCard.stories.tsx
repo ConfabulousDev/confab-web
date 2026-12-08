@@ -69,12 +69,3 @@ export const Loading: Story = {
   },
 };
 
-export const Empty: Story = {
-  args: {
-    data: {
-      total_redactions: 0,
-      redaction_counts: {},
-    },
-    loading: false,
-  },
-};

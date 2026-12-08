@@ -78,8 +78,10 @@ export function SmartRecapCard({
     return <CardError title="Smart Recap" error={error} icon={SparklesIcon} />;
   }
 
-  // Loading state (initial load or during refresh)
-  if ((loading && !data) || isRefreshing) {
+  // Loading state (initial load or during refresh). A known missing reason
+  // keeps its placeholder through a background poll instead of flashing a
+  // spinner (wtg6).
+  if ((loading && !data && !missingReason) || isRefreshing) {
     return (
       <CardWrapper title="Smart Recap" icon={SparklesIcon}>
         <div className={styles.generating}>

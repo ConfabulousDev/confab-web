@@ -415,6 +415,29 @@ describe('TrendsTokensCard multi-provider sections', () => {
       const caveat = screen.getByRole('note');
       expect(caveat).toHaveAttribute('title', expect.stringMatching(/Cursor/i));
     });
+
+    // wtg6: the caveat names the present unmeasured providers by label instead
+    // of a hardcoded "Cursor" literal.
+    it('builds the caveat from the labels of present unmeasured providers', () => {
+      const data = makeData({
+        'claude-code': entry({ total_input_tokens: 5_000_000, total_cost_usd: '125.00' }),
+        cursor: entry(),
+      });
+      render(<TrendsTokensCard data={data} providersPresent={['claude-code', 'cursor', 'windsurf']} />);
+      expect(screen.getByRole('note')).toHaveAttribute(
+        'title',
+        "Some providers (Cursor) don't include token or cost data in synced transcripts; their sections show as unavailable rather than $0.",
+      );
+    });
+
+    it('shows no unmeasured caveat when every present provider is measurable', () => {
+      const data = makeData({
+        'claude-code': entry({ total_input_tokens: 5_000_000, total_cost_usd: '125.00' }),
+        codex: entry({ total_input_tokens: 800_000, total_cost_usd: '4.25' }),
+      });
+      render(<TrendsTokensCard data={data} providersPresent={['claude-code', 'codex']} />);
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    });
   });
 
   it('keeps the daily-cost chart below the per-provider sections in multi-provider mode', () => {

@@ -19,7 +19,7 @@ export function WorkflowsCard({ data, loading, error }: CardProps<WorkflowsCardD
   const guard = useCardState(data, loading, error, { title: 'Workflows', icon: BranchIcon });
   if (guard) return guard;
 
-  if (!data || data.runs.length === 0) return null;
+  if (!data) return null;
 
   return (
     <CardWrapper title="Workflows" icon={BranchIcon}>

@@ -5,7 +5,7 @@ import type { SessionAnalytics } from '@/schemas/api';
 import { SessionAnalyticsSchema } from '@/schemas/api';
 import { analyticsAPI, APIError, APIValidationError } from '@/services/api';
 import { buildCursorAnalyticsFixture } from './cursorAnalyticsFixture';
-import { PROVIDER_METADATA } from '@/utils/providers';
+import { codexAdapter } from '@/providers/codexAdapter';
 
 // Mock useAnalyticsPolling
 const mockForceRefetch = vi.fn();
@@ -483,7 +483,7 @@ describe('SessionSummaryPanel', () => {
       );
 
       // m2ky: the row is shown for Codex too, carrying the era tooltip.
-      const codexTooltips = PROVIDER_METADATA.codex.cardTooltips?.codeActivity;
+      const codexTooltips = codexAdapter.codeActivityTooltips;
       expect(screen.getByText('Files read')).toBeInTheDocument();
       expect(screen.getByText('Files read').closest('[title]')).toHaveAttribute(
         'title',
@@ -524,6 +524,163 @@ describe('SessionSummaryPanel', () => {
       const title =
         screen.getByText('Searches').closest('[title]')?.getAttribute('title') ?? '';
       expect(title).not.toMatch(/Codex/);
+    });
+  });
+
+  // wtg6: shouldRender(data, ctx) is the only visibility gate. useSmartPolling
+  // flips `loading` to true on every poll, so with analytics already on screen
+  // a refetch must not flash skeletons for absent cards nor leave empty grid
+  // cells behind for cards whose data is empty.
+  describe('one visibility gate during a refetch (wtg6)', () => {
+    const loadedAnalytics: SessionAnalytics = {
+      ...baseAnalytics,
+      cards: {
+        ...baseAnalytics.cards,
+        session: {
+          total_messages: 10,
+          user_messages: 4,
+          assistant_messages: 6,
+          human_prompts: 2,
+          tool_results: 2,
+          text_responses: 3,
+          tool_calls: 2,
+          thinking_blocks: 1,
+          duration_ms: 60_000,
+          models_used: ['claude-sonnet-4'],
+          compaction_auto: 0,
+          compaction_manual: 0,
+        },
+        conversation: { user_turns: 2, assistant_turns: 2, total_assistant_duration_ms: 5000 },
+        code_activity: {
+          files_read: 3,
+          files_modified: 1,
+          lines_added: 10,
+          lines_removed: 2,
+          search_count: 0,
+          language_breakdown: { ts: 1 },
+        },
+        // Present-but-empty cards: must be gated out, not left as empty cells.
+        tools: { total_calls: 0, tool_stats: {}, error_count: 0 },
+        agents_and_skills: { agent_invocations: 0, skill_invocations: 0, agent_stats: {}, skill_stats: {} },
+        redactions: { total_redactions: 0, redaction_counts: {} },
+        workflows: { runs: [] },
+        // smart_recap absent with no missing reason → hidden.
+      },
+    };
+
+    // Every grid cell except the mocked (empty) GitHubLinksCard must have content.
+    function expectNoEmptyCells(grid: HTMLElement) {
+      const cells = Array.from(grid.children).filter((c) => c.getAttribute('data-testid') !== 'github-links-card');
+      expect(cells.length).toBeGreaterThan(0);
+      for (const cell of cells) {
+        expect(cell.childElementCount).toBeGreaterThan(0);
+      }
+    }
+
+    function renderRefetching(analytics: SessionAnalytics, provider = 'claude-code', isOwner = false) {
+      mockUseAnalyticsPolling.mockReturnValue({
+        analytics,
+        loading: true,
+        error: null,
+        forceRefetch: mockForceRefetch,
+        pollingState: 'active',
+        refetch: vi.fn(),
+      });
+      render(<SessionSummaryPanel sessionId="s1" isOwner={isOwner} provider={provider} />);
+      // GitHubLinksCard (mocked) is a direct child of the card grid.
+      return screen.getByTestId('github-links-card').parentElement!;
+    }
+
+    it('must not flash a loading skeleton for any card while a poll refetches loaded analytics', () => {
+      renderRefetching(loadedAnalytics);
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+      // Loaded cards keep rendering their data during the refetch.
+      expect(screen.getByText('Session')).toBeInTheDocument();
+      expect(screen.getByText('Code Activity')).toBeInTheDocument();
+    });
+
+    it('must not render a wrapper for absent cards (workflows/redactions null) during a refetch', () => {
+      const cards = { ...loadedAnalytics.cards };
+      delete cards.workflows;
+      delete cards.redactions;
+      renderRefetching({ ...loadedAnalytics, cards });
+      expect(screen.queryByText('Workflows')).not.toBeInTheDocument();
+      expect(screen.queryByText('Redactions')).not.toBeInTheDocument();
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+    });
+
+    it('must leave no empty grid cell for empty-data cards (tools total_calls 0) during a refetch', () => {
+      const grid = renderRefetching(loadedAnalytics);
+      expect(screen.queryByText('Tools')).not.toBeInTheDocument();
+      expect(screen.queryByText('Agents and Skills')).not.toBeInTheDocument();
+      expectNoEmptyCells(grid);
+    });
+
+    it('hides Code Activity (no empty cell) when the session has no file or search activity', () => {
+      const grid = renderRefetching({
+        ...loadedAnalytics,
+        cards: {
+          ...loadedAnalytics.cards,
+          code_activity: {
+            files_read: 0,
+            files_modified: 0,
+            lines_added: 0,
+            lines_removed: 0,
+            search_count: 0,
+            language_breakdown: {},
+          },
+        },
+      });
+      expect(screen.queryByText('Code Activity')).not.toBeInTheDocument();
+      expectNoEmptyCells(grid);
+    });
+
+    it('hides Smart Recap (no empty cell) when there is no recap and no missing reason', () => {
+      const grid = renderRefetching(loadedAnalytics);
+      expect(screen.queryByText('Smart Recap')).not.toBeInTheDocument();
+      expectNoEmptyCells(grid);
+    });
+
+    it('keeps the Smart Recap quota placeholder (not a Loading spinner) during a refetch', () => {
+      renderRefetching(
+        {
+          ...loadedAnalytics,
+          smart_recap_missing_reason: 'quota_exceeded',
+          smart_recap_quota: { used: 5, limit: 5, exceeded: true },
+        },
+        'claude-code',
+        true,
+      );
+      expect(screen.getByText('Configured limit reached')).toBeInTheDocument();
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+    });
+
+    it('shows the Smart Recap unavailable placeholder', () => {
+      renderRefetching({ ...loadedAnalytics, smart_recap_missing_reason: 'unavailable' });
+      expect(screen.getByText('No smart recap available for this session.')).toBeInTheDocument();
+    });
+
+    it('still renders a card that has an error and no data (CardError)', () => {
+      renderRefetching({ ...loadedAnalytics, card_errors: { smart_recap: 'generation failed' } });
+      expect(screen.getByText('Smart Recap')).toBeInTheDocument();
+      expect(screen.getByText(/generation failed/)).toBeInTheDocument();
+    });
+
+    it('renders the Cursor unmeasured note in the slot right after Smart Recap during a refetch', () => {
+      renderRefetching(buildCursorAnalyticsFixture(), 'cursor');
+      expect(screen.getByText(/token and cost data are not recorded/i)).toBeInTheDocument();
+    });
+
+    it('renders no unmeasured note for a token-measurable provider', () => {
+      renderRefetching(loadedAnalytics, 'codex');
+      expect(screen.queryByText(/token and cost data are not recorded/i)).not.toBeInTheDocument();
+    });
+
+    it('passes the session provider to every provider-aware card (codex Reasoning label via the adapter)', () => {
+      renderRefetching(loadedAnalytics, 'codex');
+      // SessionCard's Messages tooltip is adapter copy; codex counts prompts only.
+      const messages = screen.getByText('Messages').closest('[title]');
+      expect(messages?.getAttribute('title')).toContain(codexAdapter.userMessagesTooltip);
     });
   });
 

@@ -13,21 +13,14 @@ function makeData(overrides: Partial<ToolsCardData> = {}): ToolsCardData {
 }
 
 describe('ToolsCard', () => {
-  it('returns null when total_calls is 0', () => {
-    const { container } = render(
-      <ToolsCard data={makeData({ total_calls: 0, tool_stats: {} })} loading={false} />
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
-
   it('renders subtitle "N calls" when error_count is 0', () => {
-    const { getByText } = render(<ToolsCard data={makeData()} loading={false} />);
+    const { getByText } = render(<ToolsCard provider="claude-code" data={makeData()} loading={false} />);
     expect(getByText('5 calls')).toBeInTheDocument();
   });
 
   it('renders subtitle with plural "errors" when error_count > 1', () => {
     const { getByText } = render(
-      <ToolsCard
+      <ToolsCard provider="claude-code"
         data={makeData({ total_calls: 10, error_count: 3 })}
         loading={false}
       />
@@ -37,24 +30,24 @@ describe('ToolsCard', () => {
 
   it('renders subtitle with singular "error" when error_count === 1', () => {
     const { getByText } = render(
-      <ToolsCard data={makeData({ total_calls: 4, error_count: 1 })} loading={false} />
+      <ToolsCard provider="claude-code" data={makeData({ total_calls: 4, error_count: 1 })} loading={false} />
     );
     expect(getByText('4 calls (1 error)')).toBeInTheDocument();
   });
 
   it('renders loading state with title only', () => {
-    const { getByText } = render(<ToolsCard data={null} loading={true} />);
+    const { getByText } = render(<ToolsCard provider="claude-code" data={null} loading={true} />);
     expect(getByText('Tools')).toBeInTheDocument();
     expect(getByText('Loading...')).toBeInTheDocument();
   });
 
   it('renders CardError when error and no data', () => {
-    const { getByText } = render(<ToolsCard data={null} loading={false} error="nope" />);
+    const { getByText } = render(<ToolsCard provider="claude-code" data={null} loading={false} error="nope" />);
     expect(getByText(/Failed to compute: nope/)).toBeInTheDocument();
   });
 
   it('renders recharts stub when tools are present', () => {
-    const { getAllByTestId } = render(<ToolsCard data={makeData()} loading={false} />);
+    const { getAllByTestId } = render(<ToolsCard provider="claude-code" data={makeData()} loading={false} />);
     expect(getAllByTestId('recharts-stub').length).toBeGreaterThan(0);
   });
 

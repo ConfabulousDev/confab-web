@@ -166,6 +166,15 @@ describe('SessionCard', () => {
     });
   });
 
+  // wtg6: the label comes from the adapter; providers without a
+  // reasoningLabel keep the default Thinking copy.
+  it.each(['opencode', 'cursor'] as const)('uses "Thinking" for %s (adapter default)', (id) => {
+    const entries = prepareBreakdownData(makeData({ thinking_blocks: 3, tool_calls: 6, tool_results: 6 }), id);
+    expect(entries.find((e) => e.value === 3)?.name).toBe('Thinking');
+    // Only adapters that opt into collapsesEqualToolResults hide the bar.
+    expect(entries.find((e) => e.name === 'Tool res')).toBeDefined();
+  });
+
   describe('prepareBreakdownData tool-results hide rule for Codex (CF-437)', () => {
     it('hides the Tool results bar for Codex when tool_calls == tool_results', () => {
       const entries = prepareBreakdownData(
