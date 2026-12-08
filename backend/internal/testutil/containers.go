@@ -24,6 +24,7 @@ type TestEnvironment struct {
 	Storage           *storage.S3Storage
 	postgresContainer *postgres.PostgresContainer
 	minioContainer    *minio.MinioContainer
+	connStr           string // DSN of the test database (MigrateTo, NewDatabaseAtVersion)
 	Ctx               context.Context
 }
 
@@ -147,6 +148,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
 		Storage:           s3Storage,
 		postgresContainer: postgresContainer,
 		minioContainer:    minioContainer,
+		connStr:           connStr,
 		Ctx:               ctx,
 	}
 
@@ -194,8 +196,6 @@ func (e *TestEnvironment) CleanDB(t *testing.T) {
 		"session_share_system",
 		"session_shares",
 		"sync_files",
-		"files",
-		"runs",
 		"sessions",
 		"api_keys",
 		"device_codes",

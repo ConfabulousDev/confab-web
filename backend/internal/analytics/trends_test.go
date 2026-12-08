@@ -249,10 +249,9 @@ func TestGetTrends_WithSessions(t *testing.T) {
 // TestGetTrends_DailyTimeSeries_ReadsV2 is the pjnz contract: the daily
 // time-series tokens aggregation reads the four token-count sums AND cost from
 // session_card_tokens_v2's top-level scalars (total_input/total_output/
-// total_cache_creation/total_cache_read/total_cost_usd), NOT the flat v1
-// session_card_tokens table. Two v2-only sessions drive the totals; a third
-// session carrying only a stale v1 row with dominating counts must NOT
-// contribute — proving the daily reader no longer touches the v1 table.
+// total_cache_creation/total_cache_read/total_cost_usd). Two sessions with v2
+// cards drive the totals; a third session with no tokens card contributes
+// nothing.
 func TestGetTrends_DailyTimeSeries_ReadsV2(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -266,7 +265,7 @@ func TestGetTrends_DailyTimeSeries_ReadsV2(t *testing.T) {
 	user := testutil.CreateTestUser(t, env, "v2-daily@test.com", "V2 Daily User")
 	s1 := testutil.CreateTestSession(t, env, user.ID, "v2-daily-1")
 	s2 := testutil.CreateTestSession(t, env, user.ID, "v2-daily-2")
-	v1Only := testutil.CreateTestSession(t, env, user.ID, "v1-only-daily")
+	testutil.CreateTestSession(t, env, user.ID, "no-card-daily")
 
 	// v2 cards carrying the four token counts + cost.
 	if err := store.UpsertCards(ctx, &analytics.Cards{
@@ -278,16 +277,6 @@ func TestGetTrends_DailyTimeSeries_ReadsV2(t *testing.T) {
 		TokensV2: v2TokensCard(s2, 2000, 1000, 200, 400, 1.00),
 	}); err != nil {
 		t.Fatalf("UpsertCards (s2) failed: %v", err)
-	}
-	// Stale v1-only row with dominating counts; must be ignored post-migration.
-	if _, err := env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens (
-			session_id, version, computed_at, up_to_line,
-			input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
-			estimated_cost_usd
-		) VALUES ($1, 2, NOW(), 100, 99999, 99999, 99999, 99999, '99.0000')
-	`, v1Only); err != nil {
-		t.Fatalf("Failed to insert stale session_card_tokens: %v", err)
 	}
 
 	now := time.Now().UTC()
@@ -308,9 +297,9 @@ func TestGetTrends_DailyTimeSeries_ReadsV2(t *testing.T) {
 		t.Fatal("expected Tokens card to be non-nil")
 	}
 
-	// Sums across the two v2 sessions (v1-only excluded).
+	// Sums across the two v2 sessions.
 	if tok.TotalInputTokens != 3000 {
-		t.Errorf("TotalInputTokens = %d, want 3000 (v2 sums; v1-only excluded)", tok.TotalInputTokens)
+		t.Errorf("TotalInputTokens = %d, want 3000 (v2 sums)", tok.TotalInputTokens)
 	}
 	if tok.TotalOutputTokens != 1500 {
 		t.Errorf("TotalOutputTokens = %d, want 1500", tok.TotalOutputTokens)
@@ -327,10 +316,9 @@ func TestGetTrends_DailyTimeSeries_ReadsV2(t *testing.T) {
 }
 
 // TestGetTrends_TopSessions_ReadsV2 pins 37cg: the costliest-sessions card
-// ranks on session_card_tokens_v2 (data->>'total_cost_usd'), not the flat v1
-// table. Two sessions seeded only via v2 rank by their v2 cost; a third session
-// carrying only a stale (and much larger) v1 cost must be absent — proving the
-// flat table is no longer the source for ordering, filtering, or the value.
+// ranks on session_card_tokens_v2 (data->>'total_cost_usd'). Two sessions with
+// v2 cards rank by their v2 cost; a third session with no tokens card is
+// absent.
 func TestGetTrends_TopSessions_ReadsV2(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -344,23 +332,13 @@ func TestGetTrends_TopSessions_ReadsV2(t *testing.T) {
 	user := testutil.CreateTestUser(t, env, "v2-top@test.com", "V2 Top User")
 	cheap := testutil.CreateTestSession(t, env, user.ID, "v2-cheap")
 	pricey := testutil.CreateTestSession(t, env, user.ID, "v2-pricey")
-	v1Only := testutil.CreateTestSession(t, env, user.ID, "v1-only-top")
+	testutil.CreateTestSession(t, env, user.ID, "no-card-top")
 
 	if err := store.UpsertCards(ctx, &analytics.Cards{TokensV2: v2CostCard(cheap, 0.50)}); err != nil {
 		t.Fatalf("UpsertCards (cheap) failed: %v", err)
 	}
 	if err := store.UpsertCards(ctx, &analytics.Cards{TokensV2: v2CostCard(pricey, 1.00)}); err != nil {
 		t.Fatalf("UpsertCards (pricey) failed: %v", err)
-	}
-	// Stale v1-only card with a dominating cost; must be ignored post-migration.
-	if _, err := env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens (
-			session_id, version, computed_at, up_to_line,
-			input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
-			estimated_cost_usd
-		) VALUES ($1, 2, NOW(), 100, 1, 1, 1, 1, '99.0000')
-	`, v1Only); err != nil {
-		t.Fatalf("Failed to insert stale session_card_tokens: %v", err)
 	}
 
 	now := time.Now().UTC()
@@ -381,18 +359,13 @@ func TestGetTrends_TopSessions_ReadsV2(t *testing.T) {
 	}
 	got := response.Cards.TopSessions.Sessions
 	if len(got) != 2 {
-		t.Fatalf("TopSessions length = %d, want 2 (v1-only session excluded)", len(got))
+		t.Fatalf("TopSessions length = %d, want 2 (card-less session excluded)", len(got))
 	}
 	if got[0].EstimatedCostUSD != "1" {
 		t.Errorf("TopSessions[0].EstimatedCostUSD = %s, want 1 (from v2)", got[0].EstimatedCostUSD)
 	}
 	if got[1].EstimatedCostUSD != "0.5" {
 		t.Errorf("TopSessions[1].EstimatedCostUSD = %s, want 0.5 (from v2)", got[1].EstimatedCostUSD)
-	}
-	for _, s := range got {
-		if s.EstimatedCostUSD == "99" {
-			t.Error("stale v1-only session leaked into TopSessions (flat table still read)")
-		}
 	}
 }
 

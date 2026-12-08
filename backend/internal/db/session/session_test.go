@@ -2385,9 +2385,8 @@ func TestListUserSessionsPaginated_EstimatedCostUSD(t *testing.T) {
 
 // TestListUserSessionsPaginated_EstimatedCostUSD_ReadsV2 pins 37cg: the
 // session-list cost column is sourced from session_card_tokens_v2
-// (data->>'total_cost_usd'), not the flat v1 session_card_tokens table. A
-// session carrying only a v2 card reports its cost; a session carrying only a
-// stale v1 card reports nil — proving the flat table is no longer read.
+// (data->>'total_cost_usd'). A session with a v2 card reports its cost; a
+// session with no tokens card reports nil.
 func TestListUserSessionsPaginated_EstimatedCostUSD_ReadsV2(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -2405,8 +2404,8 @@ func TestListUserSessionsPaginated_EstimatedCostUSD_ReadsV2(t *testing.T) {
 	v2Only := testutil.CreateTestSessionFull(t, env, user.ID, "v2-only", testutil.TestSessionFullOpts{
 		Summary: "session with a v2 cost card",
 	})
-	v1Only := testutil.CreateTestSessionFull(t, env, user.ID, "v1-only", testutil.TestSessionFullOpts{
-		Summary: "session with only a stale v1 cost card",
+	testutil.CreateTestSessionFull(t, env, user.ID, "no-card", testutil.TestSessionFullOpts{
+		Summary: "session with no tokens card",
 	})
 
 	// v2-only: cost must surface from session_card_tokens_v2.
@@ -2414,18 +2413,6 @@ func TestListUserSessionsPaginated_EstimatedCostUSD_ReadsV2(t *testing.T) {
 		TotalCostUSD: "4.2300",
 		ByProvider:   map[string]analytics.TokensV2Provider{},
 	})
-
-	// v1-only: a flat card with a *different* cost; post-migration it must be
-	// ignored entirely (the session reports nil cost).
-	if _, err := env.DB.Exec(env.Ctx, `
-		INSERT INTO session_card_tokens (
-			session_id, version, computed_at, up_to_line,
-			input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
-			estimated_cost_usd
-		) VALUES ($1, 2, NOW(), 100, 1, 1, 1, 1, '9.9900')
-	`, v1Only); err != nil {
-		t.Fatalf("Failed to insert stale session_card_tokens: %v", err)
-	}
 
 	result, err := store.ListUserSessionsPaginated(context.Background(), user.ID, db.SessionListParams{PageSize: 50})
 	if err != nil {
@@ -2435,7 +2422,7 @@ func TestListUserSessionsPaginated_EstimatedCostUSD_ReadsV2(t *testing.T) {
 		t.Fatalf("Expected 2 sessions, got %d", len(result.Sessions))
 	}
 
-	var sawV2, sawV1 bool
+	var sawV2, sawNoCard bool
 	for _, s := range result.Sessions {
 		switch s.ExternalID {
 		case "v2-only":
@@ -2445,18 +2432,18 @@ func TestListUserSessionsPaginated_EstimatedCostUSD_ReadsV2(t *testing.T) {
 			} else if *s.EstimatedCostUSD != "4.2300" {
 				t.Errorf("v2-only: EstimatedCostUSD = %q, want \"4.2300\" (from v2)", *s.EstimatedCostUSD)
 			}
-		case "v1-only":
-			sawV1 = true
+		case "no-card":
+			sawNoCard = true
 			if s.EstimatedCostUSD != nil {
-				t.Errorf("v1-only: expected nil (flat v1 table no longer read), got %q", *s.EstimatedCostUSD)
+				t.Errorf("no-card: expected nil cost, got %q", *s.EstimatedCostUSD)
 			}
 		}
 	}
 	if !sawV2 {
 		t.Error("v2-only session not found in results")
 	}
-	if !sawV1 {
-		t.Error("v1-only session not found in results")
+	if !sawNoCard {
+		t.Error("no-card session not found in results")
 	}
 }
 
