@@ -1,0 +1,23 @@
+{
+  "sessions": [
+    {
+      "id": "123e4567-e89b-12d3-a456-426614174001",
+      "external_id": "ext-minimal",
+      "first_seen": "2026-01-02T03:04:05Z",
+      "file_count": 0,
+      "provider": "codex",
+      "total_lines": 0,
+      "is_owner": false,
+      "access_type": "owner",
+      "owner_email": "owner@example.com"
+    }
+  ],
+  "has_more": false,
+  "page_size": 50,
+  "filter_options": {
+    "repos": [],
+    "branches": [],
+    "owners": [],
+    "providers": []
+  }
+}

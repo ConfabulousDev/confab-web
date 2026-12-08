@@ -118,7 +118,7 @@ func goldenFullCards() *Cards {
 // with no provider data (hidden; legacy Tokens/Cost stay zero), redactions
 // with zero total (hidden), workflows with no runs (hidden), a nil ModelsUsed
 // (coerced to []), nil timing/compaction pointers (omitted), and nil maps
-// (served as null: a wart pinned on purpose).
+// (coerced to {}: the frontend parses this file with SessionAnalyticsSchema).
 func goldenHiddenAndCoercedCards() *Cards {
 	return &Cards{
 		TokensV2: &TokensV2CardRecord{
@@ -325,6 +325,45 @@ func TestToResponse_OmitsDeprecatedFlatFields(t *testing.T) {
 			t.Errorf("cards.session compaction = auto %d manual %d avg %v, want 20/21/22", session.CompactionAuto, session.CompactionManual, session.CompactionAvgTimeMs)
 		}
 	})
+}
+
+// TestToResponse_ServesNilCardMapsAsEmptyObjects asserts every map-typed card
+// field reaches the wire as {} rather than null: the frontend Zod schemas
+// declare them as required records, so a null fails the whole analytics parse.
+// The cached *Cards must stay untouched (it may be shared).
+func TestToResponse_ServesNilCardMapsAsEmptyObjects(t *testing.T) {
+	cards := &Cards{
+		Tools:           &ToolsCardRecord{Data: ToolsCardData{TotalToolCalls: 1}},
+		CodeActivity:    &CodeActivityCardRecord{Data: CodeActivityCardData{FilesRead: 1}},
+		AgentsAndSkills: &AgentsAndSkillsCardRecord{Data: AgentsAndSkillsCardData{TotalAgentInvocations: 1}},
+		Redactions:      &RedactionsCardRecord{Data: RedactionsCardData{TotalRedactions: 1}},
+	}
+	raw, err := json.Marshal(cards.ToResponse())
+	if err != nil {
+		t.Fatalf("marshal ToResponse: %v", err)
+	}
+	var resp struct {
+		Cards map[string]map[string]json.RawMessage `json:"cards"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	for _, f := range []struct{ card, key string }{
+		{"tools", "tool_stats"},
+		{"code_activity", "language_breakdown"},
+		{"agents_and_skills", "agent_stats"},
+		{"agents_and_skills", "skill_stats"},
+		{"redactions", "redaction_counts"},
+	} {
+		if got := string(resp.Cards[f.card][f.key]); got != "{}" {
+			t.Errorf("cards.%s.%s = %s, want {} (a nil map must not be served as null)", f.card, f.key, got)
+		}
+	}
+	if cards.Tools.Data.ToolStats != nil || cards.CodeActivity.Data.LanguageBreakdown != nil ||
+		cards.AgentsAndSkills.Data.AgentStats != nil || cards.AgentsAndSkills.Data.SkillStats != nil ||
+		cards.Redactions.Data.RedactionCounts != nil {
+		t.Error("ToResponse mutated the cached *Cards; coerce a copy")
+	}
 }
 
 // TestComputeResult_NoPromotedNameCollisions asserts that no field name occurs

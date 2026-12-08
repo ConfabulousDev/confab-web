@@ -1161,7 +1161,10 @@ Returns computed analytics for a session. Uses the same canonical access model a
     },
     "tools": {
       "total_calls": 42,
-      "tool_breakdown": {"Read": 15, "Write": 10, "Bash": 12, "Grep": 5},
+      "tool_stats": {
+        "Read": {"success": 15, "errors": 0},
+        "Bash": {"success": 10, "errors": 2}
+      },
       "error_count": 2
     },
     "code_activity": {
@@ -1224,7 +1227,7 @@ Returns computed analytics for a session. Uses the same canonical access model a
 |-------|------|-------------|
 | `computed_at` | string | ISO timestamp when analytics were computed |
 | `computed_lines` | int | Line count through which analytics are computed. May be lower than the session's current line count when stale cards are served; see *Caching and staleness* |
-| `cards` | object | Card-based analytics data (keyed by card name) |
+| `cards` | object | Card-based analytics data (keyed by card name). Map-typed card fields (`tool_stats`, `language_breakdown`, `agent_stats`, `skill_stats`, `redaction_counts`) are always JSON objects, never null (`{}` when empty) |
 | `cards.tokens_v2` | object\|omitted | The session's tokens card: a hierarchical per-provider/per-model token breakdown. Cached for every session and part of the cache-validity gate, but **included in the response only when it has provider data** — omitted for token-less sessions and for Cursor (whose transcripts carry no usage). Built for **all** providers (Claude/Codex via the token analyzers, OpenCode via its compute path). |
 | `cards.tokens_v2.total_cost_usd` | string | Total estimated cost (decimal as string), the sum of the per-model costs. Claude includes fast 2× and server-tool cost and assumes 5-min prompt caching unless the transcript carries the 1-hour tier split; Codex prices each rollout at its own model; for OpenCode it is OpenCode's reported per-message cost, falling back to Confab's pricing table for models it reports no cost for. |
 | `cards.tokens_v2.total_input` | int | Total input tokens (normalized per provider) |
@@ -1238,7 +1241,9 @@ Returns computed analytics for a session. Uses the same canonical access model a
 | `cards.session.compaction_manual` | int | Number of manual (`/compact`) context compactions |
 | `cards.session.compaction_avg_time_ms` | int\|omitted | Average compaction time in ms; omitted when no compaction duration could be measured |
 | `cards.tools.total_calls` | int | Total number of tool invocations |
-| `cards.tools.tool_breakdown` | object | Map of tool name to call count |
+| `cards.tools.tool_stats` | object | Map of tool name to stats object |
+| `cards.tools.tool_stats[name].success` | int | Successful calls of this tool |
+| `cards.tools.tool_stats[name].errors` | int | Calls of this tool that returned errors |
 | `cards.tools.error_count` | int | Number of tool calls that returned errors |
 | `cards.code_activity.files_read` | int | Number of unique files read (across main thread and subagents; OpenCode counts read calls) |
 | `cards.code_activity.files_modified` | int | Number of unique files modified (across main thread and subagents; OpenCode counts edit calls) |

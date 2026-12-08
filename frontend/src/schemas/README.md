@@ -164,6 +164,7 @@ normalizer's output, defined separately in `@/types/codexRenderItem`.
 1. Define the Zod schema in `api.ts`
 2. Export the schema (for use in `api.ts` service) and the inferred type (for consumers)
 3. Add to the appropriate parent schema if it's part of a larger response (e.g., add to `AnalyticsCardsSchema`)
+4. If you add a field to `SessionListResponseSchema` or `SessionAnalyticsSchema`, the Go-written golden must carry it, or `api.test.ts` fails (see Testing). Add it on the Go side and regenerate the golden with `-update`.
 
 ### Adding a new transcript message type
 1. Define the message schema in `claudeTranscript.ts`
@@ -207,6 +208,7 @@ normalizer's output, defined separately in `@/types/codexRenderItem`.
 
 ## Testing
 
+- `api.test.ts` -- Targeted schema cases (`access_type` vocabularies, dropped flat analytics fields), plus the Go↔Zod wire contract: it parses every Go-written golden (`backend/internal/db/testdata/sessions_list_response/*.json`, `backend/internal/analytics/testdata/analytics_response/*.json`) with the real `SessionListResponseSchema` / `SessionAnalyticsSchema` through `validateResponse`, and checks that each `full.json` carries every key the schema declares (`missingSchemaKeys`; the analytics handler-added keys are listed as exceptions). A renamed or retyped Go JSON field fails here
 - `claudeTranscript.test.ts` -- Transcript line parsing, validation error formatting, type guards
 - `codexTranscript.test.ts` -- Every documented top-level type and nested payload variant, forward-compat catch-all behavior, `.passthrough()` preservation
 - `validation.test.ts` -- Share form validation, email validation, API key name validation
