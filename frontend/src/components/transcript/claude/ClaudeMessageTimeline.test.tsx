@@ -8,9 +8,13 @@
 // 41a9: Claude renders the shared `TimelineBar` (no fork) fed by the same
 // layout instance as `CostBar`; bar clicks seek to the first visible message
 // at or after the segment start, and fully filtered segments are inert.
+//
+// y1rn: bar greying comes from the forwarded `visibleIndices` (SessionViewer's
+// Set); rows carry a filtered `index` plus an `allIndex`, so deep links, cost
+// badges and skip-nav are pinned under a filter with a divider in play.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, screen } from '@testing-library/react';
 import type { AssistantMessage, TranscriptLine } from '@/types';
 import { claudeAssistantText, claudeUserPrompt } from '@/test-fixtures/claudeLines';
 import ClaudeMessageTimeline from './ClaudeMessageTimeline';
@@ -115,6 +119,11 @@ const all: TranscriptLine[] = [
   claudeAssistantText('a4', '2026-12-01T10:01:10Z'),
 ];
 
+/** SessionViewer's forwarded Set: every allMessages index except `hidden`. */
+function visibleExcept(...hidden: number[]): Set<number> {
+  return new Set(all.map((_, i) => i).filter((i) => !hidden.includes(i)));
+}
+
 function barSegments(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>('[data-timeline-segment]'));
 }
@@ -129,7 +138,9 @@ describe('ClaudeMessageTimeline shared timeline bar (41a9)', () => {
 
   it('greys out a fully filtered segment and ignores clicks on it', () => {
     const messages = all.filter((_, i) => i !== 1); // a1 filtered out
-    const { container } = render(<ClaudeMessageTimeline messages={messages} allMessages={all} />);
+    const { container } = render(
+      <ClaudeMessageTimeline messages={messages} allMessages={all} visibleIndices={visibleExcept(1)} />,
+    );
     const segments = barSegments(container);
     expect(segments[1]!.className).toMatch(/filtered/);
     expect(segments[3]!.className).not.toMatch(/filtered/);
@@ -164,5 +175,74 @@ describe('ClaudeMessageTimeline shared timeline bar (41a9)', () => {
     );
     expect(barSegments(container)).toHaveLength(4);
     expect(costSegments).toHaveLength(4);
+  });
+});
+
+describe('ClaudeMessageTimeline forwarded visibleIndices (y1rn)', () => {
+  it('greys segments from the forwarded Set, not from the messages prop', () => {
+    const { container } = render(
+      <ClaudeMessageTimeline messages={all} allMessages={all} visibleIndices={visibleExcept(1)} />,
+    );
+    const segments = barSegments(container);
+    expect(segments[1]!.className).toMatch(/filtered/);
+    expect(segments[0]!.className).not.toMatch(/filtered/);
+  });
+
+  it('greys nothing when no Set is forwarded', () => {
+    const messages = all.filter((_, i) => i !== 1);
+    const { container } = render(<ClaudeMessageTimeline messages={messages} allMessages={all} />);
+    expect(barSegments(container).some((s) => /filtered/.test(s.className))).toBe(false);
+  });
+});
+
+// A >5 min gap before u2 injects a divider row, so virtual, filtered and
+// allMessages indices all differ once a1 is filtered out:
+//   allMessages: [0] u0  [1] a1  [2] u2  [3] a3
+//   rows:        v0 u0 (f0, all0)  v1 divider  v2 u2 (f1, all2)  v3 a3 (f2, all3)
+const gapped: TranscriptLine[] = [
+  claudeUserPrompt('g-u0', '2026-12-01T10:00:00Z', 'first prompt'),
+  claudeAssistantText('g-a1', '2026-12-01T10:00:05Z', 'hidden answer'),
+  claudeUserPrompt('g-u2', '2026-12-01T10:20:00Z', 'second prompt'),
+  claudeAssistantText('g-a3', '2026-12-01T10:20:05Z', 'second answer'),
+];
+const gappedFiltered = gapped.filter((_, i) => i !== 1);
+
+function rowOf(text: string): HTMLElement {
+  return screen.getByText(text).closest<HTMLElement>('[data-index]')!;
+}
+
+describe('ClaudeMessageTimeline row index axes under a filter (y1rn D1)', () => {
+  it('scrolls a deep-link target after filtered rows to its virtual row', () => {
+    render(
+      <ClaudeMessageTimeline messages={gappedFiltered} allMessages={gapped} targetMessageUuid="g-a3" />,
+    );
+    expect(scrollToIndex).toHaveBeenCalledWith(3, { align: 'center' });
+  });
+
+  it('skip-nav jumps to the next same-role row past the divider', () => {
+    render(<ClaudeMessageTimeline messages={gappedFiltered} allMessages={gapped} />);
+    fireEvent.click(screen.getByLabelText('Next User message'));
+    expect(scrollToIndex).toHaveBeenCalledWith(2, { align: 'center' });
+  });
+
+  it('puts cost badges on the assistant rows that are shown, not on shifted rows', () => {
+    const { container } = render(
+      <ClaudeMessageTimeline messages={gappedFiltered} allMessages={gapped} isCostMode />,
+    );
+    const badgeRows = Array.from(container.querySelectorAll('[class*="costBadge"]')).map(
+      (b) => b.closest<HTMLElement>('[data-index]')!.dataset.index,
+    );
+    expect(badgeRows).toEqual([rowOf('second answer').dataset.index]);
+    expect(rowOf('second answer').dataset.index).toBe('3');
+  });
+
+  it('starts the bar position marker at the first visible message', () => {
+    const messages = all.slice(1); // u0 filtered out; first visible is a1
+    const { container } = render(
+      <ClaudeMessageTimeline messages={messages} allMessages={all} visibleIndices={visibleExcept(0)} />,
+    );
+    const firstSegmentHeight = parseFloat(barSegments(container)[0]!.style.height);
+    const indicator = container.querySelector<HTMLElement>('[class*="positionIndicator"]')!;
+    expect(parseFloat(indicator.style.top)).toBeGreaterThan(firstSegmentHeight);
   });
 });

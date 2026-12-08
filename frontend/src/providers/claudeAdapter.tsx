@@ -173,6 +173,7 @@ export const claudeAdapter: ClaudeAdapter = {
     sessionId,
     items,
     filteredItems,
+    visibleIndices,
     loading,
     error,
     targetId,
@@ -187,6 +188,7 @@ export const claudeAdapter: ClaudeAdapter = {
         error={error}
         filteredMessages={filteredItems}
         allMessages={items}
+        visibleIndices={visibleIndices}
         sessionId={sessionId}
         targetMessageUuid={targetId}
         isCostMode={isCostMode}

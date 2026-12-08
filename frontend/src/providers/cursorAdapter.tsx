@@ -22,8 +22,8 @@ import {
 import CursorFilterDropdown from '@/components/session/CursorFilterDropdown';
 import CursorTranscriptPane from '@/components/session/CursorTranscriptPane';
 import { DOCS_URL } from '@/utils/externalLinks';
-import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
 import { sessionMetaFromEpochs } from '@/utils/sessionMeta';
+import { makeDeepLinkFilterReset } from './deepLinkFilterReset';
 import type { CursorAdapter } from './types';
 
 export const cursorAdapter: CursorAdapter = {
@@ -97,16 +97,27 @@ export const cursorAdapter: CursorAdapter = {
     );
   },
 
-  // The pane derives its own greying from items vs filteredItems (zztp) and has
-  // no cost rail, so it ignores the contract's visibleIndices / isCostMode. It
-  // reads firstSeen/lastSyncAt to estimate per-row timestamps (ce79), which also
-  // size the timeline minimap.
-  TranscriptPane({ sessionId, items, filteredItems, loading, error, targetId, firstSeen, lastSyncAt }) {
+  // The pane has no cost rail, so it ignores the contract's isCostMode. It
+  // forwards visibleIndices to grey the timeline minimap (zztp), and reads
+  // firstSeen/lastSyncAt to estimate per-row timestamps (ce79), which also size
+  // the minimap.
+  TranscriptPane({
+    sessionId,
+    items,
+    filteredItems,
+    visibleIndices,
+    loading,
+    error,
+    targetId,
+    firstSeen,
+    lastSyncAt,
+  }) {
     return (
       <CursorTranscriptPane
         sessionId={sessionId}
         items={items}
         filteredItems={filteredItems}
+        visibleIndices={visibleIndices}
         loading={loading}
         error={error}
         targetId={targetId}

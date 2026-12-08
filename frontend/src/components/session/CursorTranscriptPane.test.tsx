@@ -7,7 +7,8 @@
 // filteredIndex -> virtualIndex map instead of using the raw filtered index.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import { ESTIMATED_TIME_TOOLTIP } from '@/components/transcript/TimeSeparator';
 import CursorTranscriptPane from './CursorTranscriptPane';
 import type { CursorRenderItem } from './cursorCategories';
 
@@ -98,5 +99,64 @@ describe('CursorTranscriptPane day-boundary divider wiring (6h7m)', () => {
       />,
     );
     expect(container.textContent).not.toMatch(/\w+day, /);
+  });
+});
+
+describe('CursorTranscriptPane estimated dividers (y1rn D6)', () => {
+  it('marks every divider row as estimated (tilde + tooltip)', () => {
+    render(
+      <CursorTranscriptPane
+        sessionId="s"
+        items={items}
+        filteredItems={items}
+        loading={false}
+        error={null}
+        firstSeen={firstSeen}
+        lastSyncAt={lastSyncAt}
+      />,
+    );
+    const label = screen.getByText(/\w+day, May/);
+    expect(label.getAttribute('title')).toBe(ESTIMATED_TIME_TOOLTIP);
+    expect(label.textContent?.startsWith('~')).toBe(true);
+  });
+});
+
+describe('CursorTranscriptPane forwarded visibleIndices (y1rn)', () => {
+  function segments(container: HTMLElement): HTMLElement[] {
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-timeline-segment]'));
+  }
+
+  it('greys bar segments from the forwarded Set', () => {
+    const { container } = render(
+      <CursorTranscriptPane
+        sessionId="s"
+        items={items}
+        filteredItems={items}
+        visibleIndices={new Set([0])}
+        loading={false}
+        error={null}
+        firstSeen={firstSeen}
+        lastSyncAt={lastSyncAt}
+      />,
+    );
+    const segs = segments(container);
+    expect(segs).toHaveLength(2);
+    expect(segs[0]!.className).not.toMatch(/filtered/);
+    expect(segs[1]!.className).toMatch(/filtered/);
+  });
+
+  it('greys nothing when no Set is forwarded, even with rows filtered', () => {
+    const { container } = render(
+      <CursorTranscriptPane
+        sessionId="s"
+        items={items}
+        filteredItems={items.slice(0, 1)}
+        loading={false}
+        error={null}
+        firstSeen={firstSeen}
+        lastSyncAt={lastSyncAt}
+      />,
+    );
+    expect(segments(container).some((s) => /filtered/.test(s.className))).toBe(false);
   });
 });

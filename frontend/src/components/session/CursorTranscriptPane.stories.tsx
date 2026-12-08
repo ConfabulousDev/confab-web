@@ -47,12 +47,13 @@ export const Default: Story = {
   args: { sessionId: 'demo', items, filteredItems: items, loading: false, error: null },
 };
 
-// Tool rows filtered out.
+// Tool rows filtered out. `visibleIndices` is SessionViewer's forwarded Set.
 export const Filtered: Story = {
   args: {
     sessionId: 'demo',
     items,
     filteredItems: items.filter((it) => it.kind !== 'tool'),
+    visibleIndices: new Set(items.flatMap((it, i) => (it.kind === 'tool' ? [] : [i]))),
     loading: false,
     error: null,
   },

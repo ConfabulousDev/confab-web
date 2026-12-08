@@ -34,6 +34,10 @@ import styles from './ClaudeMessageTimeline.module.css';
 interface ClaudeMessageTimelineProps {
   messages: TranscriptLine[];
   allMessages: TranscriptLine[]; // Used for building tool name map
+  /** allMessages indices that pass the active filter (SessionViewer's Set),
+   *  forwarded to the shared TimelineBar to grey fully filtered segments.
+   *  `undefined` = no greying. */
+  visibleIndices?: Set<number>;
   targetMessageUuid?: string; // Deep-link target message UUID
   sessionId?: string; // Session ID for copy-link URLs
   isCostMode?: boolean; // When true, show cost heatmap and per-message cost badges
@@ -97,7 +101,7 @@ function CostBarSlot({ messages, layout, messageCosts, totalCost, onSeek }: Cost
   );
 }
 
-function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessionId, isCostMode, activeThreadId, onOpenThread }: ClaudeMessageTimelineProps) {
+function ClaudeMessageTimeline({ messages, allMessages, visibleIndices, targetMessageUuid, sessionId, isCostMode, activeThreadId, onOpenThread }: ClaudeMessageTimelineProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const hasScrolledToTarget = useRef(false);
@@ -185,17 +189,6 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     allMessages.forEach((msg, idx) => map.set(msg, idx));
     return map;
   }, [allMessages]);
-
-  // Set of allMessages indices that are in the filtered view
-  // Used by TimelineBar to show filtered-out segments as grey
-  const visibleIndices = useMemo(() => {
-    const set = new Set<number>();
-    messages.forEach((msg) => {
-      const idx = messageToAllIndex.get(msg);
-      if (idx !== undefined) set.add(idx);
-    });
-    return set;
-  }, [messages, messageToAllIndex]);
 
   // Build virtual items list with time/day separators (extracted to
   // claudeVirtualItems.ts — 6h7m).

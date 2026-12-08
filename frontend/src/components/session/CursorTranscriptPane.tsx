@@ -67,6 +67,10 @@ interface CursorTranscriptPaneProps {
   items: CursorRenderItem[];
   /** Post-filter render items — drives the row list. */
   filteredItems: CursorRenderItem[];
+  /** Indices into `items` that pass the active filter (SessionViewer's Set),
+   *  forwarded to the TimelineBar to grey fully filtered segments.
+   *  `undefined` = no greying. */
+  visibleIndices?: Set<number>;
   loading: boolean;
   error: string | null;
   /** Deep-link target, addressed by render-item id (synthetic line-based id). */
@@ -170,6 +174,7 @@ export default function CursorTranscriptPane({
   sessionId,
   items,
   filteredItems,
+  visibleIndices,
   loading,
   error,
   targetId,
@@ -279,19 +284,6 @@ export default function CursorTranscriptPane({
     items.forEach((item, idx) => map.set(item.id, idx));
     return map;
   }, [items]);
-
-  // zztp / CF-361 parity: the set of UNFILTERED indices whose item survives the
-  // active filter, so the bar greys out fully-filtered segments. `undefined`
-  // when nothing is filtered.
-  const visibleIndices = useMemo(() => {
-    if (filteredItems.length === items.length) return undefined;
-    const set = new Set<number>();
-    filteredItems.forEach((item) => {
-      const idx = idToUnfilteredIndex.get(item.id);
-      if (idx !== undefined) set.add(idx);
-    });
-    return set;
-  }, [items.length, filteredItems, idToUnfilteredIndex]);
 
   // The segment layout indexes the UNFILTERED stream, but the indicator tracks
   // the topmost visible FILTERED row — translate that row's id back to its
