@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, APIError } from '@/services/api';
+import { adminAPI, apiErrorMessage } from '@/services/api';
 import { formatRelativeTime } from '@/utils';
 import Button from '@/components/Button';
 import Alert from '@/components/Alert';
@@ -279,10 +279,6 @@ function AdminSettingsPage() {
     enabled: showRegenerateModal,
   });
 
-  function formatMutationError(err: unknown, fallback: string): string {
-    return err instanceof APIError ? err.message : fallback;
-  }
-
   // Save mutation
   const saveMutation = useMutation({
     mutationFn: adminAPI.setSmartRecapPrompt,
@@ -292,7 +288,7 @@ function AdminSettingsPage() {
       queryClient.invalidateQueries({ queryKey: promptQueryKey });
     },
     onError: (err) => {
-      setFeedback({ type: 'error', message: formatMutationError(err, 'Failed to save instructions.') });
+      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to save instructions.') });
     },
   });
 
@@ -306,7 +302,7 @@ function AdminSettingsPage() {
       queryClient.invalidateQueries({ queryKey: promptQueryKey });
     },
     onError: (err) => {
-      setFeedback({ type: 'error', message: formatMutationError(err, 'Failed to reset instructions.') });
+      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to reset instructions.') });
       setShowResetModal(false);
     },
   });
@@ -319,7 +315,7 @@ function AdminSettingsPage() {
       setShowRegenerateModal(false);
     },
     onError: (err) => {
-      setFeedback({ type: 'error', message: formatMutationError(err, 'Failed to trigger regeneration.') });
+      setFeedback({ type: 'error', message: apiErrorMessage(err, 'Failed to trigger regeneration.') });
       setShowRegenerateModal(false);
     },
   });

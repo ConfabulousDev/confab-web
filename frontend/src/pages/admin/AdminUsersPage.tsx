@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminAPI, APIError } from '@/services/api';
+import { adminAPI, apiErrorMessage } from '@/services/api';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import { useAuth } from '@/hooks/useAuth';
 import { formatRelativeTime } from '@/utils';
@@ -59,10 +59,6 @@ function AdminUsersPage() {
     setFeedback({ type, message });
   }
 
-  function formatMutationError(err: unknown, fallback: string): string {
-    return err instanceof APIError ? err.message : fallback;
-  }
-
   const createMutation = useMutation({
     mutationFn: adminAPI.createUser,
     onSuccess: (result) => {
@@ -73,7 +69,7 @@ function AdminUsersPage() {
       queryClient.invalidateQueries({ queryKey: usersQueryKey });
     },
     onError: (err) => {
-      showFeedback('error', formatMutationError(err, 'Failed to create user.'));
+      showFeedback('error', apiErrorMessage(err, 'Failed to create user.'));
     },
   });
 
@@ -84,7 +80,7 @@ function AdminUsersPage() {
       queryClient.invalidateQueries({ queryKey: usersQueryKey });
     },
     onError: (err) => {
-      showFeedback('error', formatMutationError(err, 'Failed to deactivate user.'));
+      showFeedback('error', apiErrorMessage(err, 'Failed to deactivate user.'));
     },
   });
 
@@ -95,7 +91,7 @@ function AdminUsersPage() {
       queryClient.invalidateQueries({ queryKey: usersQueryKey });
     },
     onError: (err) => {
-      showFeedback('error', formatMutationError(err, 'Failed to activate user.'));
+      showFeedback('error', apiErrorMessage(err, 'Failed to activate user.'));
     },
   });
 
@@ -106,7 +102,7 @@ function AdminUsersPage() {
       queryClient.invalidateQueries({ queryKey: usersQueryKey });
     },
     onError: (err) => {
-      showFeedback('error', formatMutationError(err, 'Failed to delete user.'));
+      showFeedback('error', apiErrorMessage(err, 'Failed to delete user.'));
     },
   });
 
@@ -117,7 +113,7 @@ function AdminUsersPage() {
       queryClient.invalidateQueries({ queryKey: usersQueryKey });
     },
     onError: (err) => {
-      showFeedback('error', formatMutationError(err, 'Failed to grant admin.'));
+      showFeedback('error', apiErrorMessage(err, 'Failed to grant admin.'));
     },
   });
 
@@ -130,7 +126,7 @@ function AdminUsersPage() {
       queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     },
     onError: (err) => {
-      showFeedback('error', formatMutationError(err, 'Failed to revoke admin.'));
+      showFeedback('error', apiErrorMessage(err, 'Failed to revoke admin.'));
     },
   });
 

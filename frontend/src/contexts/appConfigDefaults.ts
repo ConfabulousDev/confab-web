@@ -15,4 +15,6 @@ export const defaultAppConfig: AppConfig = {
   smartRecapEnabled: false,
   supportEmail: '',
   version: defaultVersionInfo,
+  authProviders: [],
+  loaded: false,
 };

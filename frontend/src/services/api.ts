@@ -1,5 +1,7 @@
-// Centralized API client with error handling, interceptors, and Zod validation
-// All API responses are validated at runtime to ensure type safety
+// Centralized API client with error handling, interceptors, and Zod validation.
+// Every backend call goes through APIClient and every JSON response is validated
+// with a Zod schema. The one documented exception is the client-error telemetry
+// reporter (services/transcriptErrorReporting.ts); see services/README.md.
 import { z } from 'zod';
 import { shouldSkip401Redirect } from '@/utils/sessionErrors';
 import { notifyReadOnlyDemo } from '@/utils/demoIdentity';
@@ -14,6 +16,8 @@ import {
   GitHubLinkSchema,
   GitHubLinksResponseSchema,
   SessionAnalyticsSchema,
+  AuthConfigSchema,
+  PricingResponseSchema,
   TrendsResponseSchema,
   OrgAnalyticsResponseSchema,
   OrgReposResponseSchema,
@@ -49,6 +53,8 @@ import {
   type GitHubLinksResponse,
   type SessionAnalytics,
   type SessionListResponse,
+  type AuthConfig,
+  type PricingResponse,
   type TrendsResponse,
   type OrgAnalyticsResponse,
   type OrgReposResponse,
@@ -184,6 +190,17 @@ export class AuthenticationError extends APIError {
   }
 }
 
+/**
+ * The message to show for a failed call: the backend's message for an
+ * APIError (incl. AuthenticationError), else the caller's fallback.
+ */
+export function apiErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof APIError ? err.message : fallback;
+}
+
+/** requestRaw's result for a 304 when the caller opted into it. */
+const NOT_MODIFIED: unique symbol = Symbol('not-modified');
+
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipAuth?: boolean;
   body?: unknown;
@@ -196,7 +213,16 @@ class APIClient {
     this.baseURL = baseURL;
   }
 
-  private async handleResponse(response: Response, endpoint: string): Promise<unknown> {
+  private async handleResponse(
+    response: Response,
+    endpoint: string,
+    allowNotModified: boolean,
+  ): Promise<unknown> {
+    // 304 is not `ok`, so it must be caught before the error path.
+    if (allowNotModified && response.status === 304) {
+      return NOT_MODIFIED;
+    }
+
     // Handle authentication errors
     if (response.status === 401) {
       // Some endpoints handle 401 gracefully (e.g., showing login prompt)
@@ -230,7 +256,11 @@ class APIClient {
    * Make an HTTP request and return the raw response.
    * Callers must validate/narrow the response type.
    */
-  private async requestRaw(endpoint: string, options: RequestOptions = {}): Promise<unknown> {
+  private async requestRaw(
+    endpoint: string,
+    options: RequestOptions = {},
+    allowNotModified = false,
+  ): Promise<unknown> {
     const { skipAuth, body: requestBody, ...fetchOptions } = options;
 
     const url = endpoint.startsWith('http') ? endpoint : `${this.baseURL}${endpoint}`;
@@ -265,7 +295,7 @@ class APIClient {
 
     try {
       const response = await fetch(url, config);
-      return this.handleResponse(response, endpoint);
+      return this.handleResponse(response, endpoint, allowNotModified);
     } catch (error) {
       if (error instanceof APIError || error instanceof AuthenticationError) {
         throw error;
@@ -305,6 +335,21 @@ class APIClient {
    */
   async getValidated<T>(endpoint: string, schema: z.ZodType<T>, options?: RequestOptions): Promise<T> {
     const data = await this.requestRaw(endpoint, { ...options, method: 'GET' });
+    return validateResponse(schema, data, endpoint);
+  }
+
+  /**
+   * Validated GET for a conditional endpoint: resolves null on 304 Not Modified.
+   * @param endpoint - API endpoint
+   * @param schema - Zod schema to validate a 200 response
+   */
+  async getValidatedIfModified<T>(
+    endpoint: string,
+    schema: z.ZodType<T>,
+    options?: RequestOptions,
+  ): Promise<T | null> {
+    const data = await this.requestRaw(endpoint, { ...options, method: 'GET' }, true);
+    if (data === NOT_MODIFIED) return null;
     return validateResponse(schema, data, endpoint);
   }
 
@@ -393,10 +438,50 @@ const api = new APIClient();
 // Export validated API methods for common endpoints
 // All responses are validated with Zod schemas at runtime
 
+/** Set `key` to the comma-joined list; leave it out when the list is empty. */
+export function setList(sp: URLSearchParams, key: string, values: readonly string[] | undefined): void {
+  if (values && values.length > 0) sp.set(key, values.join(','));
+}
+
+/** Append `?query` (or nothing) to an endpoint. */
+function withQuery(endpoint: string, sp: URLSearchParams): string {
+  const qs = sp.toString();
+  return qs ? `${endpoint}?${qs}` : endpoint;
+}
+
+/**
+ * Session-list filters as the API needs them. Structurally satisfied by the
+ * hooks' SessionFilters, so services does not import from hooks.
+ */
+interface SessionListQuery {
+  repos: readonly string[];
+  branches: readonly string[];
+  owners: readonly string[];
+  providers: readonly string[];
+  query: string;
+  /** xtrf: 'all' = admin "All sessions" scope; '' / omitted = mine & shared. */
+  scope?: string;
+}
+
 export const sessionsAPI = {
-  list: (params?: Record<string, string>): Promise<SessionListResponse> => {
-    const query = params ? '?' + new URLSearchParams(params).toString() : '';
-    return api.getValidated(`/sessions${query}`, SessionListResponseSchema);
+  /**
+   * One page of the session list. Filters serialize to the singular,
+   * comma-joined wire keys (`repo`, `branch`, `owner`, `provider`).
+   */
+  list: (
+    filters: SessionListQuery,
+    cursor = '',
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<SessionListResponse> => {
+    const sp = new URLSearchParams();
+    setList(sp, 'repo', filters.repos);
+    setList(sp, 'branch', filters.branches);
+    setList(sp, 'owner', filters.owners);
+    setList(sp, 'provider', filters.providers);
+    if (filters.query) sp.set('q', filters.query);
+    if (filters.scope) sp.set('scope', filters.scope);
+    if (cursor) sp.set('cursor', cursor);
+    return api.getValidated(withQuery('/sessions', sp), SessionListResponseSchema, { signal: opts.signal });
   },
 
   get: (sessionId: string): Promise<SessionDetail> =>
@@ -425,10 +510,21 @@ export const sessionsAPI = {
     api.postValidated(`/sessions/${sessionId}/share`, CreateShareResponseSchema, data),
 
   revokeShare: (shareId: number): Promise<void> => api.deleteVoid(`/shares/${shareId}`),
+
+  /** Delete a session (owner only; read-only demo users get the CF-483 toast). */
+  delete: (sessionId: string): Promise<void> => api.deleteVoid(`/sessions/${sessionId}`),
 };
 
 export const authAPI = {
   me: (): Promise<User> => api.getValidated('/me', UserSchema),
+
+  /** Public: enabled login providers, feature flags and version info. */
+  config: (): Promise<AuthConfig> => api.getValidated('/auth/config', AuthConfigSchema),
+};
+
+export const pricingAPI = {
+  /** Public: the effective model price table (installed at bootstrap by fetchPricing). */
+  get: (): Promise<PricingResponse> => api.getValidated('/pricing', PricingResponseSchema),
 };
 
 /**
@@ -508,41 +604,12 @@ export const analyticsAPI = {
    *                   If provided and >= current line count, returns null (304 Not Modified).
    * @returns SessionAnalytics or null if no new data available
    */
-  get: async (sessionId: string, asOfLine?: number): Promise<SessionAnalytics | null> => {
-    let url = `/sessions/${sessionId}/analytics`;
-    const hasCacheBustingParam = asOfLine !== undefined && asOfLine > 0;
-    if (hasCacheBustingParam) {
-      url += `?as_of_line=${asOfLine}`;
-    }
-
-    const fullUrl = `${api['baseURL']}${url}`;
-
-    // Special case: need to handle 304 before fetchRaw's error checking,
-    // and need custom cache control headers
-    const response = await fetch(fullUrl, {
-      method: 'GET',
-      credentials: 'include',
-      // Bypass browser cache when not using as_of_line param (e.g., during Smart Recap generation)
-      // This ensures we get fresh data instead of a cached "generating" response
-      ...(hasCacheBustingParam ? {} : { cache: 'no-store' as const }),
-    });
-
-    // Handle 304 Not Modified - no new data (before shared error handling)
-    if (response.status === 304) {
-      return null;
-    }
-
-    if (response.status === 401) {
-      handleAuthFailure();
-      throw new AuthenticationError();
-    }
-
-    if (!response.ok) {
-      await throwResponseError(response);
-    }
-
-    const data = await response.json();
-    return validateResponse(SessionAnalyticsSchema, data, url);
+  get: (sessionId: string, asOfLine?: number): Promise<SessionAnalytics | null> => {
+    const hasAsOfLine = asOfLine !== undefined && asOfLine > 0;
+    const url = `/sessions/${sessionId}/analytics${hasAsOfLine ? `?as_of_line=${asOfLine}` : ''}`;
+    // Without as_of_line, bypass the browser cache (e.g. during Smart Recap
+    // generation) so a cached "generating" response is never replayed.
+    return api.getValidatedIfModified(url, SessionAnalyticsSchema, hasAsOfLine ? {} : { cache: 'no-store' });
   },
 
   /**
@@ -552,37 +619,9 @@ export const analyticsAPI = {
    * @param sessionId - The session UUID
    * @returns SessionAnalytics with the smart_recap in "generating" state
    */
-  regenerateSmartRecap: async (sessionId: string): Promise<SessionAnalytics> => {
-    const url = `/sessions/${sessionId}/analytics/smart-recap/regenerate`;
-    const response = await fetchRaw(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    const data = await response.json();
-    return validateResponse(SessionAnalyticsSchema, data, url);
-  },
+  regenerateSmartRecap: (sessionId: string): Promise<SessionAnalytics> =>
+    api.postValidated(`/sessions/${sessionId}/analytics/smart-recap/regenerate`, SessionAnalyticsSchema),
 };
-
-/**
- * Shared helper for raw fetch calls that bypass the APIClient.
- * Handles auth failures, HTTP error parsing, and JSON response extraction.
- * Used by endpoints that need custom fetch behavior (e.g., 304 handling, cache headers).
- */
-async function fetchRaw(url: string, init: RequestInit): Promise<Response> {
-  const fullUrl = `${api['baseURL']}${url}`;
-  const response = await fetch(fullUrl, { credentials: 'include', ...init });
-
-  if (response.status === 401) {
-    handleAuthFailure();
-    throw new AuthenticationError();
-  }
-
-  if (!response.ok) {
-    await throwResponseError(response);
-  }
-
-  return response;
-}
 
 export interface TrendsParams {
   startDate?: string; // YYYY-MM-DD (local date)
@@ -614,6 +653,21 @@ function localDateToEpoch(dateStr: string): number {
   return Math.floor(new Date(year, month, day).getTime() / 1000);
 }
 
+/**
+ * Set the shared date-range params: `start_ts` (local midnight of startDate),
+ * `end_ts` (exclusive: local midnight of the day AFTER endDate) and, always,
+ * `tz_offset` so the backend groups days in the viewer's timezone.
+ */
+export function rangeParams(sp: URLSearchParams, range: { startDate?: string; endDate?: string }): void {
+  if (range.startDate) {
+    sp.set('start_ts', String(localDateToEpoch(range.startDate)));
+  }
+  if (range.endDate) {
+    sp.set('end_ts', String(localDateToEpoch(range.endDate) + 86400));
+  }
+  sp.set('tz_offset', String(new Date().getTimezoneOffset()));
+}
+
 export const trendsAPI = {
   /**
    * Get aggregated analytics trends across multiple sessions.
@@ -622,46 +676,23 @@ export const trendsAPI = {
    * @param params - Optional filter parameters
    * @returns TrendsResponse with aggregated card data
    */
-  get: async (params: TrendsParams = {}): Promise<TrendsResponse> => {
-    const searchParams = new URLSearchParams();
-    // Convert date strings to epoch seconds for correct timezone handling
-    if (params.startDate) {
-      searchParams.set('start_ts', String(localDateToEpoch(params.startDate)));
-    }
-    if (params.endDate) {
-      // end_ts is exclusive: midnight of the day AFTER the selected end date
-      searchParams.set('end_ts', String(localDateToEpoch(params.endDate) + 86400));
-    }
-    // Always send timezone offset for correct daily grouping
-    searchParams.set('tz_offset', String(new Date().getTimezoneOffset()));
-    if (params.repos && params.repos.length > 0) {
-      searchParams.set('repos', params.repos.join(','));
-    }
+  get: (params: TrendsParams = {}): Promise<TrendsResponse> => {
+    const sp = new URLSearchParams();
+    rangeParams(sp, params);
+    setList(sp, 'repos', params.repos);
     if (params.includeNoRepo !== undefined) {
-      searchParams.set('include_no_repo', String(params.includeNoRepo));
+      sp.set('include_no_repo', String(params.includeNoRepo));
     }
-    if (params.providers && params.providers.length > 0) {
-      searchParams.set('provider', params.providers.join(','));
-    }
-    // CF-495: singular ?owner= matches the session-list wire format.
-    // Empty / omitted = aggregate across all visible owners.
-    if (params.owners && params.owners.length > 0) {
-      searchParams.set('owner', params.owners.join(','));
-    }
+    // CF-424 / CF-495 / 2hh1: singular ?provider= / ?owner= / ?model= match the
+    // session-list wire format. Empty / omitted = aggregate across all.
+    setList(sp, 'provider', params.providers);
+    setList(sp, 'owner', params.owners);
     // h7xe: Costliest Sessions limit. Omitted = backend default.
     if (params.topN !== undefined) {
-      searchParams.set('top_n', String(params.topN));
+      sp.set('top_n', String(params.topN));
     }
-    // 2hh1: singular ?model= matches the owner/provider wire format.
-    if (params.models && params.models.length > 0) {
-      searchParams.set('model', params.models.join(','));
-    }
-
-    const queryString = searchParams.toString();
-    const url = `/trends${queryString ? `?${queryString}` : ''}`;
-    const response = await fetchRaw(url, { method: 'GET' });
-    const data = await response.json();
-    return validateResponse(TrendsResponseSchema, data, url);
+    setList(sp, 'model', params.models);
+    return api.getValidated(withQuery('/trends', sp), TrendsResponseSchema);
   },
 };
 
@@ -680,30 +711,15 @@ export interface OrgAnalyticsParams {
 }
 
 export const orgAnalyticsAPI = {
-  get: async (params: OrgAnalyticsParams = {}): Promise<OrgAnalyticsResponse> => {
-    const searchParams = new URLSearchParams();
-    if (params.startDate) {
-      searchParams.set('start_ts', String(localDateToEpoch(params.startDate)));
-    }
-    if (params.endDate) {
-      searchParams.set('end_ts', String(localDateToEpoch(params.endDate) + 86400));
-    }
-    searchParams.set('tz_offset', String(new Date().getTimezoneOffset()));
-    if (params.providers && params.providers.length > 0) {
-      searchParams.set('provider', params.providers.join(','));
-    }
-    if (params.repos && params.repos.length > 0) {
-      searchParams.set('repos', params.repos.join(','));
-    }
+  get: (params: OrgAnalyticsParams = {}): Promise<OrgAnalyticsResponse> => {
+    const sp = new URLSearchParams();
+    rangeParams(sp, params);
+    setList(sp, 'provider', params.providers);
+    setList(sp, 'repos', params.repos);
     if (params.includeNoRepo !== undefined) {
-      searchParams.set('include_no_repo', String(params.includeNoRepo));
+      sp.set('include_no_repo', String(params.includeNoRepo));
     }
-
-    const queryString = searchParams.toString();
-    const url = `/org/analytics${queryString ? `?${queryString}` : ''}`;
-    const response = await fetchRaw(url, { method: 'GET' });
-    const data = await response.json();
-    return validateResponse(OrgAnalyticsResponseSchema, data, url);
+    return api.getValidated(withQuery('/org/analytics', sp), OrgAnalyticsResponseSchema);
   },
 };
 
@@ -713,21 +729,10 @@ interface OrgReposParams {
 }
 
 export const orgReposAPI = {
-  get: async (params: OrgReposParams = {}): Promise<OrgReposResponse> => {
-    const searchParams = new URLSearchParams();
-    if (params.startDate) {
-      searchParams.set('start_ts', String(localDateToEpoch(params.startDate)));
-    }
-    if (params.endDate) {
-      searchParams.set('end_ts', String(localDateToEpoch(params.endDate) + 86400));
-    }
-    searchParams.set('tz_offset', String(new Date().getTimezoneOffset()));
-
-    const queryString = searchParams.toString();
-    const url = `/org/repos${queryString ? `?${queryString}` : ''}`;
-    const response = await fetchRaw(url, { method: 'GET' });
-    const data = await response.json();
-    return validateResponse(OrgReposResponseSchema, data, url);
+  get: (params: OrgReposParams = {}): Promise<OrgReposResponse> => {
+    const sp = new URLSearchParams();
+    rangeParams(sp, params);
+    return api.getValidated(withQuery('/org/repos', sp), OrgReposResponseSchema);
   },
 };
 
@@ -742,14 +747,13 @@ export interface SessionInsightsParams {
   userId?: number;
 }
 
-function sessionInsightsQuery(params: SessionInsightsParams): string {
-  const search = new URLSearchParams();
-  if (params.all) search.set('all', 'true');
-  else if (params.from) search.set('from', params.from);
-  for (const p of params.providers) search.append('provider', p);
-  if (params.userId !== undefined) search.set('user_id', String(params.userId));
-  const qs = search.toString();
-  return qs ? `?${qs}` : '';
+function sessionInsightsURL(endpoint: string, params: SessionInsightsParams): string {
+  const sp = new URLSearchParams();
+  if (params.all) sp.set('all', 'true');
+  else if (params.from) sp.set('from', params.from);
+  for (const p of params.providers) sp.append('provider', p);
+  if (params.userId !== undefined) sp.set('user_id', String(params.userId));
+  return withQuery(endpoint, sp);
 }
 
 export const adminAPI = {
@@ -821,10 +825,10 @@ export const adminAPI = {
 
   // c3ts: instance-wide session metadata for the Session Insights tab.
   getSessionInsightsProviderShare: (params: SessionInsightsParams): Promise<ProviderShareResponse> =>
-    api.getValidated(`/admin/session-insights/provider-share${sessionInsightsQuery(params)}`, ProviderShareResponseSchema),
+    api.getValidated(sessionInsightsURL('/admin/session-insights/provider-share', params), ProviderShareResponseSchema),
 
   getSessionInsightsPoints: (params: SessionInsightsParams): Promise<SessionPointsResponse> =>
-    api.getValidated(`/admin/session-insights/points${sessionInsightsQuery(params)}`, SessionPointsResponseSchema),
+    api.getValidated(sessionInsightsURL('/admin/session-insights/points', params), SessionPointsResponseSchema),
 
   // 6kbe: sessions the worker quarantined after repeated precompute failures.
   listPrecomputeFailures: (): Promise<PrecomputeFailuresResponse> =>

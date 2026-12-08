@@ -19,6 +19,8 @@ const appConfig: AppConfig = {
   smartRecapEnabled: false,
   supportEmail: '',
   version: defaultVersionInfo,
+  authProviders: [],
+  loaded: true,
 };
 
 const currentUser: User = { email: 'me@example.com', name: 'Me', is_admin: true };

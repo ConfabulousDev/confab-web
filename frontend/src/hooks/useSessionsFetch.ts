@@ -17,18 +17,6 @@ interface UseSessionsFetchReturn {
   canGoPrev: boolean;
 }
 
-function buildParams(filters: SessionFilters, cursor: string): Record<string, string> {
-  const params: Record<string, string> = {};
-  if (filters.repos.length > 0) params.repo = filters.repos.join(',');
-  if (filters.branches.length > 0) params.branch = filters.branches.join(',');
-  if (filters.owners.length > 0) params.owner = filters.owners.join(',');
-  if (filters.providers.length > 0) params.provider = filters.providers.join(',');
-  if (filters.query) params.q = filters.query;
-  if (filters.scope) params.scope = filters.scope;
-  if (cursor) params.cursor = cursor;
-  return params;
-}
-
 /**
  * Hook for fetching the paginated sessions list with server-side filtering.
  * Uses cursor-based pagination with an in-memory cursor stack.
@@ -49,7 +37,7 @@ export function useSessionsFetch(filters: SessionFilters): UseSessionsFetchRetur
   const [cursorStack, setCursorStack] = useState<string[]>([]);
   const [currentCursor, setCurrentCursor] = useState('');
 
-  const fetchSessions = useCallback(async (params: Record<string, string>) => {
+  const fetchSessions = useCallback(async (activeFilters: SessionFilters, cursor: string) => {
     // Cancel any in-flight request
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -58,7 +46,7 @@ export function useSessionsFetch(filters: SessionFilters): UseSessionsFetchRetur
     setLoading(true);
     setError(null);
     try {
-      const result = await sessionsAPI.list(Object.keys(params).length > 0 ? params : undefined);
+      const result = await sessionsAPI.list(activeFilters, cursor, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setSessions(result.sessions);
       setHasMore(result.has_more);
@@ -99,9 +87,9 @@ export function useSessionsFetch(filters: SessionFilters): UseSessionsFetchRetur
       prevNonQueryKeyRef.current = nonQueryKey;
       setCursorStack([]);
       setCurrentCursor('');
-      fetchSessions(buildParams(filters, ''));
+      fetchSessions(filters, '');
     } else {
-      fetchSessions(buildParams(filters, currentCursor));
+      fetchSessions(filters, currentCursor);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nonQueryKey]);
@@ -120,7 +108,7 @@ export function useSessionsFetch(filters: SessionFilters): UseSessionsFetchRetur
       clearTimeout(debounceRef.current);
     }
     debounceRef.current = setTimeout(() => {
-      fetchSessions(buildParams(filters, ''));
+      fetchSessions(filters, '');
     }, 300);
 
     return () => {
@@ -136,7 +124,7 @@ export function useSessionsFetch(filters: SessionFilters): UseSessionsFetchRetur
   useEffect(() => {
     if (!cursorChangeRef.current) return;
     cursorChangeRef.current = false;
-    fetchSessions(buildParams(filters, currentCursor));
+    fetchSessions(filters, currentCursor);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCursor]);
 
@@ -159,7 +147,7 @@ export function useSessionsFetch(filters: SessionFilters): UseSessionsFetchRetur
   }, []);
 
   const refetch = useCallback(async () => {
-    await fetchSessions(buildParams(filters, currentCursor));
+    await fetchSessions(filters, currentCursor);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchSessions, nonQueryKey, filters.query, currentCursor]);
 

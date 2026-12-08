@@ -93,7 +93,11 @@ All API response types are defined as Zod schemas in `schemas/api.ts`.
 TypeScript types are inferred from these schemas with `z.infer<>`. The API
 client (`services/api.ts`) validates every response at runtime, catching
 backend contract changes immediately rather than letting bad data propagate
-through the UI.
+through the UI. Every backend call goes through that client (the only raw
+`fetch` is the fire-and-forget client-error telemetry POST; see
+`services/README.md`). Shared field schemas live at the top of
+`schemas/api.ts`: `DecimalStringSchema` for every money (`*_usd`/cost) string,
+`SuccessErrorStatsSchema` for per-key success/error counts.
 
 ```
 schemas/api.ts  →  defines SessionDetailSchema

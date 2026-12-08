@@ -12,7 +12,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { adminAPI, APIError } from '@/services/api';
+import { adminAPI, apiErrorMessage } from '@/services/api';
 import Alert from '@/components/Alert';
 import { PROVIDER_VALUES, providerChartColor, providerLabel } from '@/utils/providers';
 import type { ProviderShareResponse, SessionPointsResponse } from '@/schemas/api';
@@ -469,7 +469,7 @@ export function AdminSessionInsightsPageContent({
 
 function errorMessage(error: unknown): string | null {
   if (!error) return null;
-  return error instanceof APIError ? error.message : 'Failed to load session insights.';
+  return apiErrorMessage(error, 'Failed to load session insights.');
 }
 
 function AdminSessionInsightsPage() {

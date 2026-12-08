@@ -3,6 +3,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import LoginPage from './LoginPage';
 import { clearDemoIdentityMeta, setDemoIdentityMeta } from '@/test/demoIdentityMeta';
+import { AppConfigContext, type AppConfig } from '@/contexts/AppConfigContext';
+import { defaultAppConfig } from '@/contexts/appConfigDefaults';
+import type { AuthProvider } from '@/schemas/api';
 
 // Mock useAuth
 const mockUseAuth = vi.fn();
@@ -26,19 +29,29 @@ const twoProviders = [
   { name: 'google', display_name: 'Google', login_url: '/auth/google/login' },
 ];
 
+// t9d8: LoginPage reads providers from AppConfig (one /auth/config request
+// app-wide) instead of fetching them itself.
+let appConfig: AppConfig = defaultAppConfig;
+
+function mockFetchConfig(providers: AuthProvider[]) {
+  appConfig = { ...defaultAppConfig, authProviders: providers, loaded: true };
+}
+
 function renderWithRouter(initialEntry = '/login') {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <LoginPage />
-    </MemoryRouter>
+    <AppConfigContext.Provider value={appConfig}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <LoginPage />
+      </MemoryRouter>
+    </AppConfigContext.Provider>
   );
 }
 
 describe('LoginPage', () => {
-  let originalFetch: typeof globalThis.fetch;
+  const originalLocation = window.location;
 
   beforeEach(() => {
-    originalFetch = globalThis.fetch;
+    appConfig = defaultAppConfig;
     mockUseAuth.mockReturnValue({
       isAuthenticated: false,
       loading: false,
@@ -49,15 +62,10 @@ describe('LoginPage', () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     clearDemoIdentityMeta();
+    vi.restoreAllMocks();
+    Object.defineProperty(window, 'location', { writable: true, value: originalLocation });
   });
-
-  function mockFetchConfig(providers: Array<{ name: string; display_name: string; login_url: string }>) {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      json: () => Promise.resolve({ providers }),
-    });
-  }
 
   it('renders OAuth provider buttons', async () => {
     mockFetchConfig(twoProviders);
@@ -274,18 +282,43 @@ describe('LoginPage', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('returns null for single OAuth provider (auto-redirect)', async () => {
+  it('returns null for single OAuth provider and auto-redirects to its login URL', async () => {
+    Object.defineProperty(window, 'location', { writable: true, value: { href: '/login' } });
     mockFetchConfig([
       { name: 'github', display_name: 'GitHub', login_url: '/auth/github/login' },
     ]);
 
+    const { container } = renderWithRouter('/login?redirect=%2Fsessions');
+
+    await waitFor(() => {
+      expect(window.location.href).toBe('/auth/github/login?redirect=%2Fsessions');
+    });
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('renders nothing while the app config has not loaded', () => {
+    appConfig = { ...defaultAppConfig, authProviders: twoProviders, loaded: false };
+
     const { container } = renderWithRouter();
 
-    // Wait for config to load, then component returns null for auto-redirect
-    await waitFor(() => {
-      expect(globalThis.fetch).toHaveBeenCalled();
-    });
-    // Component should render nothing (auto-redirect case)
     expect(container.innerHTML).toBe('');
+  });
+
+  it('renders the empty form once config loaded with no providers (backend unreachable)', () => {
+    mockFetchConfig([]);
+
+    renderWithRouter();
+
+    expect(screen.getByText('Log in')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument();
+  });
+
+  it('does not fetch /auth/config itself', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    mockFetchConfig(twoProviders);
+
+    renderWithRouter();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
