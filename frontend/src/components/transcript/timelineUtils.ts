@@ -1,11 +1,9 @@
 // Helpers shared between all 4 transcript providers (Claude, Codex, Cursor,
-// OpenCode). Kept narrow: only decision/format/scroll logic with identical
-// semantics everywhere. Each provider's own `*VirtualItems.ts` builder owns the
-// loop that calls the divider helpers (6h7m), and each pane keeps its own index
-// translation and selection state around the scroll helpers (cca0) — this file
-// stays a function library, not a generic injection builder (see 6h7m's
-// Decision 5: forcing Codex's isNewSpeaker tracking or Claude's
-// allIndex/filteredIndex tagging through one shared shape wasn't worth it).
+// OpenCode): divider decision/labels, same-key skip-nav maps, and the
+// virtualized-scroll helpers. Each provider's own `*VirtualItems.ts` builder
+// owns the loop that calls the divider helpers (6h7m), and each pane keeps its
+// own index translation and selection state around the scroll helpers (cca0).
+// OpenCode (frozen, zk9n) keeps its own skip-nav.
 
 import type { Virtualizer } from '@tanstack/react-virtual';
 
@@ -242,4 +240,39 @@ export function firstIndexAtOrAfter<T>(
     if (mapped !== undefined) return mapped;
   }
   return undefined;
+}
+
+/** y1rn: same-key skip-nav neighbour maps, keyed by position in `items`. */
+interface SameKeyNav {
+  /** position → position of the next item with the same key. */
+  next: Map<number, number>;
+  /** position → position of the previous item with the same key. */
+  prev: Map<number, number>;
+}
+
+/**
+ * y1rn: next-/prev-of-same-key maps for the row skip buttons. Items whose
+ * `keyOf` is null take no part (no entries, and they don't break a chain).
+ * An item with no same-key neighbour in a direction has no entry in that map,
+ * so the pane hides that button. Claude keys by role label, Codex by
+ * `skipNavKey`, Cursor by row kind.
+ */
+export function buildSameKeyNav<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string | null,
+): SameKeyNav {
+  const next = new Map<number, number>();
+  const prev = new Map<number, number>();
+  const lastSeenByKey = new Map<string, number>();
+  items.forEach((item, idx) => {
+    const key = keyOf(item);
+    if (key === null) return;
+    const prevIdx = lastSeenByKey.get(key);
+    if (prevIdx !== undefined) {
+      next.set(prevIdx, idx);
+      prev.set(idx, prevIdx);
+    }
+    lastSeenByKey.set(key, idx);
+  });
+  return { next, prev };
 }

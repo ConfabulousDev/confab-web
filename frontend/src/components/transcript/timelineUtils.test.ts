@@ -16,6 +16,7 @@ import {
   scrollVirtualizerToStart,
   scrollVirtualizerToEnd,
   firstIndexAtOrAfter,
+  buildSameKeyNav,
 } from './timelineUtils';
 
 // Constructed with the local-time Date(year, month, day, ...) form (NOT ISO
@@ -300,5 +301,66 @@ describe('firstIndexAtOrAfter (cca0)', () => {
     const sparse: string[] = [];
     sparse[3] = 'd';
     expect(firstIndexAtOrAfter(sparse, 0, lookup)).toBe(1);
+  });
+});
+
+// y1rn: same-key skip-nav neighbour maps, shared by Claude (role label),
+// Codex (skipNavKey, null = no chain) and Cursor (row kind). Ported from
+// cursorRowNav.test.ts's buildCursorRowNav cases.
+describe('buildSameKeyNav', () => {
+  const keyOf = (s: string) => s;
+
+  it('links consecutive rows of the same key (next + prev)', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'assistant', 'user'], keyOf);
+    expect(next.get(0)).toBe(2);
+    expect(prev.get(2)).toBe(0);
+  });
+
+  it('chains three same-key rows pairwise', () => {
+    const { next, prev } = buildSameKeyNav(['tool', 'tool', 'tool'], keyOf);
+    expect(next.get(0)).toBe(1);
+    expect(next.get(1)).toBe(2);
+    expect(prev.get(2)).toBe(1);
+    expect(prev.get(1)).toBe(0);
+  });
+
+  it('keeps chains of different keys independent', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'assistant', 'tool', 'assistant', 'user'], keyOf);
+    expect(next.get(0)).toBe(4);
+    expect(prev.get(4)).toBe(0);
+    expect(next.get(1)).toBe(3);
+    expect(prev.get(3)).toBe(1);
+    expect(next.has(2)).toBe(false);
+    expect(prev.has(2)).toBe(false);
+  });
+
+  it('leaves a lone row with no neighbours', () => {
+    const { next, prev } = buildSameKeyNav(['user'], keyOf);
+    expect(next.size).toBe(0);
+    expect(prev.size).toBe(0);
+  });
+
+  it('gives the first of a chain no prev and the last no next', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'user'], keyOf);
+    expect(next.get(0)).toBe(1);
+    expect(prev.has(0)).toBe(false);
+    expect(prev.get(1)).toBe(0);
+    expect(next.has(1)).toBe(false);
+  });
+
+  it('skips rows whose key is null: no entries, and they do not break a chain', () => {
+    const { next, prev } = buildSameKeyNav(['user', 'divider', 'user'], (s) =>
+      s === 'divider' ? null : s,
+    );
+    expect(next.get(0)).toBe(2);
+    expect(prev.get(2)).toBe(0);
+    expect(next.has(1)).toBe(false);
+    expect(prev.has(1)).toBe(false);
+  });
+
+  it('returns empty maps for no rows', () => {
+    const { next, prev } = buildSameKeyNav([] as string[], keyOf);
+    expect(next.size).toBe(0);
+    expect(prev.size).toBe(0);
   });
 });

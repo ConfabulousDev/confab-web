@@ -19,6 +19,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { cx } from '@/utils/utils';
 import {
   addCmdFListener,
+  buildSameKeyNav,
   firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
@@ -35,11 +36,7 @@ import RowActions from '@/components/transcript/RowActions';
 import type { CursorRenderItem } from './cursorCategories';
 import { attachCursorTimestamps } from '@/services/cursorTranscriptService';
 import { buildVirtualItems } from './cursorVirtualItems';
-import {
-  buildCursorRowNav,
-  cursorRowKindLabel,
-  buildCursorRowCopyText,
-} from './cursorRowNav';
+import { cursorRowKindLabel, buildCursorRowCopyText } from './cursorRowNav';
 import CursorContextSections from './CursorContextSections';
 import CursorMessageBody from './CursorMessageBody';
 import { extractCursorItemText } from './extractCursorItemText';
@@ -252,8 +249,8 @@ export default function CursorTranscriptPane({
   // jumps between visible rows only). Keyed by filtered index; `scrollToRow`
   // translates into virtualizer-space (6h7m: no longer 1:1 once dividers can
   // be injected).
-  const { nextOfSameKind, prevOfSameKind } = useMemo(
-    () => buildCursorRowNav(filteredItems),
+  const { next: nextOfSameKind, prev: prevOfSameKind } = useMemo(
+    () => buildSameKeyNav(filteredItems, (it) => it.kind),
     [filteredItems],
   );
 

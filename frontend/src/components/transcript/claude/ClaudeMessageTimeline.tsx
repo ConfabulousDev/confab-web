@@ -15,6 +15,7 @@ import TimelineBar from '@/components/transcript/TimelineBar';
 import { CostBar } from '@/components/transcript/CostBar';
 import {
   addCmdFListener,
+  buildSameKeyNav,
   firstIndexAtOrAfter,
   retryOnAnimationFrame,
   scrollToSearchMatch,
@@ -205,27 +206,11 @@ function ClaudeMessageTimeline({ messages, allMessages, targetMessageUuid, sessi
     [messages, messageToAllIndex],
   );
 
-  // Precompute next/prev same-role indices for skip navigation
-  const { nextOfSameRole, prevOfSameRole } = useMemo(() => {
-    const next = new Map<number, number>();
-    const prev = new Map<number, number>();
-    // Track last seen index per role label
-    const lastSeenByRole = new Map<string, number>();
-
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i];
-      if (!msg) continue;
-      const label = getClaudeRoleLabel(msg);
-      const prevIdx = lastSeenByRole.get(label);
-      if (prevIdx !== undefined) {
-        next.set(prevIdx, i);
-        prev.set(i, prevIdx);
-      }
-      lastSeenByRole.set(label, i);
-    }
-
-    return { nextOfSameRole: next, prevOfSameRole: prev };
-  }, [messages]);
+  // Same-role skip-nav maps, keyed by filtered index.
+  const { next: nextOfSameRole, prev: prevOfSameRole } = useMemo(
+    () => buildSameKeyNav(messages, getClaudeRoleLabel),
+    [messages],
+  );
 
   // Setup virtual scrolling
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is the best option for virtualization; the warning is a known limitation
