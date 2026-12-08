@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { DateRange } from '@/utils/dateRange';
 import { getDateRangeLabel } from '@/utils/dateRange';
+import { toggleValue } from '@/utils/utils';
 
 // --- Field configuration types ---
 
@@ -29,13 +30,42 @@ interface DateRangeFieldConfig {
   paramName: { start: string; end: string };
 }
 
-export type URLFilterFieldConfig =
+type URLFilterFieldConfig =
   | StringFieldConfig
   | StringArrayFieldConfig
   | BooleanFieldConfig
   | DateRangeFieldConfig;
 
-export type URLFiltersConfig = Record<string, URLFilterFieldConfig>;
+/**
+ * The field config a filter value of type `V` needs. The `[V] extends [X]`
+ * tuple wrapping stops a union (`'' | 'all'`, `boolean`) from distributing
+ * over the conditional. A string field's `default` must be a member of `V`.
+ */
+type FieldConfigFor<V> = [V] extends [DateRange]
+  ? DateRangeFieldConfig
+  : [V] extends [string[]]
+    ? StringArrayFieldConfig
+    : [V] extends [boolean]
+      ? BooleanFieldConfig
+      : [V] extends [string]
+        ? StringFieldConfig & { default: V }
+        : never;
+
+/**
+ * A config checked against the filter shape `T`: exactly one field per key of
+ * `T` (optional keys included), each of the matching type. For
+ * `{ repos: string[]; scope?: '' | 'all' }` the config must be
+ * `{ repos: { type: 'string[]', … }, scope: { type: 'string', default: '' | 'all', … } }`;
+ * a typo'd, missing or extra key, `type: 'boolean'` for `repos`, or
+ * `default: 'mine'` for `scope` fails to compile.
+ */
+export type URLFiltersConfig<T> = { [K in keyof T]-?: FieldConfigFor<NonNullable<T[K]>> };
+
+/** Keys of `T` holding a `string[]`: the only fields `toggleArrayValue` accepts. */
+type ArrayKeys<T> = {
+  [K in keyof T]-?: [NonNullable<T[K]>] extends [string[]] ? K : never;
+}[keyof T] &
+  string;
 
 interface SetFilterOptions {
   replace?: boolean;
@@ -49,7 +79,7 @@ interface URLFiltersResult<T> {
   filters: T;
   setFilter: <K extends keyof T & string>(key: K, value: T[K], opts?: SetFilterOptions) => void;
   setAll: (updates: Partial<T>, opts?: SetFilterOptions) => void;
-  toggleArrayValue: (key: string, value: string, opts?: SetFilterOptions) => void;
+  toggleArrayValue: (key: ArrayKeys<T>, value: string, opts?: SetFilterOptions) => void;
   commitHistory: () => void;
 }
 
@@ -69,6 +99,11 @@ function arraysEqual(a: string[], b: string[]): boolean {
   return sortedA.every((v, i) => v === sortedB[i]);
 }
 
+function readStringArray(searchParams: URLSearchParams, config: StringArrayFieldConfig): string[] {
+  const value = searchParams.get(config.paramName);
+  return value !== null ? parseCommaSeparated(value) : [...config.default];
+}
+
 function readFieldFromURL(
   searchParams: URLSearchParams,
   config: URLFilterFieldConfig,
@@ -76,10 +111,8 @@ function readFieldFromURL(
   switch (config.type) {
     case 'string':
       return searchParams.get(config.paramName) ?? config.default;
-    case 'string[]': {
-      const value = searchParams.get(config.paramName);
-      return value !== null ? parseCommaSeparated(value) : [...config.default];
-    }
+    case 'string[]':
+      return readStringArray(searchParams, config);
     case 'boolean': {
       const value = searchParams.get(config.paramName);
       return value !== null ? value === 'true' : config.default;
@@ -160,23 +193,32 @@ function writeFieldToURL(
 }
 /* eslint-enable @typescript-eslint/consistent-type-assertions */
 
+/** The checked config viewed as a plain key → field map, for the runtime. */
+function fieldsOf<T>(config: URLFiltersConfig<T>): Partial<Record<string, URLFilterFieldConfig>> {
+  // Every value of URLFiltersConfig<T> is a URLFilterFieldConfig (or never).
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return config as Partial<Record<string, URLFilterFieldConfig>>;
+}
+
 // --- Hook ---
 
 export function useURLFilters<T extends object>(
-  config: URLFiltersConfig,
+  config: URLFiltersConfig<T>,
 ): URLFiltersResult<T> {
   const [searchParams, setSearchParams] = useSearchParams();
+  const fields = fieldsOf(config);
 
   // Store config in a ref so callbacks remain stable. Updated after each commit,
   // before effects and paint; it is only read inside callbacks.
-  const configRef = useRef(config);
+  const configRef = useRef(fields);
   useLayoutEffect(() => {
-    configRef.current = config;
+    configRef.current = fields;
   });
 
   const filters = useMemo(() => {
     const result: Record<string, unknown> = {};
-    for (const [key, fieldConfig] of Object.entries(config)) {
+    for (const [key, fieldConfig] of Object.entries(fields)) {
+      if (!fieldConfig) continue;
       result[key] = readFieldFromURL(searchParams, fieldConfig);
     }
     // Generic hook must assert — config structure guarantees T shape
@@ -222,18 +264,17 @@ export function useURLFilters<T extends object>(
   );
 
   const toggleArrayValue = useCallback(
-    (key: string, value: string, opts?: SetFilterOptions) => {
+    (key: ArrayKeys<T>, value: string, opts?: SetFilterOptions) => {
       const fieldConfig = configRef.current[key];
+      // Runtime guard as well: an untyped caller must not corrupt a non-array field.
       if (!fieldConfig || fieldConfig.type !== 'string[]') return;
 
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-          const current = parseCommaSeparated(prev.get(fieldConfig.paramName));
-          const updated = current.includes(value)
-            ? current.filter((v) => v !== value)
-            : [...current, value];
-          writeFieldToURL(next, fieldConfig, updated);
+          // An absent param reads as the field default, as it does for `filters`.
+          const current = readStringArray(prev, fieldConfig);
+          writeFieldToURL(next, fieldConfig, toggleValue(current, value));
           return next;
         },
         { replace: shouldReplace(opts) },

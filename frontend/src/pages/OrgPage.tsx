@@ -17,7 +17,7 @@ const NO_REPOS: string[] = [];
 function OrgPage() {
   useDocumentTitle('Organization');
 
-  const config: URLFiltersConfig = {
+  const config: URLFiltersConfig<OrgFiltersValue> = {
     dateRange: { type: 'dateRange', default: getDefaultDateRange(), paramName: { start: 'start', end: 'end' } },
     providers: { type: 'string[]', default: [], paramName: 'provider' },
     repos: { type: 'string[]', default: [], paramName: 'repo' },

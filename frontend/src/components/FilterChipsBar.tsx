@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment, type ReactNode } from 'react';
 import { useDropdown } from '@/hooks';
 import { SearchIcon, RepoIcon, BranchIcon, UserIcon, CheckIcon, RobotIcon } from './icons';
 import { getProviderIcon } from './providerIcon';
@@ -27,6 +27,28 @@ interface FilterChipsBarProps {
   onCommitHistory?: () => void;
   // CF-393: Provider chip is opt-in.
   showProviderFilter?: boolean;
+}
+
+/**
+ * One filter dimension of the bar: its dropdown and its active-value chips.
+ * The two visibility flags differ on purpose: a data-driven dropdown hides
+ * when it has no options (or `filterOptions` hasn't loaded), but its chips
+ * still render from URL state so a filter in the URL can always be removed.
+ */
+interface Dimension {
+  /** Lowercase name; prefixes each chip (`repo: web`) and keys the rows. */
+  id: string;
+  /** Dropdown button label. */
+  label: string;
+  icon: ReactNode;
+  options: string[];
+  selected: string[];
+  onToggle: (value: string) => void;
+  iconFor?: (option: string) => ReactNode;
+  labelFor?: (option: string) => string;
+  currentUserEmail?: string | null;
+  showDropdown: boolean;
+  showChips: boolean;
 }
 
 interface DimensionDropdownProps {
@@ -178,13 +200,59 @@ function FilterChipsBar({
   // Cleanup timer on unmount
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
-  const showProviderActive = showProviderFilter && filters.providers.length > 0;
+  const repoOptions = filterOptions?.repos ?? [];
+  const branchOptions = filterOptions?.branches ?? [];
+  const ownerOptions = filterOptions?.owners ?? [];
+  // CF-393: Provider first — the coarsest cut. Its options are static.
+  const dimensions: Dimension[] = [
+    {
+      id: 'provider',
+      label: 'Provider',
+      icon: RobotIcon,
+      options: [...PROVIDER_VALUES],
+      selected: filters.providers,
+      onToggle: onToggleProvider,
+      iconFor: getProviderIcon,
+      labelFor: providerLabel,
+      showDropdown: showProviderFilter,
+      showChips: showProviderFilter,
+    },
+    {
+      id: 'repo',
+      label: 'Repo',
+      icon: RepoIcon,
+      options: repoOptions,
+      selected: filters.repos,
+      onToggle: onToggleRepo,
+      showDropdown: repoOptions.length > 0,
+      showChips: true,
+    },
+    {
+      id: 'branch',
+      label: 'Branch',
+      icon: BranchIcon,
+      options: branchOptions,
+      selected: filters.branches,
+      onToggle: onToggleBranch,
+      showDropdown: branchOptions.length > 0,
+      showChips: true,
+    },
+    {
+      id: 'owner',
+      label: 'Owner',
+      icon: UserIcon,
+      options: ownerOptions,
+      selected: filters.owners,
+      onToggle: onToggleOwner,
+      currentUserEmail,
+      showDropdown: ownerOptions.length > 0,
+      showChips: true,
+    },
+  ];
+
+  const chipDimensions = dimensions.filter((d) => d.showChips);
   const hasActiveFilters =
-    filters.repos.length > 0 ||
-    filters.branches.length > 0 ||
-    filters.owners.length > 0 ||
-    showProviderActive ||
-    filters.query !== '';
+    chipDimensions.some((d) => d.selected.length > 0) || filters.query !== '';
 
   return (
     <div className={styles.container}>
@@ -201,78 +269,43 @@ function FilterChipsBar({
           />
         </div>
         <div className={styles.dimensionButtons}>
-          {/* CF-393: Provider chip first — coarsest cut. */}
-          {showProviderFilter && (
-            <DimensionDropdown
-              label="Provider"
-              icon={RobotIcon}
-              options={[...PROVIDER_VALUES]}
-              selected={filters.providers}
-              onToggle={onToggleProvider}
-              iconFor={getProviderIcon}
-              labelFor={providerLabel}
-            />
-          )}
-          {filterOptions && filterOptions.repos.length > 0 && (
-            <DimensionDropdown
-              label="Repo"
-              icon={RepoIcon}
-              options={filterOptions.repos}
-              selected={filters.repos}
-              onToggle={onToggleRepo}
-            />
-          )}
-          {filterOptions && filterOptions.branches.length > 0 && (
-            <DimensionDropdown
-              label="Branch"
-              icon={BranchIcon}
-              options={filterOptions.branches}
-              selected={filters.branches}
-              onToggle={onToggleBranch}
-            />
-          )}
-          {filterOptions && filterOptions.owners.length > 0 && (
-            <DimensionDropdown
-              label="Owner"
-              icon={UserIcon}
-              options={filterOptions.owners}
-              selected={filters.owners}
-              currentUserEmail={currentUserEmail}
-              onToggle={onToggleOwner}
-            />
-          )}
+          {dimensions
+            .filter((d) => d.showDropdown)
+            .map((d) => (
+              <DimensionDropdown
+                key={d.id}
+                label={d.label}
+                icon={d.icon}
+                options={d.options}
+                selected={d.selected}
+                onToggle={d.onToggle}
+                iconFor={d.iconFor}
+                labelFor={d.labelFor}
+                currentUserEmail={d.currentUserEmail}
+              />
+            ))}
         </div>
       </div>
 
       {hasActiveFilters && (
         <div className={styles.chipsRow}>
-          {showProviderActive && filters.providers.map((p) => (
-            <button
-              key={`provider:${p}`}
-              className={styles.chip}
-              onClick={() => onToggleProvider(p)}
-              aria-label={`provider: ${providerLabel(p)}`}
-            >
-              <span className={styles.dimensionIcon}>{getProviderIcon(p)}</span>
-              <span className={styles.chipDimension}>provider:</span> {providerLabel(p)}{' '}
-              <span className={styles.chipRemove}>&times;</span>
-            </button>
-          ))}
-          {filters.repos.map((repo) => (
-            <button key={`repo:${repo}`} className={styles.chip} onClick={() => onToggleRepo(repo)}>
-              <span className={styles.chipDimension}>repo:</span> {repo} <span className={styles.chipRemove}>&times;</span>
-            </button>
-          ))}
-          {filters.branches.map((branch) => (
-            <button key={`branch:${branch}`} className={styles.chip} onClick={() => onToggleBranch(branch)}>
-              <span className={styles.chipDimension}>branch:</span> {branch} <span className={styles.chipRemove}>&times;</span>
-            </button>
-          ))}
-          {filters.owners.map((owner) => (
-            <button key={`owner:${owner}`} className={styles.chip} onClick={() => onToggleOwner(owner)}>
-              <span className={styles.chipDimension}>owner:</span> {owner} <span className={styles.chipRemove}>&times;</span>
-            </button>
-          ))}
+          {chipDimensions.flatMap((d) =>
+            d.selected.map((value) => {
+              const display = d.labelFor ? d.labelFor(value) : value;
+              return (
+                <button
+                  key={`${d.id}:${value}`}
+                  className={styles.chip}
+                  onClick={() => d.onToggle(value)}
+                  aria-label={`${d.id}: ${display}`}
+                >
+                  {d.iconFor && <span className={styles.dimensionIcon}>{d.iconFor(value)}</span>}
+                  <span className={styles.chipDimension}>{d.id}:</span> {display}{' '}
+                  <span className={styles.chipRemove}>&times;</span>
+                </button>
+              );
+            }),
+          )}
           <button className={styles.clearBtn} onClick={onClearAll}>
             Clear all
           </button>

@@ -1,5 +1,5 @@
 // Re-export utilities from utils.ts
-export { stripAnsi } from './utils';
+export { stripAnsi, toggleValue } from './utils';
 
 // Re-export markdown rendering + the shared JSON pretty-print fallback
 export { renderMarkdownToHtml, renderLegalMarkdown, tryParseAsJson } from './markdown';

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clampToViewportX, formatBytes, stripAnsi } from './utils';
+import { clampToViewportX, formatBytes, stripAnsi, toggleValue } from './utils';
 import { formatDateString, formatRelativeTime } from './formatting';
 
 describe('formatBytes', () => {
@@ -133,5 +133,29 @@ describe('clampToViewportX', () => {
 
   it('accepts a box exactly as wide as the space between the margins', () => {
     expect(clampToViewportX(100, 359, 375, 8)).toBe(8);
+  });
+});
+
+describe('toggleValue', () => {
+  it('adds a value that is absent, at the end', () => {
+    expect(toggleValue(['a', 'b'], 'c')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('removes a value that is present and preserves the order of the rest', () => {
+    expect(toggleValue(['a', 'b', 'c'], 'b')).toEqual(['a', 'c']);
+  });
+
+  it('adds to an empty array and removes the last value back to empty', () => {
+    expect(toggleValue([], 'a')).toEqual(['a']);
+    expect(toggleValue(['a'], 'a')).toEqual([]);
+  });
+
+  it('does not mutate the input array', () => {
+    const input: readonly string[] = Object.freeze(['a', 'b']);
+    const added = toggleValue(input, 'c');
+    const removed = toggleValue(input, 'a');
+    expect(input).toEqual(['a', 'b']);
+    expect(added).not.toBe(input);
+    expect(removed).not.toBe(input);
   });
 });

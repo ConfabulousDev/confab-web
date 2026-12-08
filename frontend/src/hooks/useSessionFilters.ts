@@ -26,7 +26,7 @@ interface SessionFiltersActions {
   commitHistory: () => void;
 }
 
-const SESSION_FILTERS_CONFIG: URLFiltersConfig = {
+const SESSION_FILTERS_CONFIG: URLFiltersConfig<SessionFilters> = {
   repos: { type: 'string[]', default: [], paramName: 'repo' },
   branches: { type: 'string[]', default: [], paramName: 'branch' },
   owners: { type: 'string[]', default: [], paramName: 'owner' },
