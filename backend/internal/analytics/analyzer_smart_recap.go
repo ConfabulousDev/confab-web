@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ConfabulousDev/confab-web/internal/validation"
 	"github.com/shopspring/decimal"
 )
 
@@ -357,10 +358,9 @@ func parseSmartRecapResponse(content string) (*SmartRecapResult, error) {
 		return nil, fmt.Errorf("failed to parse JSON: %w", err)
 	}
 
-	// Truncate suggested_session_title if too long
-	if len(result.SuggestedSessionTitle) > 100 {
-		result.SuggestedSessionTitle = result.SuggestedSessionTitle[:100]
-	}
+	// Truncate suggested_session_title if too long, on a rune boundary so the
+	// stored title stays valid UTF-8.
+	result.SuggestedSessionTitle = validation.TruncateToByteLimit(result.SuggestedSessionTitle, 100)
 
 	// Truncate arrays to max items and ensure non-nil for JSON serialization
 	result.WentWell = truncateAnnotatedSlice(result.WentWell, 3)
