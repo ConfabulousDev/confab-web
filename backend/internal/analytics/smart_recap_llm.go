@@ -123,7 +123,9 @@ func (a anthropicRecapLLM) Generate(ctx context.Context, req recapLLMRequest) (r
 		Model:     req.Model,
 		MaxTokens: req.MaxOutputTokens,
 		System:    req.System,
-		Messages:  []anthropic.Message{{Role: "user", Content: req.User}},
+		// A single user turn: no assistant prefill (the json_schema output
+		// format below does that job).
+		Messages: []anthropic.Message{{Role: "user", Content: req.User}},
 		// Recap is summarization/extraction, and thinking tokens would count
 		// against the output cap. Always-thinking models (Fable, Mythos) reject
 		// "disabled" and are unsupported. No temperature: newer Claude models

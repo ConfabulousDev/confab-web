@@ -794,6 +794,8 @@ func (s *Store) aggregateProvidersPresent(ctx context.Context, tq trendsQuery) (
 //
 // Owners are lowercased and alphabetical. Repos use db.RepoRootExpr (CF-491
 // canonical) so fork→root collapsing is honored identically to Sessions.
+// Both dimensions are gated on db.ListableSessionPredicate (the session list's
+// gate), so every offered option maps to at least one listable session.
 func (s *Store) aggregateFilterOptions(ctx context.Context, userID int64, shareAllSessions bool) (TrendsFilterOptions, error) {
 	query := `WITH ` + db.VisibleSessionsCTE(shareAllSessions, false) + `,
 		visible_unique AS (
