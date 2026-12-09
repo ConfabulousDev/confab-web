@@ -477,7 +477,8 @@ func (s *Server) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, SyncEventResponse{Success: true})
 }
 
-// handleUpdateSessionSummary updates the summary for a session by external_id
+// handleUpdateSessionSummary updates the summary of the caller's Claude Code
+// session with this external_id (Claude-only; see UpdateSessionSummary).
 // PATCH /api/v1/sessions/{external_id}/summary
 func (s *Server) handleUpdateSessionSummary(w http.ResponseWriter, r *http.Request) {
 	log := logger.Ctx(r.Context())

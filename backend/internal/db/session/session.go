@@ -522,15 +522,28 @@ const (
 	sessionByExternalID sessionKeyColumn = "external_id"
 )
 
+// claudeSessionTypes is every session_type value of a Claude Code row
+// (canonical + legacy aliases), for owner-only methods that are Claude-only.
+var claudeSessionTypes = models.ExpandWithAliases([]string{models.ProviderClaudeCode})
+
 // classifyMissingSession is called after an owner-scoped query matched no row
 // (or failed on a malformed id). It returns db.ErrForbidden if a session with
 // column = value exists for any user (so it belongs to someone else), and
-// db.ErrSessionNotFound if none does or value is not a valid UUID. It is the
+// db.ErrSessionNotFound if none does or value is not a valid UUID. A non-nil
+// sessionTypes restricts the probe to rows of those session_type values; it
+// must match the owner-scoped query's own provider filter, or a caller who
+// owns the key under another provider is misreported as forbidden. It is the
 // one not-found vs forbidden probe behind every owner-only method here.
-func (s *Store) classifyMissingSession(ctx context.Context, column sessionKeyColumn, value string) error {
+func (s *Store) classifyMissingSession(ctx context.Context, column sessionKeyColumn, value string, sessionTypes []string) error {
 	var exists bool
-	query := `SELECT EXISTS(SELECT 1 FROM sessions WHERE ` + string(column) + ` = $1)`
-	if err := s.conn().QueryRowContext(ctx, query, value).Scan(&exists); err != nil {
+	query := `SELECT EXISTS(SELECT 1 FROM sessions WHERE ` + string(column) + ` = $1`
+	args := []any{value}
+	if sessionTypes != nil {
+		query += ` AND session_type = ANY($2)`
+		args = append(args, pq.Array(sessionTypes))
+	}
+	query += `)`
+	if err := s.conn().QueryRowContext(ctx, query, args...).Scan(&exists); err != nil {
 		if db.IsSessionNotFound(err) {
 			return db.ErrSessionNotFound
 		}
@@ -552,21 +565,24 @@ func (s *Store) VerifySessionOwnership(ctx context.Context, sessionID string, us
 	err = s.conn().QueryRowContext(ctx, query, sessionID, userID).Scan(&externalID, &provider)
 	if err != nil {
 		if db.IsSessionNotFound(err) {
-			return "", "", s.classifyMissingSession(ctx, sessionByID, sessionID)
+			return "", "", s.classifyMissingSession(ctx, sessionByID, sessionID, nil)
 		}
 		return "", "", fmt.Errorf("failed to verify session ownership: %w", err)
 	}
 	return externalID, models.NormalizeProvider(provider), nil
 }
 
-// UpdateSessionSummary updates the summary field for a session identified by
-// external_id and owned by userID. Errors: db.ErrForbidden when the
-// external_id exists only under other users (the probe is deliberately
+// UpdateSessionSummary updates the summary field of userID's Claude Code
+// session (canonical or legacy session_type) identified by external_id. The
+// summary is Claude-only, so another provider's row sharing the external_id
+// is never touched. Errors: db.ErrForbidden when the external_id exists as a
+// Claude Code session only under other users (the probe is deliberately
 // cross-user; the sync API's 403 is the CLI re-auth signal),
-// db.ErrSessionNotFound when no session has it.
+// db.ErrSessionNotFound when no Claude Code session has it.
 func (s *Store) UpdateSessionSummary(ctx context.Context, externalID string, userID int64, summary string) error {
-	query := `UPDATE sessions SET summary = $1 WHERE external_id = $2 AND user_id = $3`
-	return s.updateOwned(ctx, query, sessionByExternalID, externalID, summary, externalID, userID)
+	query := `UPDATE sessions SET summary = $1 WHERE external_id = $2 AND user_id = $3 AND session_type = ANY($4)`
+	return s.updateOwned(ctx, query, sessionByExternalID, externalID, claudeSessionTypes,
+		summary, externalID, userID, pq.Array(claudeSessionTypes))
 }
 
 // UpdateSessionCustomTitle updates the custom_title field for a session
@@ -575,16 +591,17 @@ func (s *Store) UpdateSessionSummary(ctx context.Context, externalID string, use
 // malformed.
 func (s *Store) UpdateSessionCustomTitle(ctx context.Context, sessionID string, userID int64, customTitle *string) error {
 	query := `UPDATE sessions SET custom_title = $1 WHERE id = $2 AND user_id = $3`
-	return s.updateOwned(ctx, query, sessionByID, sessionID, customTitle, sessionID, userID)
+	return s.updateOwned(ctx, query, sessionByID, sessionID, nil, customTitle, sessionID, userID)
 }
 
 // updateOwned runs an owner-scoped UPDATE and, when it touches no row,
-// classifies why via classifyMissingSession (column = key).
-func (s *Store) updateOwned(ctx context.Context, query string, column sessionKeyColumn, key string, args ...any) error {
+// classifies why via classifyMissingSession (column = key, sessionTypes as
+// the UPDATE's own provider filter, nil for none).
+func (s *Store) updateOwned(ctx context.Context, query string, column sessionKeyColumn, key string, sessionTypes []string, args ...any) error {
 	result, err := s.conn().ExecContext(ctx, query, args...)
 	if err != nil {
 		if db.IsSessionNotFound(err) {
-			return s.classifyMissingSession(ctx, column, key)
+			return s.classifyMissingSession(ctx, column, key, sessionTypes)
 		}
 		return fmt.Errorf("failed to update session: %w", err)
 	}
@@ -593,22 +610,9 @@ func (s *Store) updateOwned(ctx context.Context, query string, column sessionKey
 		return fmt.Errorf("failed to get rows affected: %w", err)
 	}
 	if rowsAffected == 0 {
-		return s.classifyMissingSession(ctx, column, key)
+		return s.classifyMissingSession(ctx, column, key, sessionTypes)
 	}
 	return nil
-}
-
-// GetSessionIDByExternalID looks up the internal session ID by external_id for a specific user.
-func (s *Store) GetSessionIDByExternalID(ctx context.Context, externalID string, userID int64) (sessionID string, err error) {
-	query := `SELECT id FROM sessions WHERE external_id = $1 AND user_id = $2`
-	err = s.conn().QueryRowContext(ctx, query, externalID, userID).Scan(&sessionID)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return "", db.ErrSessionNotFound
-		}
-		return "", fmt.Errorf("failed to get session: %w", err)
-	}
-	return sessionID, nil
 }
 
 // GetSuggestedTitle returns the session's suggested_session_title (written by

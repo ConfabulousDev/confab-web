@@ -30,7 +30,7 @@ The bulk of the upload pipeline. Used by the `confab` CLI to register sessions a
 - `POST /api/v1/sync/init` — start or resume a sync session.
 - `POST /api/v1/sync/chunk` — upload a transcript chunk.
 - `POST /api/v1/sync/event` — record a session lifecycle event.
-- `PATCH /api/v1/sessions/{external_id}/summary` — update a session's summary.
+- `PATCH /api/v1/sessions/{external_id}/summary` — update a Claude Code session's summary.
 
 [Full CLI endpoint reference →](https://github.com/ConfabulousDev/confab-web/blob/main/backend/API.md#cli-endpoints-api-key-auth)
 

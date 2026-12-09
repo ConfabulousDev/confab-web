@@ -9,6 +9,7 @@ import (
 
 	"github.com/ConfabulousDev/confab-web/internal/api"
 	"github.com/ConfabulousDev/confab-web/internal/api/apitest"
+	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -39,6 +40,11 @@ func TestOwnerOnlyEndpointStatuses_HTTP_Integration(t *testing.T) {
 	sessionID := testutil.CreateTestSession(t, env, owner.ID, ownerExternalID)
 	shareID := testutil.CreateTestShare(t, env, sessionID, false, nil, []string{"friend@example.com"})
 	linkID := testutil.CreateTestGitHubLink(t, env, sessionID, "pull_request", "1")
+
+	// The caller's own Codex session: the summary PATCH is Claude-only, so an
+	// external_id the caller holds only under another provider is missing.
+	const callerCodexExternalID = "own-other-codex-ext"
+	testutil.CreateTestSessionWithProvider(t, env, other.ID, callerCodexExternalID, models.ProviderCodex)
 
 	ts := apitest.NewServer(t, env, apitest.Options{EnableShareCreation: true})
 	keyClient := testutil.NewTestClient(t, ts).WithAPIKey(otherKey.RawToken)
@@ -96,6 +102,7 @@ func TestOwnerOnlyEndpointStatuses_HTTP_Integration(t *testing.T) {
 			cases: []idCase{
 				{"another user's external_id", ownerExternalID, http.StatusForbidden},
 				{"missing external_id", "own-no-such-ext", http.StatusNotFound},
+				{"caller's own non-Claude external_id", callerCodexExternalID, http.StatusNotFound},
 			},
 		},
 		{
@@ -160,16 +167,6 @@ func TestOwnerOnlyEndpointStatuses_HTTP_Integration(t *testing.T) {
 				{"another user's share", strconv.FormatInt(shareID, 10), http.StatusNotFound},
 				{"missing share", "999999999", http.StatusNotFound},
 				{"malformed share id", "not-a-number", http.StatusBadRequest},
-			},
-		},
-		{
-			endpoint: "GET /sessions/by-external-id/{external_id}",
-			call: func(id string) (*http.Response, error) {
-				return webClient.Get("/api/v1/sessions/by-external-id/" + id)
-			},
-			cases: []idCase{
-				{"another user's external_id", ownerExternalID, http.StatusNotFound},
-				{"missing external_id", "own-no-such-ext", http.StatusNotFound},
 			},
 		},
 		{
