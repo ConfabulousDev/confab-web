@@ -26,6 +26,8 @@ Never call `fetch` directly. Add a Zod schema to `src/schemas/api.ts` and a meth
 
 All new or modified components get a story (`Component.stories.tsx` next to `Component.tsx`). Visual regression coverage rides on Storybook in addition to unit tests.
 
+Page stories render the real page component, never a copy of its markup: seed its React Query data with `SeededQueryProvider` (`src/test/`) and put URL state (filters, `?error=`) in a `MemoryRouter`'s `initialEntries`. A query no seed matches never fetches and stays pending, so seed every key the page reads.
+
 ```bash
 npm run build-storybook   # verify stories build
 npm run storybook         # local preview

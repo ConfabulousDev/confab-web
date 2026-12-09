@@ -1,109 +1,48 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import PageHeader from '@/components/PageHeader';
-import TrendsFilters, { type TrendsFiltersValue } from '@/components/trends/TrendsFilters';
-import {
-  TrendsOverviewCard,
-  TrendsTokensCard,
-  TrendsActivityCard,
-  TrendsToolsCard,
-  TrendsUtilizationCard,
-  TrendsAgentsAndSkillsCard,
-} from '@/components/trends/cards';
-import Alert from '@/components/Alert';
+import { MemoryRouter } from 'react-router-dom';
+import type { TrendsResponse, User } from '@/schemas/api';
 import { singleProviderDailyCosts } from '@/test-fixtures/session';
-import CardGrid from '@/components/CardGrid';
-import type { TrendsResponse } from '@/schemas/api';
+import type { QuerySeed } from '@/test/seededQueryClient';
+import { SeededQueryProvider } from '@/test/SeededQueryProvider';
 import { PROVIDER_VALUES, type ProviderId } from '@/utils/providers';
-import styles from './TrendsPage.module.css';
+import TrendsPage from './TrendsPage';
 
 // Top-sessions fixture rows cycle through `PROVIDER_VALUES` so a third
 // provider extends the preview without touching every story.
 const rotateProvider = (i: number): ProviderId =>
   PROVIDER_VALUES[i % PROVIDER_VALUES.length]!;
 
-// Presentational component for Storybook
-interface TrendsPagePresentationalProps {
-  data: TrendsResponse | null;
-  loading?: boolean;
-  error?: Error | null;
-  repos?: string[];
-  filters?: TrendsFiltersValue;
+const user: User = { name: 'Alice Developer', email: 'alice@example.com' };
+
+type TrendsState = ({ data: TrendsResponse } | { error: Error } | { loading: true }) & {
+  /** URL search string: the date range (`?start=…&end=…`) and filters. */
+  search?: string;
+};
+
+/** The real page with the trends response (or its loading/error state) seeded. */
+function trendsPage({ search = '?start=2024-01-08&end=2024-01-14', ...state }: TrendsState): Story {
+  const seeds: QuerySeed[] = [{ key: ['auth', 'me'], data: user }, { key: ['trends'], ...state }];
+  return {
+    render: () => (
+      <SeededQueryProvider seeds={seeds}>
+        <MemoryRouter initialEntries={[`/trends${search}`]}>
+          <TrendsPage />
+        </MemoryRouter>
+      </SeededQueryProvider>
+    ),
+  };
 }
 
-function TrendsPagePresentational({
-  data,
-  loading = false,
-  error = null,
-  repos = [],
-  filters = {
-    dateRange: { startDate: '2024-01-08', endDate: '2024-01-14', label: 'Last 7 Days' },
-    repos: [],
-    includeNoRepo: true,
-    providers: [],
-    owners: [],
-    models: [],
-  },
-}: TrendsPagePresentationalProps) {
-  const showEmptyState = !loading && data && data.session_count === 0;
-
-  return (
-    <div className={styles.pageWrapper}>
-      <div className={styles.mainContent}>
-        <PageHeader
-          leftContent={<h1 className={styles.title}>Personal Trends</h1>}
-          actions={
-            <TrendsFilters
-              repos={repos}
-              owners={data?.filter_options.owners ?? []}
-              models={data?.filter_options.models ?? []}
-              value={filters}
-              onChange={() => {}}
-            />
-          }
-        />
-
-        <div className={styles.container}>
-          {error && <Alert variant="error">{error.message}</Alert>}
-
-          {loading && !data && (
-            <div className={styles.loading}>Loading trends...</div>
-          )}
-
-          {showEmptyState && (
-            <div className={styles.emptyState}>
-              <div className={styles.emptyStateTitle}>No sessions found</div>
-              <div className={styles.emptyStateText}>
-                No sessions match the selected filters. Try adjusting the date range or repo filter.
-              </div>
-            </div>
-          )}
-
-          {data && data.session_count > 0 && (
-            <CardGrid>
-              <TrendsOverviewCard data={data.cards.overview} />
-              <TrendsTokensCard data={data.cards.tokens} />
-              <TrendsActivityCard data={data.cards.activity} providersPresent={data.providers_present} />
-              <TrendsToolsCard data={data.cards.tools} />
-              <TrendsUtilizationCard data={data.cards.utilization} />
-              <TrendsAgentsAndSkillsCard data={data.cards.agents_and_skills} />
-            </CardGrid>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const meta: Meta<typeof TrendsPagePresentational> = {
+const meta: Meta<typeof TrendsPage> = {
   title: 'Pages/TrendsPage',
-  component: TrendsPagePresentational,
+  component: TrendsPage,
   parameters: {
     layout: 'fullscreen',
   },
 };
 
 export default meta;
-type Story = StoryObj<typeof TrendsPagePresentational>;
+type Story = StoryObj<typeof TrendsPage>;
 
 // Mock data generators
 const mockDailyCosts = singleProviderDailyCosts('claude-code', [
@@ -244,286 +183,233 @@ const defaultMockData: TrendsResponse = {
   },
 };
 
-export const Default: Story = {
-  args: {
-    data: defaultMockData,
-    repos: ['org/repo-web', 'org/repo-api', 'org/repo-cli'],
-  },
-};
+export const Default: Story = trendsPage({ data: defaultMockData });
 
-export const HighUsage: Story = {
-  args: {
-    data: {
-      computed_at: '2024-01-15T10:30:00Z',
-      date_range: { start_date: '2023-12-15', end_date: '2024-01-14' },
-      session_count: 250,
-      repos_included: ['org/repo-web', 'org/repo-api', 'org/repo-cli'],
-      include_no_repo: true,
-      providers_present: ['claude-code'],
-      filter_options: defaultMockData.filter_options,
-      cards: {
-        overview: {
-          session_count: 250,
-          total_duration_ms: 604800000,
-          avg_duration_ms: 2419200,
-          days_covered: 30,
-          total_assistant_duration_ms: 302400000,
-          assistant_utilization_pct: 50.0,
-        },
-        tokens: {
-          total_input_tokens: 15000000,
-          total_output_tokens: 5500000,
-          total_cache_read_tokens: 4200000,
-          total_cache_creation_tokens: 800000,
-          total_cost_usd: '125.00',
-          per_provider: {
-            'claude-code': {
-              total_input_tokens: 15000000,
-              total_output_tokens: 5500000,
-              total_cache_read_tokens: 4200000,
-              total_cache_creation_tokens: 800000,
-              total_cost_usd: '125.00',
-            },
-          },
-          daily_costs: singleProviderDailyCosts('claude-code', [
-            { date: '2024-01-08', cost_usd: '4.50' },
-            { date: '2024-01-09', cost_usd: '5.20' },
-            { date: '2024-01-10', cost_usd: '3.80' },
-            { date: '2024-01-11', cost_usd: '6.20' },
-            { date: '2024-01-12', cost_usd: '4.90' },
-            { date: '2024-01-13', cost_usd: '2.80' },
-            { date: '2024-01-14', cost_usd: '5.80' },
-          ]),
-        },
-        activity: {
-          total_files_read: 15000,
-          total_files_modified: 3500,
-          total_lines_added: 125000,
-          total_lines_removed: 45000,
-          daily_session_counts: [
-            { date: '2024-01-08', session_count: 15, per_provider: {} },
-            { date: '2024-01-09', session_count: 20, per_provider: {} },
-            { date: '2024-01-10', session_count: 18, per_provider: {} },
-            { date: '2024-01-11', session_count: 25, per_provider: {} },
-            { date: '2024-01-12', session_count: 12, per_provider: {} },
-            { date: '2024-01-13', session_count: 8, per_provider: {} },
-            { date: '2024-01-14', session_count: 22, per_provider: {} },
-          ],
-        },
-        tools: {
-          total_calls: 12000,
-          total_errors: 250,
-          tool_stats: {
-            Read: { success: 3500, errors: 20 },
-            Write: { success: 1200, errors: 45 },
-            Edit: { success: 1800, errors: 35 },
-            Bash: { success: 2500, errors: 120 },
-            Grep: { success: 1500, errors: 10 },
-            Glob: { success: 800, errors: 5 },
-            Task: { success: 450, errors: 10 },
-            WebFetch: { success: 200, errors: 5 },
-          },
-        },
-        utilization: {
-          daily_utilization: [
-            { date: '2024-01-08', utilization_pct: 55.2 },
-            { date: '2024-01-09', utilization_pct: 62.8 },
-            { date: '2024-01-10', utilization_pct: 48.5 },
-            { date: '2024-01-11', utilization_pct: 71.3 },
-            { date: '2024-01-12', utilization_pct: 65.0 },
-            { date: '2024-01-13', utilization_pct: 52.1 },
-            { date: '2024-01-14', utilization_pct: 58.7 },
-          ],
-        },
-        agents_and_skills: null,
-        top_sessions: null,
-        cost_by_model: null,
-        cost_distribution: null,
+export const HighUsage: Story = trendsPage({
+  search: '?start=2023-12-15&end=2024-01-14',
+  data: {
+    computed_at: '2024-01-15T10:30:00Z',
+    date_range: { start_date: '2023-12-15', end_date: '2024-01-14' },
+    session_count: 250,
+    repos_included: ['org/repo-web', 'org/repo-api', 'org/repo-cli'],
+    include_no_repo: true,
+    providers_present: ['claude-code'],
+    filter_options: defaultMockData.filter_options,
+    cards: {
+      overview: {
+        session_count: 250,
+        total_duration_ms: 604800000,
+        avg_duration_ms: 2419200,
+        days_covered: 30,
+        total_assistant_duration_ms: 302400000,
+        assistant_utilization_pct: 50.0,
       },
-    },
-    repos: ['org/repo-web', 'org/repo-api', 'org/repo-cli'],
-    filters: {
-      dateRange: { startDate: '2023-12-15', endDate: '2024-01-14', label: 'Last 30 Days' },
-      repos: [],
-      includeNoRepo: true,
-    providers: [],
-    owners: [],
-    models: [],
-    },
-  },
-};
-
-export const SingleSession: Story = {
-  args: {
-    data: {
-      computed_at: '2024-01-15T10:30:00Z',
-      date_range: { start_date: '2024-01-14', end_date: '2024-01-14' },
-      session_count: 1,
-      repos_included: ['org/repo-web'],
-      include_no_repo: false,
-      providers_present: ['claude-code'],
-      filter_options: defaultMockData.filter_options,
-      cards: {
-        overview: {
-          session_count: 1,
-          total_duration_ms: 3600000,
-          avg_duration_ms: 3600000,
-          days_covered: 1,
-          total_assistant_duration_ms: 2700000,
-          assistant_utilization_pct: 75.0,
-        },
-        tokens: {
-          total_input_tokens: 25000,
-          total_output_tokens: 8000,
-          total_cache_read_tokens: 5000,
-          total_cache_creation_tokens: 1000,
-          total_cost_usd: '0.35',
-          daily_costs: singleProviderDailyCosts('claude-code', [
-            { date: '2024-01-14', cost_usd: '0.35' },
-          ]),
-          per_provider: {
-            'claude-code': {
-              total_input_tokens: 25000,
-              total_output_tokens: 8000,
-              total_cache_read_tokens: 5000,
-              total_cache_creation_tokens: 1000,
-              total_cost_usd: '0.35',
-            },
+      tokens: {
+        total_input_tokens: 15000000,
+        total_output_tokens: 5500000,
+        total_cache_read_tokens: 4200000,
+        total_cache_creation_tokens: 800000,
+        total_cost_usd: '125.00',
+        per_provider: {
+          'claude-code': {
+            total_input_tokens: 15000000,
+            total_output_tokens: 5500000,
+            total_cache_read_tokens: 4200000,
+            total_cache_creation_tokens: 800000,
+            total_cost_usd: '125.00',
           },
         },
-        activity: {
-          total_files_read: 50,
-          total_files_modified: 10,
-          total_lines_added: 200,
-          total_lines_removed: 50,
-          daily_session_counts: [{ date: '2024-01-14', session_count: 1, per_provider: {} }],
-        },
-        tools: {
-          total_calls: 80,
-          total_errors: 2,
-          tool_stats: {
-            Read: { success: 40, errors: 0 },
-            Edit: { success: 25, errors: 2 },
-            Bash: { success: 15, errors: 0 },
-          },
-        },
-        utilization: {
-          daily_utilization: [{ date: '2024-01-14', utilization_pct: 75.0 }],
-        },
-        agents_and_skills: null,
-        top_sessions: null,
-        cost_by_model: null,
-        cost_distribution: null,
+        daily_costs: singleProviderDailyCosts('claude-code', [
+          { date: '2024-01-08', cost_usd: '4.50' },
+          { date: '2024-01-09', cost_usd: '5.20' },
+          { date: '2024-01-10', cost_usd: '3.80' },
+          { date: '2024-01-11', cost_usd: '6.20' },
+          { date: '2024-01-12', cost_usd: '4.90' },
+          { date: '2024-01-13', cost_usd: '2.80' },
+          { date: '2024-01-14', cost_usd: '5.80' },
+        ]),
       },
-    },
-    repos: ['org/repo-web'],
-    filters: {
-      dateRange: { startDate: '2024-01-14', endDate: '2024-01-14', label: 'This Week' },
-      repos: ['org/repo-web'],
-      includeNoRepo: false,
-    providers: [],
-    owners: [],
-    models: [],
+      activity: {
+        total_files_read: 15000,
+        total_files_modified: 3500,
+        total_lines_added: 125000,
+        total_lines_removed: 45000,
+        daily_session_counts: [
+          { date: '2024-01-08', session_count: 15, per_provider: {} },
+          { date: '2024-01-09', session_count: 20, per_provider: {} },
+          { date: '2024-01-10', session_count: 18, per_provider: {} },
+          { date: '2024-01-11', session_count: 25, per_provider: {} },
+          { date: '2024-01-12', session_count: 12, per_provider: {} },
+          { date: '2024-01-13', session_count: 8, per_provider: {} },
+          { date: '2024-01-14', session_count: 22, per_provider: {} },
+        ],
+      },
+      tools: {
+        total_calls: 12000,
+        total_errors: 250,
+        tool_stats: {
+          Read: { success: 3500, errors: 20 },
+          Write: { success: 1200, errors: 45 },
+          Edit: { success: 1800, errors: 35 },
+          Bash: { success: 2500, errors: 120 },
+          Grep: { success: 1500, errors: 10 },
+          Glob: { success: 800, errors: 5 },
+          Task: { success: 450, errors: 10 },
+          WebFetch: { success: 200, errors: 5 },
+        },
+      },
+      utilization: {
+        daily_utilization: [
+          { date: '2024-01-08', utilization_pct: 55.2 },
+          { date: '2024-01-09', utilization_pct: 62.8 },
+          { date: '2024-01-10', utilization_pct: 48.5 },
+          { date: '2024-01-11', utilization_pct: 71.3 },
+          { date: '2024-01-12', utilization_pct: 65.0 },
+          { date: '2024-01-13', utilization_pct: 52.1 },
+          { date: '2024-01-14', utilization_pct: 58.7 },
+        ],
+      },
+      agents_and_skills: null,
+      top_sessions: null,
+      cost_by_model: null,
+      cost_distribution: null,
     },
   },
-};
+});
 
-export const WithMCPTools: Story = {
-  args: {
-    data: {
-      ...defaultMockData,
-      cards: {
-        ...defaultMockData.cards,
-        tools: {
-          total_calls: 500,
-          total_errors: 15,
-          tool_stats: {
-            Read: { success: 150, errors: 0 },
-            Write: { success: 80, errors: 5 },
-            Edit: { success: 70, errors: 3 },
-            'mcp__linear-server__list_issues': { success: 45, errors: 2 },
-            'mcp__linear-server__create_issue': { success: 30, errors: 3 },
-            'mcp__github__create_pr': { success: 25, errors: 2 },
-            'mcp__github__list_prs': { success: 20, errors: 0 },
+export const SingleSession: Story = trendsPage({
+  search: '?start=2024-01-14&end=2024-01-14&repo=org%2Frepo-web&includeNoRepo=false',
+  data: {
+    computed_at: '2024-01-15T10:30:00Z',
+    date_range: { start_date: '2024-01-14', end_date: '2024-01-14' },
+    session_count: 1,
+    repos_included: ['org/repo-web'],
+    include_no_repo: false,
+    providers_present: ['claude-code'],
+    filter_options: defaultMockData.filter_options,
+    cards: {
+      overview: {
+        session_count: 1,
+        total_duration_ms: 3600000,
+        avg_duration_ms: 3600000,
+        days_covered: 1,
+        total_assistant_duration_ms: 2700000,
+        assistant_utilization_pct: 75.0,
+      },
+      tokens: {
+        total_input_tokens: 25000,
+        total_output_tokens: 8000,
+        total_cache_read_tokens: 5000,
+        total_cache_creation_tokens: 1000,
+        total_cost_usd: '0.35',
+        daily_costs: singleProviderDailyCosts('claude-code', [
+          { date: '2024-01-14', cost_usd: '0.35' },
+        ]),
+        per_provider: {
+          'claude-code': {
+            total_input_tokens: 25000,
+            total_output_tokens: 8000,
+            total_cache_read_tokens: 5000,
+            total_cache_creation_tokens: 1000,
+            total_cost_usd: '0.35',
           },
         },
       },
-    },
-    repos: ['org/repo-web'],
-  },
-};
-
-export const EmptyState: Story = {
-  args: {
-    data: {
-      computed_at: '2024-01-15T10:30:00Z',
-      date_range: { start_date: '2024-01-08', end_date: '2024-01-14' },
-      session_count: 0,
-      repos_included: [],
-      include_no_repo: true,
-      providers_present: ['claude-code'],
-      filter_options: defaultMockData.filter_options,
-      cards: {
-        overview: null,
-        tokens: null,
-        activity: null,
-        tools: null,
-        utilization: null,
-        agents_and_skills: null,
-        top_sessions: null,
-        cost_by_model: null,
-        cost_distribution: null,
+      activity: {
+        total_files_read: 50,
+        total_files_modified: 10,
+        total_lines_added: 200,
+        total_lines_removed: 50,
+        daily_session_counts: [{ date: '2024-01-14', session_count: 1, per_provider: {} }],
       },
+      tools: {
+        total_calls: 80,
+        total_errors: 2,
+        tool_stats: {
+          Read: { success: 40, errors: 0 },
+          Edit: { success: 25, errors: 2 },
+          Bash: { success: 15, errors: 0 },
+        },
+      },
+      utilization: {
+        daily_utilization: [{ date: '2024-01-14', utilization_pct: 75.0 }],
+      },
+      agents_and_skills: null,
+      top_sessions: null,
+      cost_by_model: null,
+      cost_distribution: null,
     },
-    repos: [],
   },
-};
+});
 
-export const Loading: Story = {
-  args: {
-    data: null,
-    loading: true,
-    repos: ['org/repo-web', 'org/repo-api'],
-  },
-};
-
-export const ErrorState: Story = {
-  args: {
-    data: null,
-    error: new globalThis.Error('Failed to fetch trends data. Please try again.'),
-    repos: ['org/repo-web'],
-  },
-};
-
-export const FilteredByRepo: Story = {
-  args: {
-    data: {
-      ...defaultMockData,
-      session_count: 15,
-      repos_included: ['org/repo-api'],
-      include_no_repo: false,
-      providers_present: ['claude-code'],
-      filter_options: defaultMockData.filter_options,
-      cards: {
-        ...defaultMockData.cards,
-        overview: {
-          session_count: 15,
-          total_duration_ms: 28800000,
-          avg_duration_ms: 1920000,
-          days_covered: 7,
-          total_assistant_duration_ms: 14400000,
-          assistant_utilization_pct: 50.0,
+export const WithMCPTools: Story = trendsPage({
+  data: {
+    ...defaultMockData,
+    cards: {
+      ...defaultMockData.cards,
+      tools: {
+        total_calls: 500,
+        total_errors: 15,
+        tool_stats: {
+          Read: { success: 150, errors: 0 },
+          Write: { success: 80, errors: 5 },
+          Edit: { success: 70, errors: 3 },
+          'mcp__linear-server__list_issues': { success: 45, errors: 2 },
+          'mcp__linear-server__create_issue': { success: 30, errors: 3 },
+          'mcp__github__create_pr': { success: 25, errors: 2 },
+          'mcp__github__list_prs': { success: 20, errors: 0 },
         },
       },
     },
-    repos: ['org/repo-web', 'org/repo-api', 'org/repo-cli'],
-    filters: {
-      dateRange: { startDate: '2024-01-08', endDate: '2024-01-14', label: 'Last 7 Days' },
-      repos: ['org/repo-api'],
-      includeNoRepo: false,
-    providers: [],
-    owners: [],
-    models: [],
+  },
+});
+
+export const EmptyState: Story = trendsPage({
+  data: {
+    computed_at: '2024-01-15T10:30:00Z',
+    date_range: { start_date: '2024-01-08', end_date: '2024-01-14' },
+    session_count: 0,
+    repos_included: [],
+    include_no_repo: true,
+    providers_present: ['claude-code'],
+    filter_options: defaultMockData.filter_options,
+    cards: {
+      overview: null,
+      tokens: null,
+      activity: null,
+      tools: null,
+      utilization: null,
+      agents_and_skills: null,
+      top_sessions: null,
+      cost_by_model: null,
+      cost_distribution: null,
     },
   },
-};
+});
+
+export const Loading: Story = trendsPage({ loading: true });
+
+export const ErrorState: Story = trendsPage({ error: new Error('Failed to fetch trends data. Please try again.') });
+
+export const FilteredByRepo: Story = trendsPage({
+  search: '?start=2024-01-08&end=2024-01-14&repo=org%2Frepo-api&includeNoRepo=false',
+  data: {
+    ...defaultMockData,
+    session_count: 15,
+    repos_included: ['org/repo-api'],
+    include_no_repo: false,
+    providers_present: ['claude-code'],
+    filter_options: defaultMockData.filter_options,
+    cards: {
+      ...defaultMockData.cards,
+      overview: {
+        session_count: 15,
+        total_duration_ms: 28800000,
+        avg_duration_ms: 1920000,
+        days_covered: 7,
+        total_assistant_duration_ms: 14400000,
+        assistant_utilization_pct: 50.0,
+      },
+    },
+  },
+});

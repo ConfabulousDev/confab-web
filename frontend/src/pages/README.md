@@ -96,7 +96,7 @@ The most complex page. It:
 1. Create `NewPage.tsx` with a default export
 2. Add the lazy import and route in `src/router.tsx`
 3. Wrap with `ProtectedRoute` if authentication is required
-4. Create a `.stories.tsx` file
+4. Create a `.stories.tsx` file that renders the page itself with seeded query data (`frontend/CLAUDE.md`, Storybook)
 5. Add a `.module.css` file for page-specific styles
 
 ## Invariants / Conventions
