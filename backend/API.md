@@ -374,7 +374,9 @@ Content-Type: application/json
 }
 ```
 
-**Ownership errors:** `403 Access denied` when `external_id` exists only under other users (the existence probe is deliberately cross-user, since two users can share an `external_id`); `404 Session not found` when no session has it. See [Ownership errors](#ownership-errors).
+Updates the caller's Claude Code session with that `external_id` (summaries are Claude-only). A session of another provider that shares the `external_id` is never touched.
+
+**Ownership errors:** `403 Access denied` when `external_id` exists as a Claude Code session only under other users (the existence probe is deliberately cross-user, since two users can share an `external_id`); `404 Session not found` when no Claude Code session has it, including when the caller holds that `external_id` only under another provider. See [Ownership errors](#ownership-errors).
 
 ---
 
@@ -598,7 +600,6 @@ Every owner-only endpoint answers these three cases with a fixed status. Admins 
 | `POST /api/v1/sessions/{id}/share` | `404` | `404` | `404` |
 | `GET /api/v1/sessions/{id}/shares` | `404` | `404` | `404` |
 | `DELETE /api/v1/shares/{shareID}` | `404` | `404` | `400` |
-| `GET /api/v1/sessions/by-external-id/{external_id}` | `404` | `404` | n/a |
 
 The bodies are `403 Access denied` and `404 Session not found` (`Share not found or unauthorized` for share revoke). A database failure during the check is a `500`.
 
@@ -1069,7 +1070,6 @@ These endpoints accept either a session cookie or an `Authorization: Bearer` API
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/v1/sessions/by-external-id/{external_id}` | Session or API key | Look up one of the caller's own sessions by its CLI `external_id`. Returns `{"session_id": "<uuid>"}`; `404` if not found or not owned. |
 | `POST` | `/api/v1/sessions/{id}/github-links` | Session or API key, owner | Link a GitHub PR or commit URL to a session. Body: `url`, `source` (`cli_hook` or `manual`), optional `link_type` (must match the URL) and `title`. Returns `201` with the created link. |
 
 ---

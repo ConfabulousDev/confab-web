@@ -558,13 +558,11 @@ func (s *Server) SetupRoutes() http.Handler {
 			})
 		})
 
-		// Session lookup by external_id - requires auth (session cookie OR API key)
+		// GitHub links - create (CLI or web) - requires auth (session cookie OR API key)
 		// CSRF applied conditionally: enforced for session cookie auth, skipped for API key auth
 		r.Group(func(r chi.Router) {
 			r.Use(csrfWhenSession(csrfMiddleware))
 			r.Use(auth.RequireSessionOrAPIKey(s.db, s.oauthConfig))
-			r.Get("/sessions/by-external-id/{external_id}", HandleLookupSessionByExternalID(s.db))
-			// GitHub links - create (CLI or web)
 			r.Post("/sessions/{id}/github-links", withMaxBody(MaxBodyM, HandleCreateGitHubLink(s.db)))
 		})
 

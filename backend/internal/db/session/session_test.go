@@ -14,6 +14,7 @@ import (
 	"github.com/ConfabulousDev/confab-web/internal/db"
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	dbuser "github.com/ConfabulousDev/confab-web/internal/db/user"
+	"github.com/ConfabulousDev/confab-web/internal/models"
 	"github.com/ConfabulousDev/confab-web/internal/testutil"
 )
 
@@ -579,6 +580,102 @@ func TestUpdateSessionSummary_Forbidden(t *testing.T) {
 	if !errors.Is(err, db.ErrForbidden) {
 		t.Errorf("expected ErrForbidden, got %v", err)
 	}
+}
+
+// readSummary returns a session row's raw summary (nil when unset), read
+// directly so the assertion does not depend on any provider-aware loader.
+func readSummary(t *testing.T, env *testutil.TestEnvironment, sessionID string) *string {
+	t.Helper()
+	var summary *string
+	if err := env.DB.QueryRow(env.Ctx, `SELECT summary FROM sessions WHERE id = $1`, sessionID).Scan(&summary); err != nil {
+		t.Fatalf("read summary of %s: %v", sessionID, err)
+	}
+	return summary
+}
+
+// TestUpdateSessionSummary_ScopedToClaudeCode pins that the summary PATCH
+// (keyed by external_id, Claude-only by contract) mutates exactly the caller's
+// Claude Code row when the same external_id also exists under another
+// provider, and classifies a miss against Claude rows only.
+func TestUpdateSessionSummary_ScopedToClaudeCode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	env := testutil.SetupTestEnvironment(t)
+	env.CleanDB(t)
+	store := &dbsession.Store{DB: env.DB}
+	ctx := context.Background()
+
+	t.Run("updates only the Claude row when a Codex row shares the external_id", func(t *testing.T) {
+		user := testutil.CreateTestUser(t, env, "scoped-both@test.com", "Both")
+		claudeID := testutil.CreateTestSessionWithProvider(t, env, user.ID, "shared-ext", models.ProviderClaudeCode)
+		codexID := testutil.CreateTestSessionWithProvider(t, env, user.ID, "shared-ext", models.ProviderCodex)
+
+		if err := store.UpdateSessionSummary(ctx, "shared-ext", user.ID, "claude summary"); err != nil {
+			t.Fatalf("UpdateSessionSummary failed: %v", err)
+		}
+		if got := readSummary(t, env, claudeID); got == nil || *got != "claude summary" {
+			t.Errorf("Claude row summary = %v, want %q", got, "claude summary")
+		}
+		if got := readSummary(t, env, codexID); got != nil {
+			t.Errorf("Codex row summary = %q, want unchanged (nil)", *got)
+		}
+	})
+
+	t.Run("updates a legacy 'Claude Code' row", func(t *testing.T) {
+		user := testutil.CreateTestUser(t, env, "scoped-legacy@test.com", "Legacy")
+		legacyID := testutil.CreateTestSessionLegacyClaudeCode(t, env, user.ID, "legacy-ext")
+		codexID := testutil.CreateTestSessionWithProvider(t, env, user.ID, "legacy-ext", models.ProviderCodex)
+
+		if err := store.UpdateSessionSummary(ctx, "legacy-ext", user.ID, "legacy summary"); err != nil {
+			t.Fatalf("UpdateSessionSummary failed: %v", err)
+		}
+		if got := readSummary(t, env, legacyID); got == nil || *got != "legacy summary" {
+			t.Errorf("legacy Claude row summary = %v, want %q", got, "legacy summary")
+		}
+		if got := readSummary(t, env, codexID); got != nil {
+			t.Errorf("Codex row summary = %q, want unchanged (nil)", *got)
+		}
+	})
+
+	t.Run("caller owning only a Codex row gets not-found and the row is untouched", func(t *testing.T) {
+		user := testutil.CreateTestUser(t, env, "scoped-codex@test.com", "Codex Only")
+		codexID := testutil.CreateTestSessionWithProvider(t, env, user.ID, "codex-only-ext", models.ProviderCodex)
+
+		err := store.UpdateSessionSummary(ctx, "codex-only-ext", user.ID, "should not land")
+		if !errors.Is(err, db.ErrSessionNotFound) {
+			t.Errorf("error = %v, want ErrSessionNotFound", err)
+		}
+		if got := readSummary(t, env, codexID); got != nil {
+			t.Errorf("Codex row summary = %q, want unchanged (nil)", *got)
+		}
+	})
+
+	t.Run("another user's Codex row with the external_id is not-found, not forbidden", func(t *testing.T) {
+		owner := testutil.CreateTestUser(t, env, "scoped-codex-owner@test.com", "Codex Owner")
+		caller := testutil.CreateTestUser(t, env, "scoped-codex-caller@test.com", "Caller")
+		testutil.CreateTestSessionWithProvider(t, env, owner.ID, "others-codex-ext", models.ProviderCodex)
+
+		err := store.UpdateSessionSummary(ctx, "others-codex-ext", caller.ID, "summary")
+		if !errors.Is(err, db.ErrSessionNotFound) {
+			t.Errorf("error = %v, want ErrSessionNotFound", err)
+		}
+	})
+
+	t.Run("another user's Claude row with the external_id is forbidden", func(t *testing.T) {
+		owner := testutil.CreateTestUser(t, env, "scoped-claude-owner@test.com", "Claude Owner")
+		caller := testutil.CreateTestUser(t, env, "scoped-claude-caller@test.com", "Caller")
+		ownerRow := testutil.CreateTestSessionLegacyClaudeCode(t, env, owner.ID, "others-claude-ext")
+
+		err := store.UpdateSessionSummary(ctx, "others-claude-ext", caller.ID, "attacker summary")
+		if !errors.Is(err, db.ErrForbidden) {
+			t.Errorf("error = %v, want ErrForbidden", err)
+		}
+		if got := readSummary(t, env, ownerRow); got != nil {
+			t.Errorf("owner's row summary = %q, want unchanged (nil)", *got)
+		}
+	})
 }
 
 // =============================================================================
@@ -2623,40 +2720,6 @@ func listAllSessions(t *testing.T, store *dbsession.Store, userID int64) []db.Se
 		t.Fatalf("ListUserSessionsPaginated failed: %v", err)
 	}
 	return result.Sessions
-}
-
-// TestGetSessionIDByExternalID covers the by-external-id lookup at the store
-// level: the owner resolves the session, while another user with no session
-// for that external_id, and an unknown external_id, both get
-// ErrSessionNotFound (never another user's session).
-func TestGetSessionIDByExternalID(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-
-	env := testutil.SetupTestEnvironment(t)
-	env.CleanDB(t)
-	store := &dbsession.Store{DB: env.DB}
-	ctx := context.Background()
-
-	owner := testutil.CreateTestUser(t, env, "lookup-owner@test.com", "Owner")
-	other := testutil.CreateTestUser(t, env, "lookup-other@test.com", "Other")
-	sessionID := testutil.CreateTestSession(t, env, owner.ID, "lookup-ext")
-
-	got, err := store.GetSessionIDByExternalID(ctx, "lookup-ext", owner.ID)
-	if err != nil {
-		t.Fatalf("GetSessionIDByExternalID(owner) failed: %v", err)
-	}
-	if got != sessionID {
-		t.Errorf("GetSessionIDByExternalID(owner) = %s, want %s", got, sessionID)
-	}
-
-	if _, err := store.GetSessionIDByExternalID(ctx, "lookup-ext", other.ID); !errors.Is(err, db.ErrSessionNotFound) {
-		t.Errorf("GetSessionIDByExternalID(other user) error = %v, want ErrSessionNotFound", err)
-	}
-	if _, err := store.GetSessionIDByExternalID(ctx, "no-such-ext", owner.ID); !errors.Is(err, db.ErrSessionNotFound) {
-		t.Errorf("GetSessionIDByExternalID(unknown) error = %v, want ErrSessionNotFound", err)
-	}
 }
 
 // =============================================================================

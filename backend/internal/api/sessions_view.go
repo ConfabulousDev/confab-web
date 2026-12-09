@@ -13,7 +13,6 @@ import (
 	dbsession "github.com/ConfabulousDev/confab-web/internal/db/session"
 	"github.com/ConfabulousDev/confab-web/internal/logger"
 	"github.com/ConfabulousDev/confab-web/internal/validation"
-	"github.com/go-chi/chi/v5"
 )
 
 // parseCommaSeparated splits a comma-separated query parameter into trimmed non-empty values.
@@ -236,53 +235,6 @@ func HandleGetSession(database *db.DB) http.HandlerFunc {
 		}
 
 		respondJSON(w, http.StatusOK, result.Session)
-	}
-}
-
-// SessionLookupResponse is the response for looking up a session by external_id
-type SessionLookupResponse struct {
-	SessionID string `json:"session_id"`
-}
-
-// HandleLookupSessionByExternalID looks up a session's internal ID by external_id.
-// This is an authenticated endpoint - users can only look up their own sessions.
-// Supports both session cookie auth and API key auth (via auth.RequireSessionOrAPIKey).
-func HandleLookupSessionByExternalID(database *db.DB) http.HandlerFunc {
-	sessionStore := &dbsession.Store{DB: database}
-
-	return func(w http.ResponseWriter, r *http.Request) {
-		log := logger.Ctx(r.Context())
-
-		// Get user ID from context (set by auth.RequireSessionOrAPIKey)
-		userID, ok := requireUserID(w, r)
-		if !ok {
-			return
-		}
-
-		// Get external_id from URL
-		externalID := chi.URLParam(r, "external_id")
-		if externalID == "" {
-			respondError(w, http.StatusBadRequest, "Missing external_id")
-			return
-		}
-
-		// Create context with timeout
-		ctx, cancel := context.WithTimeout(r.Context(), DatabaseTimeout)
-		defer cancel()
-
-		// Look up session
-		sessionID, err := sessionStore.GetSessionIDByExternalID(ctx, externalID, userID)
-		if err != nil {
-			if errors.Is(err, db.ErrSessionNotFound) {
-				respondError(w, http.StatusNotFound, "Session not found")
-				return
-			}
-			log.Error("Failed to lookup session by external_id", "error", err, "external_id", externalID)
-			respondError(w, http.StatusInternalServerError, "Failed to lookup session")
-			return
-		}
-
-		respondJSON(w, http.StatusOK, SessionLookupResponse{SessionID: sessionID})
 	}
 }
 
