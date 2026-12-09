@@ -193,6 +193,11 @@ function launchStatus(isError: boolean | undefined, resultStatus: string | undef
   return resultStatus ?? 'completed';
 }
 
+/**
+ * Indexes the subagents launched in one Claude stream. An agent is indexed only
+ * when a user message's tool_result answers an Agent/legacy Task tool_use and
+ * its sibling `toolUseResult` carries an `agentId`; any other result is ignored.
+ */
 export function buildClaudeAgentIndex(messages: readonly TranscriptLine[]): ClaudeAgentIndex {
   const agents = new Map<string, ClaudeAgentInfo>();
   const byToolUseId = new Map<string, ClaudeAgentInfo>();
