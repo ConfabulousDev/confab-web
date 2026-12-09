@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestParseSmartRecapResponse_WithSuggestedTitle(t *testing.T) {
@@ -53,6 +54,28 @@ func TestParseSmartRecapResponse_TruncatesLongTitle(t *testing.T) {
 	}
 	if result.SuggestedSessionTitle != longTitle[:100] {
 		t.Errorf("SuggestedSessionTitle = %q, want %q", result.SuggestedSessionTitle, longTitle[:100])
+	}
+}
+
+// TestParseSmartRecapResponse_LongMultiByteTitle pins that the 100-byte title
+// cap cuts on a rune boundary. A mid-rune cut stored invalid UTF-8, which
+// Postgres rejects (SQLSTATE 22021) on UPDATE sessions.suggested_session_title.
+func TestParseSmartRecapResponse_LongMultiByteTitle(t *testing.T) {
+	// 3-byte runes: byte 100 falls inside the 34th rune.
+	longTitle := strings.Repeat("退", 40)
+	input := `{"suggested_session_title": "` + longTitle + `", "recap": "r"}`
+
+	result, err := parseSmartRecapResponse(input)
+	if err != nil {
+		t.Fatalf("parseSmartRecapResponse failed: %v", err)
+	}
+
+	if !utf8.ValidString(result.SuggestedSessionTitle) {
+		t.Fatalf("SuggestedSessionTitle is not valid UTF-8: %q", result.SuggestedSessionTitle)
+	}
+	// Largest rune-aligned prefix within 100 bytes: 33 runes = 99 bytes.
+	if want := strings.Repeat("退", 33); result.SuggestedSessionTitle != want {
+		t.Errorf("SuggestedSessionTitle = %q, want %q", result.SuggestedSessionTitle, want)
 	}
 }
 
