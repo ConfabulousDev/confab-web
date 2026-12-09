@@ -49,6 +49,17 @@ import { reportTranscriptErrors } from './transcriptErrorReporting';
 // k5k1: `data-flow-records` ({v, records[], snapshot?}) — a per-model-response
 // tool/plugin data-flow ledger; each record is `{listed[], response_id}` or
 // `{tool_name, event_id}`. No reader-facing content.
+//
+// Session bookkeeping rows, none carrying a uuid or message:
+// - `api-request-route` ({provider, credential}; which provider and credential
+//   kind served the session's API calls; the CLI redacts the credential).
+// - `worktree-state` ({worktreeSession: {originalCwd, worktreePath,
+//   worktreeBranch, …}}; the session entered a git worktree) and `relocated`
+//   ({relocatedCwd}; the session's working directory moved).
+// - `derived-from` ({v, sessions: [{type, id, via: compact|fork|resume}]}; the
+//   parent sessions this one continues; inverse of `continued-in`).
+// - `data-flow-incomplete` ({v, codes[], agentId?}; the data-flow ledger has gaps).
+// - `ended-by-model` ({timestamp}; the model, not the user, ended the session).
 const SKIPPED_MESSAGE_TYPES = new Set([
   'progress',
   'permission-mode',
@@ -74,6 +85,12 @@ const SKIPPED_MESSAGE_TYPES = new Set([
   'tools-used',
   'fork-context-ref',
   'data-flow-records',
+  'api-request-route',
+  'worktree-state',
+  'relocated',
+  'derived-from',
+  'data-flow-incomplete',
+  'ended-by-model',
 ]);
 
 /**

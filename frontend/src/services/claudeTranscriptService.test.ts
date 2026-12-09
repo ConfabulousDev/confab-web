@@ -347,6 +347,83 @@ ${createSystemMessage(2)}`;
         ],
       },
     },
+    // Session-bookkeeping rows with no message or uuid; shapes match real
+    // session JSONL, values are fake (the CLI redacts the credential itself).
+    {
+      typeName: 'api-request-route',
+      payload: {
+        type: 'api-request-route',
+        provider: 'anthropic',
+        credential: '[REDACTED]',
+        sessionId: 'abc-123',
+      },
+    },
+    {
+      typeName: 'api-request-route (unrecorded)',
+      payload: {
+        type: 'api-request-route',
+        provider: 'unrecorded',
+        credential: '[REDACTED]',
+        sessionId: 'abc-123',
+      },
+    },
+    {
+      typeName: 'worktree-state',
+      payload: {
+        type: 'worktree-state',
+        sessionId: 'abc-123',
+        worktreeSession: {
+          sessionId: 'abc-123',
+          originalCwd: '/home/user/repo',
+          preEnterOriginalCwd: '/home/user/repo',
+          originalBranch: 'main',
+          originalHeadCommit: '0000000000000000000000000000000000000000',
+          worktreeName: 'feature-x',
+          worktreeBranch: 'feature-x',
+          worktreePath: '/home/user/repo/.claude/worktrees/feature-x',
+          extensionRoot: '/home/user/repo',
+        },
+      },
+    },
+    {
+      typeName: 'relocated',
+      payload: {
+        type: 'relocated',
+        sessionId: 'abc-123',
+        relocatedCwd: '/home/user/repo/.claude/worktrees/feature-x',
+      },
+    },
+    {
+      typeName: 'derived-from',
+      payload: {
+        type: 'derived-from',
+        v: 1,
+        sessionId: 'abc-123',
+        sessions: [
+          { id: 'parent-session-1', type: 'claude_code_session', via: 'compact' },
+          { id: 'parent-session-2', type: 'claude_code_session', via: 'fork' },
+          { id: 'parent-session-3', type: 'claude_code_session', via: 'resume' },
+        ],
+      },
+    },
+    {
+      typeName: 'data-flow-incomplete',
+      payload: { type: 'data-flow-incomplete', v: 1, sessionId: 'abc-123', codes: [1, 2] },
+    },
+    {
+      typeName: 'data-flow-incomplete (subagent)',
+      payload: {
+        type: 'data-flow-incomplete',
+        v: 1,
+        sessionId: 'abc-123',
+        agentId: 'a0000000000000000',
+        codes: [3],
+      },
+    },
+    {
+      typeName: 'ended-by-model',
+      payload: { type: 'ended-by-model', timestamp: '2026-12-08T12:00:00.000Z', sessionId: 'abc-123' },
+    },
   ])('skips $typeName messages silently', ({ payload }) => {
     const skippedLine = JSON.stringify(payload);
 
