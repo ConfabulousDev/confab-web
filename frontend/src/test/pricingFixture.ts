@@ -41,6 +41,7 @@ export const PRICING_FIXTURE: PricingTable = {
     'gpt-5.4-mini': { input: 0.75, output: 4.5, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.075 },
     'gpt-5.5': { input: 5.0, output: 30.0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.5 },
     'gpt-5.6-sol': { input: 5.0, output: 30.0, cacheWrite: 6.25, cacheWrite1h: 0, cacheRead: 0.5 },
+    'gpt-6.3-astra': { input: 8.0, output: 40.0, cacheWrite: 10.0, cacheWrite1h: 0, cacheRead: 0.4 },
     'gpt-6.2-astra': { input: 8.0, output: 40.0, cacheWrite: 10.0, cacheWrite1h: 0, cacheRead: 0.4 },
     'gpt-6.2-sol': { input: 2.0, output: 10.0, cacheWrite: 2.5, cacheWrite1h: 0, cacheRead: 0.1 },
     'gpt-6-astra': { input: 10.0, output: 50.0, cacheWrite: 12.5, cacheWrite1h: 0, cacheRead: 1.0 },
@@ -58,7 +59,7 @@ export const PRICING_FIXTURE: PricingTable = {
     'o4-mini': { input: 1.1, output: 4.4, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.275 },
   },
   opencode: {
-    'gemini-2.5-pro': { input: 1.25, output: 10.0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.125 },
+    'gemini-2.5-pro': { input: 0.75, output: 3.75, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.075 },
     'gemini-2.5-flash': { input: 0.3, output: 2.5, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.03 },
     'gemini-3.1-pro-preview': { input: 2.0, output: 12.0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.2 },
     'grok-4.6': { input: 2.0, output: 6.0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0.5 },

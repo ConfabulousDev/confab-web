@@ -173,6 +173,7 @@ func TestLookupPricing(t *testing.T) {
 		{"gpt-5.6-sol", true, 5.00},
 		{"gpt-5.6-terra", true, 2.00},
 		{"gpt-5.6-luna", true, 0.20},
+		{"gpt-6.3-astra", true, 8.00},
 		{"gpt-6.2-astra", true, 8.00},
 		{"gpt-6.2-sol", true, 2.00},
 		{"gpt-6-astra", true, 10.00},
@@ -640,10 +641,12 @@ func TestEmbeddedRates(t *testing.T) {
 		{"gpt-5.1", 1.25, 10.0, 0, 0, 0.125},
 		{"gpt-5.2", 1.75, 14.0, 0, 0, 0.175},
 		{"gpt-5.5-cyber", 12.5, 75.0, 0, 0, 1.25},
+		{"gpt-5.5-cyber-preview", 12.5, 75.0, 0, 0, 1.25},
 		{"gpt-5.6-sol", 5.0, 30.0, 6.25, 0, 0.5},
 		{"gpt-5.6-terra", 2.0, 12.0, 2.5, 0, 0.2},
 		{"gpt-5.6-luna", 0.2, 1.2, 0.25, 0, 0.02},
 		{"gpt-5.6-cyber", 12.5, 75.0, 15.625, 0, 1.25},
+		{"gpt-6.3-astra", 8.0, 40.0, 10.0, 0, 0.40}, // 0.05x cache read: documented exception
 		{"gpt-6.2-astra", 8.0, 40.0, 10.0, 0, 0.40}, // 0.05x cache read: documented exception
 		{"gpt-6.2-sol", 2.0, 10.0, 2.5, 0, 0.10},    // 0.05x cache read: documented exception
 		{"gpt-6-astra", 10.0, 50.0, 12.5, 0, 1.0},
@@ -664,18 +667,25 @@ func TestEmbeddedRates(t *testing.T) {
 		{"gpt-4.1-nano", 0.1, 0.4, 0, 0, 0.025},
 
 		// opencode — Gemini corrections and additions.
-		{"gemini-2.5-pro", 1.25, 10.0, 0, 0, 0.125},
+		{"gemini-2.5-pro", 0.75, 3.75, 0, 0, 0.075}, // served and billed as gemini-3.8-flash
 		{"gemini-2.5-flash", 0.3, 2.5, 0, 0, 0.03},
 		{"gemini-2.5-flash-lite", 0.1, 0.4, 0, 0, 0.01},
+		{"gemini-4-carbon", 4.0, 20.0, 0, 0, 0.20},   // 0.05x cache read: documented exception
+		{"gemini-4-argon", 4.0, 20.0, 0, 0, 0.20},    // 0.05x cache read: documented exception
+		{"gemini-4-neon", 3.0, 15.0, 0, 0, 0.15},     // 0.05x cache read: documented exception
+		{"gemini-4-hydrogen", 1.5, 7.5, 0, 0, 0.075}, // 0.05x cache read: documented exception
 		{"gemini-3.1-pro-preview", 2.0, 12.0, 0, 0, 0.2},
+		{"gemini-3.1-pro-preview-customtools", 2.0, 12.0, 0, 0, 0.2},
 		{"gemini-3.8-flash", 0.75, 3.75, 0, 0, 0.075},
 		{"gemini-3.7-flash", 0.75, 3.75, 0, 0, 0.075},
 		{"gemini-3.6-flash", 0.75, 3.75, 0, 0, 0.075},
-		{"gemini-3.5-flash", 1.5, 9.0, 0, 0, 0.15},
-		{"gemini-3.5-flash-lite", 0.3, 2.5, 0, 0, 0},
+		{"gemini-3.5-flash", 0.75, 3.75, 0, 0, 0.075}, // served and billed as gemini-3.6-flash
+		{"gemini-3.5-flash-lite", 0.3, 2.5, 0, 0, 0.03},
+		{"gemini-3-flash-preview", 0.5, 3.0, 0, 0, 0.05},
 		{"gemini-3.1-flash-lite", 0.25, 1.5, 0, 0, 0.025},
 
 		// opencode — xAI Grok additions.
+		{"grok-4.7", 2.0, 6.0, 0, 0, 0.5},
 		{"grok-4.6", 2.0, 6.0, 0, 0, 0.5},
 		{"grok-4.5", 2.0, 6.0, 0, 0, 0.3},
 		{"grok-4.3", 1.25, 2.5, 0, 0, 0.2},
@@ -695,9 +705,10 @@ func TestEmbeddedRates(t *testing.T) {
 		{"codestral-2508", 0.3, 0.9, 0, 0, 0},
 
 		// opencode — DeepSeek V4 additions, stored at off-peak rates (khjx D9).
-		{"deepseek-v4-flash", 0.22, 0.66, 0, 0, 0.007},
+		{"deepseek-flash", 0.15, 0.6, 0, 0, 0.003},
+		{"deepseek-v4-flash", 0.15, 0.6, 0, 0, 0.003}, // served and billed as deepseek-flash
 		{"deepseek-v4-pro", 0.66, 1.98, 0, 0, 0.022},
-		{"deepseek-v4-flash-vision-exp", 0.22, 0.66, 0, 0, 0.007},
+		{"deepseek-v4-flash-vision-exp", 0.15, 0.6, 0, 0, 0.003}, // served and billed as deepseek-flash
 	}
 
 	table := embeddedTable()

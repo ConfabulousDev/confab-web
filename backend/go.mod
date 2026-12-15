@@ -1,6 +1,6 @@
 module github.com/ConfabulousDev/confab-web
 
-go 1.27.4
+go 1.27.5
 
 require (
 	filippo.io/csrf v0.2.1

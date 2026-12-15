@@ -48,7 +48,10 @@ Read these before adding or repricing a row.
   a Sonnet 5 increase encoded ahead of time, then cancelled by the vendor, which
   overcharged every Sonnet 5 session by 50% from the day the cutover fired.
   Rates currently promotional: `gemini-3.6/3.7/3.8-flash` ($0.75/$3.75 through
-  Dec 31 2026, reverting to $1.50/$7.50 with a $0.15 cache read).
+  Dec 31 2026, reverting to $1.50/$7.50 with a $0.15 cache read), and with them
+  `gemini-3.5-flash` and `gemini-2.5-pro`, which are served by those models.
+  Announced but not stored: from Jan 12 2027 all Gemini 4 models bill cache
+  writes at 1.25x input (no cache-write price today, so `cacheWrite` is 0).
 - **Context-tiered models take the low/short-context tier.** Every Gemini Pro,
   every Grok model, the OpenAI long-context tiers, and Claude Haiku 5.5 bill
   more above a token threshold (200k for Gemini/Grok, 272k for OpenAI, 100k for
@@ -61,7 +64,8 @@ Read these before adding or repricing a row.
   $25/MTok cache write against the short-context $12.50. Fixing the class needs
   per-turn token accounting; tracked separately.
 - **Cache reads are 0.1x base input — except Fable and Mythos 5.1 and 5.2, Opus 5.5,
-  Sonnet 5.5, GPT-6.1 Sol, GPT-6.1 Terra, GPT-6.2 Astra and GPT-6.2 Sol.** Fable 5.1 and Mythos 5.1 bill
+  Sonnet 5.5, GPT-6.1 Sol, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.3 Astra
+  and all of Gemini 4.** Fable 5.1 and Mythos 5.1 bill
   cache hits at 0.025x ($0.25/MTok against $10 input), as do Fable 5.2 and
   Mythos 5.2 ($0.20/MTok against $8 input); Claude Opus 5.5 bills them at 0.05x
   ($0.20/MTok against $4 input); Claude Sonnet 5.5 bills them at 0.05x
@@ -70,16 +74,18 @@ Read these before adding or repricing a row.
   ($0.10/MTok against $2 input — half of `gpt-6-sol`'s $0.20), and
   `gpt-6.1-terra` likewise ($0.05/MTok against $1 input), as do
   `gpt-6.2-astra` ($0.40/MTok against $8 input — `gpt-6-astra` stays at 0.1x,
-  $1.00) and `gpt-6.2-sol` ($0.10/MTok against $2 input). The 5.0
+  $1.00), `gpt-6.3-astra` (priced like `gpt-6.2-astra`) and `gpt-6.2-sol` ($0.10/MTok against $2
+  input). Every `gemini-4-*` row is also 0.05x, while Gemini 3.x and 2.5 stay at
+  0.1x. The 5.0
   generation (`fable-5`, `mythos-5`) stays at 0.1x ($1.00). Cache reads
   dominate token volume in agentic sessions, so "normalizing" any exception is
   a silent overcharge: 4x for the 5.1 rows at $1.00 and the 5.2 rows at $0.80, 2x for Opus 5.5 at $0.40
   and for Sonnet 5.5, `gpt-6.1-sol` and `gpt-6.2-sol` at $0.20, `gpt-6.1-terra`
-  at $0.10 and `gpt-6.2-astra` at $0.80.
+  at $0.10, `gpt-6.2-astra` and `gpt-6.3-astra` at $0.80, and every Gemini 4 row.
   Pinned by tests in `internal/analytics/pricing_test.go`.
 - **OpenAI cache writes are 1.25x short-context input on the 5.6 and 6
   families** — the 30-minute retention tier, stored in `cacheWrite`
-  (`gpt-6.2-astra` $10.00, `gpt-6.2-sol` $2.50, `gpt-6-astra` $12.50,
+  (`gpt-6.3-astra` and `gpt-6.2-astra` $10.00, `gpt-6.2-sol` $2.50, `gpt-6-astra` $12.50,
   `gpt-6-cyber` $25.00, `gpt-6.1-sol` $2.50, `gpt-6.1-terra` $1.25,
   `gpt-6-sol` $2.50, `gpt-6-luna` $0.125, `gpt-5.6-sol` $6.25, `gpt-5.6-terra` $2.50,
   `gpt-5.6-luna` $0.25, `gpt-5.6-cyber` $15.625). Older OpenAI families publish
@@ -91,11 +97,11 @@ Read these before adding or repricing a row.
   wire's cache-write token count at `cacheWrite`; the rollout carries no
   30m/12h split, so 12-hour writes bill at the 30-minute rate. OpenCode's
   OpenAI fallback still zeroes its cache writes (`1pcr`).
-- **DeepSeek V4 is stored at off-peak rates.** DeepSeek bills peak during
+- **DeepSeek is stored at off-peak rates.** DeepSeek bills peak during
   01:00–04:00 and 06:00–10:00 UTC Mon–Fri and half that otherwise — 35 of 168
   hours, so off-peak covers ~79% of wall-clock time and is the better
-  single-value estimate. Peak equivalents are exactly 2x: `deepseek-v4-flash`
-  $0.44/$1.32 with a $0.014 cache read, `deepseek-v4-pro` $1.32/$3.96 with
+  single-value estimate. Peak equivalents are exactly 2x: `deepseek-flash`
+  $0.30/$1.20 with a $0.006 cache read, `deepseek-v4-pro` $1.32/$3.96 with
   $0.044.
 - **Mistral rows carry `cacheRead: 0`.** Mistral advertises cached input at up to
   90% off but publishes no per-model cached rate, so cache hits bill at the full
@@ -105,6 +111,15 @@ Read these before adding or repricing a row.
 - **Retired models keep their rows.** Historical sessions still reference them,
   and deleting a key silently reprices those sessions to $0 rather than failing
   loudly.
+- **A name the vendor reroutes takes the rate of the model that serves it.** When
+  a retired id still works but is served and billed as another model, its row
+  carries that model's rate and the two must change together: `gemini-2.5-pro` →
+  `gemini-3.8-flash`, `gemini-3.7-flash` → `gemini-3.8-flash`, `gemini-3.5-flash`
+  → `gemini-3.6-flash`, `gemini-2.5-flash` → `gemini-3.5-flash-lite`,
+  `gemini-4-argon` → `gemini-4-carbon`, `deepseek-v4-flash` and
+  `deepseek-v4-flash-vision-exp` → `deepseek-flash`. The cost is that a recompute
+  of a session from before the reroute uses the new rate. A retired id that no
+  longer works keeps its last rate.
 - **Keys must match the wire string byte for byte.** For non-Claude, non-OpenAI
   names `getModelFamily` passes the model id straight through, so a key that
   misspells the vendor's API model id is invisible: no error, no distinct
